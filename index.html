@@ -2244,6 +2244,8 @@
             },
             pricingModels: [],
             bills: [],
+            customers: [],
+            editingCustomerId: null,
             categories: ["حماله", "نصف كم", "كم", "كلسون", "شورت", "سليب"],
             selectedModel: null,
             editingModel: null,
@@ -2548,6 +2550,8 @@
 
                 appState.allPricingModels = allPricingModels;
                 appState.pricingModels = allPricingModels.filter(version => !version.isDeleted);
+
+                appState.customers = data.filter(d => d.type === 'customer' && !d.isDeleted);
 
                 appState.bills = data.filter(d => d.type === 'bill').map(b => {
                     const modelName = b.mn || b.billModelName || '';
@@ -4204,7 +4208,7 @@
                                 <button onclick="toggleSidebar()" class="md:hidden text-white text-xl">${WGIcon('close')}</button>
                             </div>
                             <nav class="space-y-1.5 flex-1">
-                                ${[{view:'landing', icon:'home', label:'الصفحة الرئيسية', color:'#10b981'}, {view:'dashboard', icon:'dashboard', label:'لوحة التحكم', color:'#667eea'}, {view:'pricing', icon:'pricing', label:'إدارة الأسعار', color:'#f59e0b'}, {view:'bills', icon:'bills', label:'الفواتير', color:'#7c3aed'}, {view:'storage', icon:'storage', label:'التخزين', color:'#3b82f6'}, {view:'settings', icon:'settings', label:'الإعدادات', color:'#64748b'}].map(item => {
+                                ${[{view:'landing', icon:'home', label:'الصفحة الرئيسية', color:'#10b981'}, {view:'dashboard', icon:'dashboard', label:'لوحة التحكم', color:'#667eea'}, {view:'pricing', icon:'pricing', label:'إدارة الأسعار', color:'#f59e0b'}, {view:'bills', icon:'bills', label:'الفواتير', color:'#7c3aed'}, {view:'customers', icon:'user', label:'العملاء', color:'#0ea5e9'}, {view:'storage', icon:'storage', label:'التخزين', color:'#3b82f6'}, {view:'settings', icon:'settings', label:'الإعدادات', color:'#64748b'}].map(item => {
                                     const isActive = appState.currentView === item.view;
                                     return `
                                     <button onclick="appState.currentView = '${item.view}'; appState.isSidebarOpen = false; render();"
@@ -4239,7 +4243,7 @@
         }
 
         function renderCurrentView() {
-            const views = { dashboard: renderDashboard, pricing: renderPricing, viewModel: renderViewModel, bills: renderBills, newBill: renderNewBill, viewBill: renderViewBill, storage: renderStorage, settings: renderSettings };
+            const views = { dashboard: renderDashboard, pricing: renderPricing, viewModel: renderViewModel, bills: renderBills, newBill: renderNewBill, viewBill: renderViewBill, storage: renderStorage, settings: renderSettings, customers: renderCustomers };
             return (views[appState.currentView] || renderDashboard)();
         }
 
@@ -4938,7 +4942,9 @@
                         </div>
                         <div class="mb-6">
                             <label class="block text-sm font-semibold mb-2">اسم العميل</label>
-                            <input type="text" id="billClientName" value="${escapeHtml(appState.currentBillClientName)}" placeholder="أدخل اسم العميل (اختياري)" class="w-full px-4 py-4 border-2 rounded-lg text-lg" style="border-color: ${config.primary_color};" onkeydown="if(event.key==='Enter') confirmClientName();">
+                            <input type="text" id="billClientName" value="${escapeHtml(appState.currentBillClientName)}" placeholder="أدخل اسم العميل (اختياري)" list="customersList" class="w-full px-4 py-4 border-2 rounded-lg text-lg" style="border-color: ${config.primary_color};" onkeydown="if(event.key==='Enter') confirmClientName();">
+                            <datalist id="customersList">${appState.customers.map(c => `<option value="${escapeHtml(c.name)}"></option>`).join('')}</datalist>
+                            ${appState.customers.length > 0 ? `<p class="text-xs opacity-60 mt-2">اختر عميلاً من القائمة أو اكتب اسماً جديداً — سيتم حفظه تلقائياً في قائمة العملاء</p>` : `<p class="text-xs opacity-60 mt-2">سيتم حفظ الاسم تلقائياً في قائمة العملاء</p>`}
                         </div>
                         <div class="flex gap-3">
                             <button onclick="backToBillUnitSystem();" class="flex-1 px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">رجوع</button>
@@ -5062,6 +5068,123 @@
                 </div>`;
         }
 
+        // ── Customers management ──
+        function getCustomerBillCount(name) {
+            return appState.bills.filter(b => b.billClientName === name).length;
+        }
+
+        async function saveCustomerFromForm(event) {
+            event.preventDefault();
+            const nameEl = document.getElementById('customerNameInput');
+            const name = sanitizeClientNameInput(nameEl ? nameEl.value : '');
+            if (!name) return showToast('الرجاء إدخال اسم العميل', 'error');
+            if (appState.customers.some(c => c.name === name)) return showToast('هذا العميل موجود بالفعل في القائمة', 'error');
+            if (isRateLimitExceeded('customerSave', 'تم تجاوز الحد الأقصى للطلبات. يرجى المحاولة لاحقاً')) return;
+            setLoading('saveCustomer', true);
+            try {
+                if (appState.editingCustomerId) {
+                    const customer = appState.customers.find(c => c.__backendId === appState.editingCustomerId);
+                    if (customer) await window.dataSdk.update({ ...customer, name });
+                    showToast('تم تحديث العميل بنجاح', 'success');
+                } else {
+                    await window.dataSdk.create({ type: 'customer', name });
+                    showToast('تمت إضافة العميل بنجاح', 'success');
+                }
+                appState.editingCustomerId = null;
+            } catch (e) {
+                console.error('Save customer failed:', e);
+                showToast('فشل حفظ العميل', 'error');
+            } finally {
+                setLoading('saveCustomer', false);
+            }
+        }
+
+        function editCustomer(id) {
+            appState.editingCustomerId = id;
+            render();
+            const input = document.getElementById('customerNameInput');
+            if (input) { input.focus(); input.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        }
+
+        function cancelCustomerEdit() {
+            appState.editingCustomerId = null;
+            render();
+        }
+
+        async function deleteCustomer(id) {
+            const customer = appState.customers.find(c => c.__backendId === id);
+            if (!customer) return;
+            const billCount = getCustomerBillCount(customer.name);
+            const msg = billCount > 0
+                ? `هل أنت متأكد من حذف العميل "${customer.name}"؟ فواتيره السابقة (${billCount}) ستبقى كما هي ولن تتأثر.`
+                : `هل أنت متأكد من حذف العميل "${customer.name}"؟`;
+            if (!confirm(msg)) return;
+            if (isRateLimitExceeded('customerDelete', 'تم تجاوز الحد الأقصى للطلبات. يرجى المحاولة لاحقاً')) return;
+            setLoading('deleteCustomer_' + id, true);
+            try {
+                await window.dataSdk.delete({ type: 'customer', __backendId: id });
+                if (appState.editingCustomerId === id) appState.editingCustomerId = null;
+                showToast('تم حذف العميل بنجاح', 'success');
+            } catch (e) {
+                console.error('Delete customer failed:', e);
+                showToast('فشل حذف العميل', 'error');
+            } finally {
+                setLoading('deleteCustomer_' + id, false);
+            }
+        }
+
+        function renderCustomers() {
+            const config = window.elementSdk?.config || defaultConfig;
+            const editing = appState.editingCustomerId ? appState.customers.find(c => c.__backendId === appState.editingCustomerId) : null;
+            const sorted = [...appState.customers].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
+            return `
+                <div class="fade-in">
+                    <header class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
+                        <h1 class="text-3xl md:text-4xl font-extrabold text-hero text-slate-800">قائمة العملاء</h1>
+                        <span class="sync-badge sync-success">${appState.customers.length} عميل</span>
+                    </header>
+
+                    <div class="card-shadow rounded-xl p-6 bg-white max-w-2xl mb-6">
+                        <h2 class="text-xl font-bold mb-4">${editing ? `تعديل بيانات العميل: ${escapeHtml(editing.name)}` : 'إضافة عميل جديد'}</h2>
+                        <form onsubmit="saveCustomerFromForm(event);" class="flex flex-col sm:flex-row gap-3">
+                            <input type="text" id="customerNameInput" value="${editing ? escapeHtml(editing.name) : ''}" placeholder="اسم العميل" required class="flex-1 px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                            <button type="submit" ${isLoading('saveCustomer') ? 'disabled' : ''} class="px-8 py-3 rounded-lg font-bold text-white flex items-center justify-center gap-2" style="background-color: ${config.primary_color};">
+                                ${isLoading('saveCustomer') ? '<div class="loading-spinner"></div>' : ''}
+                                <span>${editing ? 'حفظ التعديل' : 'إضافة العميل'}</span>
+                            </button>
+                            ${editing ? `<button type="button" onclick="cancelCustomerEdit();" class="px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">إلغاء</button>` : ''}
+                        </form>
+                    </div>
+
+                    <div class="card-shadow rounded-xl p-6 bg-white">
+                        ${sorted.length === 0 ? `
+                            <div class="text-center py-12 opacity-60">
+                                <div class="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, rgba(14, 165, 233, 0.12), rgba(2, 132, 199, 0.08));">${WGIcon('user', 40, '#0ea5e9')}</div>
+                                <p class="text-xl mb-2">لا يوجد عملاء بعد</p>
+                                <p class="text-sm">أضف عميلاً من النموذج أعلاه، أو سيتم إضافتهم تلقائياً عند كتابة أسمائهم في الفواتير</p>
+                            </div>` : `
+                            <div class="overflow-x-auto"><table class="w-full">
+                                <thead><tr class="border-b-2" style="border-color: ${config.primary_color};"><th class="text-right py-3 px-4">اسم العميل</th><th class="text-center py-3 px-4">عدد الفواتير</th><th class="text-center py-3 px-4">الإجراءات</th></tr></thead>
+                                <tbody>${sorted.map(c => {
+                                    const billCount = getCustomerBillCount(c.name);
+                                    const isEditing = appState.editingCustomerId === c.__backendId;
+                                    return `<tr class="border-b ${isEditing ? 'bg-sky-50' : ''}">
+                                        <td class="py-3 px-4 font-semibold">${escapeHtml(c.name)}</td>
+                                        <td class="py-3 px-4 text-center">${billCount}</td>
+                                        <td class="py-3 px-4">
+                                            <div class="flex items-center justify-center gap-2">
+                                                <button onclick="editCustomer('${escapeHtml(c.__backendId)}');" class="px-4 py-2 rounded-lg font-semibold text-white text-sm flex items-center gap-1" style="background: linear-gradient(135deg, #f59e0b, #d97706);">${WGIcon('edit', 14, 'white')} تعديل</button>
+                                                <button onclick="deleteCustomer('${escapeHtml(c.__backendId)}');" ${isLoading('deleteCustomer_' + c.__backendId) ? 'disabled' : ''} class="px-4 py-2 bg-red-500 rounded-lg font-semibold text-white text-sm flex items-center gap-1">${isLoading('deleteCustomer_' + c.__backendId) ? '<div class="loading-spinner"></div>' : WGIcon('trash', 14, 'white')} حذف</button>
+                                            </div>
+                                        </td>
+                                    </tr>`;
+                                }).join('')}</tbody>
+                            </table></div>`}
+                    </div>
+                </div>`;
+        }
+
         function renderSettings() {
             const config = window.elementSdk?.config || defaultConfig;
             return `
@@ -5107,12 +5230,12 @@
         let _storageLoading = false;
 
         function getTypeLabel(type) {
-            const labels = { 'pricingModel': WGIcon('pricing') + ' نموذج تسعير', 'bill': WGIcon('bills') + ' فاتورة', 'settings': WGIcon('settings') + ' إعدادات', 'user': WGIcon('user') + ' مستخدم' };
+            const labels = { 'pricingModel': WGIcon('pricing') + ' نموذج تسعير', 'bill': WGIcon('bills') + ' فاتورة', 'settings': WGIcon('settings') + ' إعدادات', 'user': WGIcon('user') + ' مستخدم', 'customer': WGIcon('user') + ' عميل' };
             return labels[type] || WGIcon('edit') + ' ' + escapeHtml(type || 'غير معروف');
         }
 
         function getTypeBadgeColor(type) {
-            const colors = { 'pricingModel': 'bg-indigo-100 text-indigo-800', 'bill': 'bg-emerald-100 text-emerald-800', 'settings': 'bg-amber-100 text-amber-800', 'user': 'bg-sky-100 text-sky-800' };
+            const colors = { 'pricingModel': 'bg-indigo-100 text-indigo-800', 'bill': 'bg-emerald-100 text-emerald-800', 'settings': 'bg-amber-100 text-amber-800', 'user': 'bg-sky-100 text-sky-800', 'customer': 'bg-cyan-100 text-cyan-800' };
             return colors[type] || 'bg-gray-100 text-gray-800';
         }
 
@@ -5121,6 +5244,7 @@
             if (entry.type === 'bill') return (entry.bn || entry.billNumber || 'بدون رقم') + ' — ' + (entry.bc || entry.billClientName || 'بدون اسم');
             if (entry.type === 'settings') return 'إعدادات الشركة';
             if (entry.type === 'user') return entry.name || entry.email || 'مستخدم';
+            if (entry.type === 'customer') return entry.name || 'عميل';
             return 'عنصر';
         }
 
@@ -5728,9 +5852,15 @@
             }
         }
 
-        function confirmClientName() {
+        async function confirmClientName() {
             const input = document.getElementById('billClientName');
-            appState.currentBillClientName = sanitizeClientNameInput(input ? input.value : '');
+            const name = sanitizeClientNameInput(input ? input.value : '');
+            appState.currentBillClientName = name;
+            // Auto-save new customers to the managed list (exact-name match = no duplicate)
+            if (name && window.dataSdk && !appState.customers.some(c => c.name === name)) {
+                try { await window.dataSdk.create({ type: 'customer', name }); }
+                catch (e) { console.error('Auto-save customer failed:', e); }
+            }
             appState.billStep = 'items';
             render();
         }
