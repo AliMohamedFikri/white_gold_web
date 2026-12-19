@@ -94,6 +94,8 @@ Complete billing workflow from creation to delivery.
 
 - **4-step bill creation flow:** select pricing model → select package/piece count system → enter client name → add items
 - Model prices are automatically converted when the invoice count system differs from the model's reference system; invoices show the selected quantity and price units
+- Piece-unit prices display to one decimal place
+- Existing invoices can switch the displayed unit labels without changing line values, totals, or custom adjustments
 - Standard items (pulled from pricing model) and custom one-off line items, with optional custom discounts that reduce the invoice total
 - Bill archive with sortable table
 - View, edit, delete bills
@@ -230,6 +232,7 @@ white_gold_web/
   "bc": "أحمد محمد",
   "mn": "نموذج التسعير الأساسي",
   "unitSystem": "piece",
+  "displayUnitSystem": "piece",
   "bi": [
     { "c": 0, "s": 46, "q": 2, "p": 65.00 },
     { "n": "بنطلون قماش", "s": -1, "q": 4, "p": 115.00 }
@@ -239,7 +242,7 @@ white_gold_web/
 }
 ```
 
-`unitSystem` stores the invoice's selected quantity basis (`package` or `piece`); item prices are stored in that unit. Bill items use a compact format (`c`/`s`/`q`/`p` for standard items, `n`/`s`/`q`/`p` for custom items) to minimize Drive storage.
+`unitSystem` stores the invoice's calculation basis (`package` or `piece`); item prices are stored in that unit. `displayUnitSystem` stores the unit shown in the invoice headings and can be changed without recalculating saved line items. Bill items use a compact format (`c`/`s`/`q`/`p` for standard items, `n`/`s`/`q`/`p` for custom items) to minimize Drive storage.
 Custom items with a negative unit price represent discounts; for example, `{ "n": "خصم - خصم نقدي", "s": -1, "q": 1, "p": -300 }` applies a 300 جنيه reduction.
 
 ---

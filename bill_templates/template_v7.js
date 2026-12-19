@@ -135,6 +135,7 @@
                     <div class="flex flex-wrap gap-2 md:gap-3">
                         <button onclick="appState.currentView = 'bills'; render();" class="px-4 md:px-5 py-2.5 bg-gray-200 hover:bg-gray-300 rounded-xl font-semibold text-sm md:text-base transition-colors">رجوع</button>
                         <button onclick="editBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background-color: #f59e0b;">${WGIcon('edit')} تعديل</button>
+                        <button onclick="changeBillUnitSystem();" ${isLoading('changeBillUnitSystem') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background-color: #0f766e;">${isLoading('changeBillUnitSystem') ? '<div class="loading-spinner"></div>' : ''}${getBillDisplayUnitSystem(bill) === 'package' ? 'عرض بالقطعة' : 'عرض بالدستة'}</button>
                         <button onclick="printBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background-color: ${config.secondary_color};">${WGIcon('print')} طباعة</button>
                         <button onclick="shareBill();" ${isLoading('sharing') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 bg-blue-500 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base">${isLoading('sharing') ? '<div class="loading-spinner"></div>' : WGIcon('share')} ${isLoading('sharing') ? 'جاري التحضير...' : 'مشاركة PDF'}</button>
                         <button onclick="downloadBillPDF();" ${isLoading('downloading') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 bg-green-600 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base">${isLoading('downloading') ? '<div class="loading-spinner"></div>' : WGIcon('download')} ${isLoading('downloading') ? 'جاري التحميل...' : 'تنزيل PDF'}</button>
@@ -187,8 +188,8 @@
                                     <thead>
                                         <tr>
                                             <th class="text-center" style="color: ${config.text_color};">الإجمالي</th>
-                                            <th class="text-center" style="color: ${config.text_color};">الكمية (${getBillUnitLabel(bill.unitSystem)})</th>
-                                            <th class="text-center" style="color: ${config.text_color};">${getBillUnitPriceLabel(bill.unitSystem)}</th>
+                                            <th class="text-center" style="color: ${config.text_color};">الكمية (${getBillUnitLabel(getBillDisplayUnitSystem(bill))})</th>
+                                            <th class="text-center" style="color: ${config.text_color};">${getBillUnitPriceLabel(getBillDisplayUnitSystem(bill))}</th>
                                             <th class="text-center" style="color: ${config.text_color};">الفئة</th>
                                             <th class="text-center" style="color: ${config.text_color};">المقاس</th>
                                         </tr>

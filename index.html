@@ -2445,11 +2445,15 @@
             return unitSystem === 'piece' ? 'سعر القطعة' : 'سعر الدستة';
         }
 
+        function getBillDisplayUnitSystem(bill) {
+            return bill?.displayUnitSystem === 'piece' ? 'piece' : bill?.displayUnitSystem === 'package' ? 'package' : bill?.unitSystem === 'piece' ? 'piece' : 'package';
+        }
+
         function formatBillUnitPrice(value, unitSystem) {
             if (unitSystem !== 'piece') return formatBillNumber(value);
             const number = Number(value);
             if (!Number.isFinite(number)) return '';
-            return (Math.round(number * 10000) / 10000).toFixed(4).replace(/\.?0+$/, '');
+            return (Math.round(number * 10) / 10).toFixed(1).replace(/\.?0+$/, '');
         }
 
         function convertModelUnitPrice(price, model, invoiceUnitSystem) {
@@ -2576,6 +2580,7 @@
                         billModelId: b.mi || b.billModelId || '',
                         billModelName: modelName,
                         unitSystem: b.unitSystem === 'piece' || b.unitSystem === 'package' ? b.unitSystem : getModelUnitSystem(model),
+                        displayUnitSystem: b.displayUnitSystem === 'piece' || b.displayUnitSystem === 'package' ? b.displayUnitSystem : (b.unitSystem === 'piece' || b.unitSystem === 'package' ? b.unitSystem : getModelUnitSystem(model)),
                         billTotal: b.bt || b.billTotal || expandedItems.reduce((s, i) => s + i.total, 0),
                         billClientName: b.bc || b.billClientName || ''
                     };
@@ -3428,15 +3433,41 @@
             let result;
             if (appState.editingBillId) {
                 const originalBill = appState.bills.find(b => b.__backendId === appState.editingBillId);
-                result = await window.dataSdk.update({ ...originalBill, bi: compactItems, bt: billTotal, bc: sanitizedClientName, unitSystem: appState.billUnitSystem, updatedAt: now });
+                result = await window.dataSdk.update({ ...originalBill, bi: compactItems, bt: billTotal, bc: sanitizedClientName, unitSystem: appState.billUnitSystem, displayUnitSystem: originalBill?.displayUnitSystem || appState.billUnitSystem, updatedAt: now });
             } else {
                 const billNumber = `INV-${Date.now()}`;
-                result = await window.dataSdk.create({ type: 'bill', bn: billNumber, bd: now, mn: appState.selectedModel.pricingModelName, mi: appState.selectedModel.__backendId, bi: compactItems, bt: billTotal, bc: sanitizedClientName, unitSystem: appState.billUnitSystem, updatedAt: now });
+                result = await window.dataSdk.create({ type: 'bill', bn: billNumber, bd: now, mn: appState.selectedModel.pricingModelName, mi: appState.selectedModel.__backendId, bi: compactItems, bt: billTotal, bc: sanitizedClientName, unitSystem: appState.billUnitSystem, displayUnitSystem: appState.billUnitSystem, updatedAt: now });
             }
             if (result?.isOk) window.AuditLog?.log?.('bill_saved', { editMode: !!appState.editingBillId, itemsCount: appState.billItems.length });
             if (result.isOk) { showToast(appState.editingBillId ? 'تم تحديث الفاتورة بنجاح' : 'تم حفظ الفاتورة بنجاح', 'success'); cancelNewBill(); }
             else showToast('حدث خطأ أثناء الحفظ', 'error');
             setLoading('saveBill', false);
+        }
+
+        async function changeBillUnitSystem() {
+            const bill = appState.currentBill;
+            if (!bill || isLoading('changeBillUnitSystem')) return;
+
+            const displayUnitSystem = getBillDisplayUnitSystem(bill) === 'package' ? 'piece' : 'package';
+            const storedBill = appState.bills.find(item => item.__backendId === bill.__backendId) || bill;
+            let result;
+            setLoading('changeBillUnitSystem', true);
+            try {
+                result = await window.dataSdk.update({
+                    ...storedBill,
+                    displayUnitSystem,
+                    updatedAt: new Date().toISOString()
+                });
+            } finally {
+                setLoading('changeBillUnitSystem', false);
+            }
+
+            if (!result?.isOk) return showToast('حدث خطأ أثناء تغيير نظام عرض الفاتورة', 'error');
+            appState.currentBill = { ...bill, displayUnitSystem };
+            appState.bills = appState.bills.map(item => item.__backendId === bill.__backendId ? { ...item, displayUnitSystem } : item);
+            appState.currentBillPdfBlob = null;
+            showToast('تم تغيير نظام عرض الفاتورة', 'success');
+            render();
         }
 
         function viewBill(bill) { appState.currentBill = bill; appState.currentBillPdfBlob = null; appState.currentView = 'viewBill'; render(); }
@@ -4990,6 +5021,7 @@
                         <div class="flex flex-wrap gap-2 md:gap-3">
                             <button onclick="appState.currentView = 'bills'; render();" class="px-4 md:px-5 py-2.5 bg-gray-200 hover:bg-gray-300 rounded-xl font-semibold text-sm md:text-base transition-colors flex items-center gap-2">${WGIcon('back', 16, '#475569')} رجوع</button>
                             <button onclick="editBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: linear-gradient(135deg, #f59e0b, #d97706);">${WGIcon('edit', 16, 'white')} تعديل</button>
+                            <button onclick="changeBillUnitSystem();" ${isLoading('changeBillUnitSystem') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: #0f766e;">${isLoading('changeBillUnitSystem') ? '<div class="loading-spinner"></div>' : ''}${getBillDisplayUnitSystem(bill) === 'package' ? 'عرض بالقطعة' : 'عرض بالدستة'}</button>
                             <button onclick="printBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: linear-gradient(135deg, ${config.secondary_color}, #6d28d9);">${WGIcon('print', 16, 'white')} طباعة</button>
                             <button onclick="shareBill();" ${isLoading('sharing') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base" style="background: linear-gradient(135deg, #3b82f6, #2563eb);">${isLoading('sharing') ? '<div class="loading-spinner"></div>' : WGIcon('share', 16, 'white')} ${isLoading('sharing') ? 'جاري التحضير...' : 'مشاركة PDF'}</button>
                             <button onclick="downloadBillPDF();" ${isLoading('downloading') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base" style="background: linear-gradient(135deg, #10b981, #059669);">${isLoading('downloading') ? '<div class="loading-spinner"></div>' : WGIcon('download', 16, 'white')} ${isLoading('downloading') ? 'جاري التحميل...' : 'تنزيل PDF'}</button>
@@ -5019,7 +5051,7 @@
                                 ${clientName ? `<div class="mb-2 flex items-center gap-3 px-5 py-4 rounded-xl" style="background: linear-gradient(135deg, ${config.primary_color}08 0%, ${config.secondary_color}08 100%); border: 1px solid ${config.primary_color}20;"><div><p class="text-xs font-semibold" style="color: #94a3b8;">العميل</p><p class="text-lg md:text-xl font-bold" style="color: ${config.primary_color};">أ/ ${escapeHtml(clientName)}</p></div></div>` : ''}
                                 <div class="mb-2 overflow-x-auto rounded-xl border" style="border-color: #e2e8f0;">
                                     <table class="bill-table min-w-[520px]">
-                                        <thead><tr><th class="text-center" style="color:${config.text_color};">الإجمالي</th><th class="text-center" style="color:${config.text_color};">الكمية (${getBillUnitLabel(bill.unitSystem)})</th><th class="text-center" style="color:${config.text_color};">${getBillUnitPriceLabel(bill.unitSystem)}</th><th class="text-center" style="color:${config.text_color};">الفئة</th><th class="text-center" style="color:${config.text_color};">المقاس</th></tr></thead>
+                                        <thead><tr><th class="text-center" style="color:${config.text_color};">الإجمالي</th><th class="text-center" style="color:${config.text_color};">الكمية (${getBillUnitLabel(getBillDisplayUnitSystem(bill))})</th><th class="text-center" style="color:${config.text_color};">${getBillUnitPriceLabel(getBillDisplayUnitSystem(bill))}</th><th class="text-center" style="color:${config.text_color};">الفئة</th><th class="text-center" style="color:${config.text_color};">المقاس</th></tr></thead>
                                         <tbody>${bill.items.map((item) => `<tr><td class="text-center font-bold" style="color: ${config.accent_color};">${formatBillNumber(item.total)}</td><td class="text-center font-semibold">${formatBillNumber(item.quantity)}</td><td class="text-center">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</td><td class="text-center" style="vertical-align:middle;"><span style="display:inline-flex;align-items:center;line-height:1;padding:2px 8px;border-radius:0.375rem;font-size:0.75rem;font-weight:600;color:#fff;background-color:${config.primary_color};">${escapeHtml(item.category)}</span></td><td class="text-center font-semibold">${formatSizeBadge(item.size)}</td></tr>`).join('')}</tbody>
                                     </table>
                                 </div>
