@@ -2260,6 +2260,8 @@
             currentBillClientName: '',
             currentBillPdfBlob: null,
             billStep: 'selectModel',
+            billUnitSystem: 'package',
+            newModelUnitSystem: 'package',
             logoDataUri: null,
             analysisMode: false,
             storageMode: 'local'
@@ -2406,28 +2408,54 @@
                 try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
             }
             if (Array.isArray(parsed)) {
-                return { data: parsed, sizes: null };
+                return { data: parsed, sizes: null, unitSystem: 'package' };
             }
             if (parsed && Array.isArray(parsed.categories)) {
                 return {
                     data: parsed.categories,
                     sizes: Array.isArray(parsed.sizes)
                         ? parsed.sizes.map(s => parseInt(s)).filter(Number.isFinite)
-                        : null
+                        : null,
+                    unitSystem: parsed.unitSystem === 'piece' ? 'piece' : 'package'
                 };
             }
-            return { data: Array.isArray(fallbackData) ? fallbackData : [], sizes: null };
+            return { data: Array.isArray(fallbackData) ? fallbackData : [], sizes: null, unitSystem: 'package' };
         }
 
         /** Persist the explicit size list together with the category data. */
-        function serializeModelPayload(data, sizes) {
+        function serializeModelPayload(data, sizes, unitSystem = 'package') {
             const finalSizes = (Array.isArray(sizes) && sizes.length > 0)
                 ? sizes
                 : getModelSizesFromData(data);
             const normalizedSizes = Array.from(new Set(
                 finalSizes.map(s => parseInt(s)).filter(Number.isFinite)
             )).sort((a, b) => a - b);
-            return JSON.stringify({ sizes: normalizedSizes, categories: data });
+            return JSON.stringify({ sizes: normalizedSizes, categories: data, unitSystem: unitSystem === 'piece' ? 'piece' : 'package' });
+        }
+
+        function getModelUnitSystem(model) {
+            return model?.unitSystem === 'piece' ? 'piece' : 'package';
+        }
+
+        function getBillUnitLabel(unitSystem) {
+            return unitSystem === 'piece' ? 'قطعة' : 'دستة (12 قطعة)';
+        }
+
+        function getBillUnitPriceLabel(unitSystem) {
+            return unitSystem === 'piece' ? 'سعر القطعة' : 'سعر الدستة';
+        }
+
+        function formatBillUnitPrice(value, unitSystem) {
+            if (unitSystem !== 'piece') return formatBillNumber(value);
+            const number = Number(value);
+            if (!Number.isFinite(number)) return '';
+            return (Math.round(number * 10000) / 10000).toFixed(4).replace(/\.?0+$/, '');
+        }
+
+        function convertModelUnitPrice(price, model, invoiceUnitSystem) {
+            const modelUnitSystem = getModelUnitSystem(model);
+            if (modelUnitSystem === invoiceUnitSystem) return Number(price) || 0;
+            return modelUnitSystem === 'package' ? (Number(price) || 0) / 12 : (Number(price) || 0) * 12;
         }
 
         function getLogoSource() {
@@ -2508,7 +2536,8 @@
                             type: 'pricingModel',
                             pricingModelName: group.pricingModelName,
                             data: parsed.data,
-                            sizes: parsed.sizes
+                            sizes: parsed.sizes,
+                            unitSystem: parsed.unitSystem
                         };
                     });
                 });
@@ -2521,6 +2550,11 @@
                     const modelId = b.mi || b.billModelId || '';
                     const rawItems = b.bi || b.billItems || [];
                     const items = Array.isArray(rawItems) ? rawItems : (rawItems?.value || []);
+                    const model = appState.allPricingModels.find(m => m.__backendId === modelId)
+                        || appState.allPricingModels.find(m => m.pricingModelName === modelName)
+                        || appState.pricingModels.find(m => m.__backendId === modelId)
+                        || appState.pricingModels.find(m => m.pricingModelName === modelName)
+                        || null;
                     let expandedItems;
                     if (isExpandedBillItems(items)) {
                         expandedItems = items.map(i => ({
@@ -2532,11 +2566,6 @@
                             isCustom: !!i.isCustom
                         }));
                     } else {
-                        const model = appState.allPricingModels.find(m => m.__backendId === modelId)
-                            || appState.allPricingModels.find(m => m.pricingModelName === modelName)
-                            || appState.pricingModels.find(m => m.__backendId === modelId)
-                            || appState.pricingModels.find(m => m.pricingModelName === modelName)
-                            || null;
                         expandedItems = expandBillItems(items, model ? [model] : []);
                     }
                     return {
@@ -2546,6 +2575,7 @@
                         billDate: b.bd || b.billDate || '',
                         billModelId: b.mi || b.billModelId || '',
                         billModelName: modelName,
+                        unitSystem: b.unitSystem === 'piece' || b.unitSystem === 'package' ? b.unitSystem : getModelUnitSystem(model),
                         billTotal: b.bt || b.billTotal || expandedItems.reduce((s, i) => s + i.total, 0),
                         billClientName: b.bc || b.billClientName || ''
                     };
@@ -2829,12 +2859,13 @@
 
             setLoading('createModel', true);
             const modelData = buildModelData(headers, sizes);
-            const result = await window.dataSdk.create({ type: 'pricingModel', pricingModelName: name, pricingModelData: serializeModelPayload(modelData, sizes), createdAt: new Date().toISOString() });
+            const result = await window.dataSdk.create({ type: 'pricingModel', pricingModelName: name, pricingModelData: serializeModelPayload(modelData, sizes, appState.newModelUnitSystem), createdAt: new Date().toISOString() });
             if (result.isOk) {
                 appState.newModelName = '';
                 appState.newModelHeaders = [...appState.categories];
                 appState.newModelSizeFrom = 22;
                 appState.newModelSizeTo = 56;
+                appState.newModelUnitSystem = 'package';
                 showToast('تم إنشاء النموذج بنجاح', 'success');
             }
             else showToast('حدث خطأ أثناء الإنشاء', 'error');
@@ -2859,7 +2890,7 @@
                 __backendId: model.__backendId,
                 pricingModelName: modelName,
                 previousPricingModelName: model._previousPricingModelName,
-                pricingModelData: serializeModelPayload(normalizeModelData(model.data, modelSizes), modelSizes),
+                pricingModelData: serializeModelPayload(normalizeModelData(model.data, modelSizes), modelSizes, model.unitSystem),
                 createdAt: model.createdAt,
                 updatedAt: new Date().toISOString()
             });
@@ -2982,7 +3013,7 @@
             setLoading('duplicateModel', true);
             const duplicateSizes = getModelSizes(model);
             const duplicateData = normalizeModelData(JSON.parse(JSON.stringify(model.data)), duplicateSizes);
-            const result = await window.dataSdk.create({ type: 'pricingModel', pricingModelName: `${model.pricingModelName} (نسخة)`, pricingModelData: serializeModelPayload(duplicateData, duplicateSizes), createdAt: new Date().toISOString() });
+            const result = await window.dataSdk.create({ type: 'pricingModel', pricingModelName: `${model.pricingModelName} (نسخة)`, pricingModelData: serializeModelPayload(duplicateData, duplicateSizes, model.unitSystem), createdAt: new Date().toISOString() });
             showToast(result.isOk ? 'تم نسخ النموذج بنجاح' : 'حدث خطأ أثناء النسخ', result.isOk ? 'success' : 'error');
             setLoading('duplicateModel', false);
         }
@@ -3098,7 +3129,7 @@
                 const result = await window.dataSdk.create({
                     type: 'pricingModel',
                     pricingModelName: newName,
-                    pricingModelData: serializeModelPayload(normalizeModelData(preview, adjustSizes), adjustSizes),
+                    pricingModelData: serializeModelPayload(normalizeModelData(preview, adjustSizes), adjustSizes, adjustModel?.unitSystem),
                     createdAt: new Date().toISOString()
                 });
                 if (result.isOk) {
@@ -3269,6 +3300,7 @@
             appState.lastBillInput = null;
             appState.currentBillClientName = '';
             appState.currentBillPdfBlob = null;
+            appState.billUnitSystem = 'package';
             appState.billStep = 'selectModel';
             render();
         }
@@ -3284,12 +3316,24 @@
             const model = (appState.allPricingModels || appState.pricingModels).find(m => m.__backendId === bill.billModelId)
                 || (modelName ? appState.pricingModels.find(m => m.pricingModelName === modelName) : null);
             if (model) appState.selectedModel = model;
+            appState.billUnitSystem = bill.unitSystem || getModelUnitSystem(model);
             appState.billStep = 'items';
             render();
         }
 
         function selectModelForBill(modelId) {
             appState.selectedModel = appState.pricingModels.find(m => m.__backendId === modelId);
+            appState.billUnitSystem = getModelUnitSystem(appState.selectedModel);
+            appState.billStep = 'selectUnitSystem';
+            render();
+        }
+
+        function confirmBillUnitSystem() {
+            const selectedUnitSystem = document.getElementById('billUnitSystem')?.value;
+            if (selectedUnitSystem !== 'package' && selectedUnitSystem !== 'piece') {
+                return showToast('الرجاء اختيار نظام حساب صحيح', 'error');
+            }
+            appState.billUnitSystem = selectedUnitSystem;
             appState.billStep = 'clientName';
             render();
         }
@@ -3345,7 +3389,7 @@
                 const categoryData = appState.selectedModel.data.find(c => c.name === category);
                 if (!categoryData) return showToast('الفئة غير موجودة', 'error');
                 const priceData = (categoryData.prices || []).find(p => parseInt(p.size) === size);
-                unitPrice = priceData ? priceData.price : 0;
+                unitPrice = convertModelUnitPrice(priceData ? priceData.price : 0, appState.selectedModel, appState.billUnitSystem);
                 displayCategory = sanitizeTextInput(category);
                 displaySize = size;
             }
@@ -3384,10 +3428,10 @@
             let result;
             if (appState.editingBillId) {
                 const originalBill = appState.bills.find(b => b.__backendId === appState.editingBillId);
-                result = await window.dataSdk.update({ ...originalBill, bi: compactItems, bt: billTotal, bc: sanitizedClientName, updatedAt: now });
+                result = await window.dataSdk.update({ ...originalBill, bi: compactItems, bt: billTotal, bc: sanitizedClientName, unitSystem: appState.billUnitSystem, updatedAt: now });
             } else {
                 const billNumber = `INV-${Date.now()}`;
-                result = await window.dataSdk.create({ type: 'bill', bn: billNumber, bd: now, mn: appState.selectedModel.pricingModelName, mi: appState.selectedModel.__backendId, bi: compactItems, bt: billTotal, bc: sanitizedClientName, updatedAt: now });
+                result = await window.dataSdk.create({ type: 'bill', bn: billNumber, bd: now, mn: appState.selectedModel.pricingModelName, mi: appState.selectedModel.__backendId, bi: compactItems, bt: billTotal, bc: sanitizedClientName, unitSystem: appState.billUnitSystem, updatedAt: now });
             }
             if (result?.isOk) window.AuditLog?.log?.('bill_saved', { editMode: !!appState.editingBillId, itemsCount: appState.billItems.length });
             if (result.isOk) { showToast(appState.editingBillId ? 'تم تحديث الفاتورة بنجاح' : 'تم حفظ الفاتورة بنجاح', 'success'); cancelNewBill(); }
@@ -4267,7 +4311,7 @@
                 <div class="fade-in">
                     <!-- toolbar -->
                     <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-4">
-                        <h1 class="text-3xl font-bold" style="color:${config.text_color};">عرض: ${escapeHtml(model.pricingModelName)}</h1>
+                        <div class="flex items-center gap-3"><h1 class="text-3xl font-bold" style="color:${config.text_color};">عرض: ${escapeHtml(model.pricingModelName)}</h1><span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-sm font-semibold">${getBillUnitLabel(getModelUnitSystem(model))}</span></div>
                         <div class="flex flex-wrap gap-2">
                             <button onclick="appState.currentView='pricing';render();" class="px-4 py-2 bg-gray-200 rounded-xl font-semibold hover:bg-gray-300 text-sm">رجوع</button>
                             <button onclick="openAdjustModal('${mid}');" class="px-4 py-2 rounded-xl font-semibold text-white text-sm" style="background:linear-gradient(135deg,#f59e0b,#d97706);">
@@ -4434,10 +4478,21 @@
                         </div>
 
                         <div class="card-shadow rounded-xl p-6 bg-white mb-4">
-                            <label for="editModelName" class="block text-sm font-bold mb-2">اسم النموذج</label>
-                            <input type="text" id="editModelName" value="${escapeHtml(appState.editingModel.pricingModelName || '')}"
-                                oninput="if(appState.editingModel) appState.editingModel.pricingModelName=this.value;"
-                                class="w-full px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};" required>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label for="editModelName" class="block text-sm font-bold mb-2">اسم النموذج</label>
+                                    <input type="text" id="editModelName" value="${escapeHtml(appState.editingModel.pricingModelName || '')}"
+                                        oninput="if(appState.editingModel) appState.editingModel.pricingModelName=this.value;"
+                                        class="w-full px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};" required>
+                                </div>
+                                <div>
+                                    <label for="editModelUnitSystem" class="block text-sm font-bold mb-2">نظام الوحدة المرجعي للأسعار</label>
+                                    <select id="editModelUnitSystem" onchange="if(appState.editingModel) appState.editingModel.unitSystem=this.value;" class="w-full px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                        <option value="package" ${getModelUnitSystem(appState.editingModel) === 'package' ? 'selected' : ''}>نظام الدستة (12 قطعة)</option>
+                                        <option value="piece" ${getModelUnitSystem(appState.editingModel) === 'piece' ? 'selected' : ''}>نظام القطعة مباشرة</option>
+                                    </select>
+                                </div>
+                            </div>
                         </div>
 
                         <div class="card-shadow rounded-xl p-6 bg-white mb-4">
@@ -4506,6 +4561,14 @@
                                 <button type="submit" ${isLoading('createModel') ? 'disabled' : ''} class="px-8 py-3 rounded-lg font-semibold text-white flex items-center justify-center gap-2" style="background-color: ${config.primary_color};">${isLoading('createModel') ? '<div class="loading-spinner"></div>' : ''}<span>إنشاء</span></button>
                             </div>
 
+                            <div>
+                                <label for="newModelUnitSystem" class="block text-sm font-bold mb-2">نظام الوحدة المرجعي للأسعار</label>
+                                <select id="newModelUnitSystem" onchange="appState.newModelUnitSystem=this.value;" class="w-full md:w-1/2 px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                    <option value="package" ${appState.newModelUnitSystem !== 'piece' ? 'selected' : ''}>نظام الدستة (12 قطعة)</option>
+                                    <option value="piece" ${appState.newModelUnitSystem === 'piece' ? 'selected' : ''}>نظام القطعة مباشرة</option>
+                                </select>
+                            </div>
+
                             <div class="rounded-xl border-2 p-4" style="border-color: #e2e8f0;">
                                 <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                                     <label class="text-sm font-bold">أعمدة النموذج (الفئات)</label>
@@ -4560,7 +4623,7 @@
                         return `
                                 <div class="card-shadow rounded-xl p-6 bg-white hover-scale">
                                     <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-4">
-                                        <div class="flex-1"><h3 class="text-2xl font-bold mb-2">${escapeHtml(model.pricingModelName)}</h3><div class="flex items-center gap-4"><div class="flex-1 bg-gray-200 rounded-full h-2 max-w-xs"><div class="h-2 rounded-full" style="width: ${percent}%; background-color: ${config.accent_color};"></div></div><span class="text-sm font-semibold">${totalPrices}/${totalPossible} (${percent}%)</span></div></div>
+                                        <div class="flex-1"><div class="flex items-center gap-3 mb-2"><h3 class="text-2xl font-bold">${escapeHtml(model.pricingModelName)}</h3><span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold">${getBillUnitLabel(getModelUnitSystem(model))}</span></div><div class="flex items-center gap-4"><div class="flex-1 bg-gray-200 rounded-full h-2 max-w-xs"><div class="h-2 rounded-full" style="width: ${percent}%; background-color: ${config.accent_color};"></div></div><span class="text-sm font-semibold">${totalPrices}/${totalPossible} (${percent}%)</span></div></div>
                                         <div class="flex flex-wrap gap-2">
                                             <button onclick="viewModelDetails('${mid}');" class="px-3 py-2 bg-gray-200 rounded-lg font-semibold text-sm">عرض</button>
                                             <button onclick="editModel(appState.pricingModels.find(m => m.__backendId === '${mid}'));" class="px-3 py-2 rounded-lg font-semibold text-white text-sm" style="background-color: ${config.primary_color};">تعديل</button>
@@ -4786,22 +4849,22 @@
             const billSizes = appState.selectedModel ? getModelSizes(appState.selectedModel) : SIZES;
             const customSizeOptions = Array.from(new Set([...SIZES, ...billSizes])).sort((a, b) => a - b);
 
+            const billSteps = [
+                { id: 'selectModel', label: 'نموذج التسعير' },
+                { id: 'selectUnitSystem', label: 'نظام الحساب' },
+                { id: 'clientName', label: 'اسم العميل' },
+                { id: 'items', label: 'العناصر' }
+            ];
+            const currentStepIndex = billSteps.findIndex(step => step.id === appState.billStep);
             const stepsBar = `
                 <div class="flex items-center justify-center gap-2 md:gap-4 mb-8 no-print">
-                    <div class="flex items-center gap-2">
-                        <div class="w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center text-white font-bold text-sm md:text-base ${appState.billStep === 'selectModel' ? 'ring-4 ring-offset-2' : ''}" style="background-color: ${appState.billStep === 'selectModel' || appState.billStep === 'clientName' || appState.billStep === 'items' ? config.primary_color : '#cbd5e0'};">1</div>
-                        <span class="font-semibold text-sm md:text-base hidden sm:inline" style="color: ${appState.billStep === 'selectModel' ? config.primary_color : '#a0aec0'};">نموذج التسعير</span>
-                    </div>
-                    <div class="w-8 md:w-16 h-0.5 rounded" style="background-color: ${appState.billStep !== 'selectModel' ? config.primary_color : '#cbd5e0'};"></div>
-                    <div class="flex items-center gap-2">
-                        <div class="w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center text-white font-bold text-sm md:text-base ${appState.billStep === 'clientName' ? 'ring-4 ring-offset-2' : ''}" style="background-color: ${appState.billStep === 'clientName' || appState.billStep === 'items' ? config.primary_color : '#cbd5e0'};">2</div>
-                        <span class="font-semibold text-sm md:text-base hidden sm:inline" style="color: ${appState.billStep === 'clientName' ? config.primary_color : '#a0aec0'};">اسم العميل</span>
-                    </div>
-                    <div class="w-8 md:w-16 h-0.5 rounded" style="background-color: ${appState.billStep === 'items' ? config.primary_color : '#cbd5e0'};"></div>
-                    <div class="flex items-center gap-2">
-                        <div class="w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center text-white font-bold text-sm md:text-base ${appState.billStep === 'items' ? 'ring-4 ring-offset-2' : ''}" style="background-color: ${appState.billStep === 'items' ? config.primary_color : '#cbd5e0'};">3</div>
-                        <span class="font-semibold text-sm md:text-base hidden sm:inline" style="color: ${appState.billStep === 'items' ? config.primary_color : '#a0aec0'};">العناصر</span>
-                    </div>
+                    ${billSteps.map((step, index) => `
+                        <div class="flex items-center gap-2">
+                            <div class="w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center text-white font-bold text-sm md:text-base ${index === currentStepIndex ? 'ring-4 ring-offset-2' : ''}" style="background-color: ${index <= currentStepIndex ? config.primary_color : '#cbd5e0'};">${index + 1}</div>
+                            <span class="font-semibold text-sm md:text-base hidden sm:inline" style="color: ${index === currentStepIndex ? config.primary_color : '#a0aec0'};">${step.label}</span>
+                        </div>
+                        ${index < billSteps.length - 1 ? `<div class="w-4 md:w-12 h-0.5 rounded" style="background-color: ${index < currentStepIndex ? config.primary_color : '#cbd5e0'};"></div>` : ''}
+                    `).join('')}
                 </div>`;
 
             const cancelButton = `<button onclick="cancelNewBill();" class="px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">إلغاء</button>`;
@@ -4813,6 +4876,26 @@
                     <div class="card-shadow rounded-xl p-6 bg-white"><h2 class="text-2xl font-bold mb-6" style="color: ${config.text_color};">اختر نموذج التسعير</h2>
                         ${appState.pricingModels.length === 0 ? `<div class="text-center py-12"><div class="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 40, '#f59e0b')}</div><p class="text-xl mb-4">لا توجد نماذج تسعرة متاحة</p><button onclick="appState.currentView = 'pricing'; render();" class="px-6 py-3 rounded-lg font-semibold text-white" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">إنشاء نموذج تسعير</button></div>` : `
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${appState.pricingModels.map(model => `<button onclick="selectModelForBill('${escapeHtml(model.__backendId)}');" class="card-shadow rounded-lg p-6 text-right hover-scale bg-white border-2" style="border-color: ${config.primary_color}; border-opacity: 0.3;"><h3 class="text-xl font-bold mb-2">${escapeHtml(model.pricingModelName)}</h3><p class="text-sm opacity-75">${model.data.length} فئات متاحة</p></button>`).join('')}</div>`}
+                    </div>`;
+            } else if (appState.billStep === 'selectUnitSystem') {
+                content = `
+                    <div class="card-shadow rounded-xl p-6 bg-white max-w-lg mx-auto">
+                        <div class="text-center mb-6">
+                            <h2 class="text-2xl font-bold mb-2" style="color: ${config.text_color};">اختر نظام حساب الكمية</h2>
+                            <p class="opacity-75">${escapeHtml(appState.selectedModel?.pricingModelName || '')}</p>
+                        </div>
+                        <div class="mb-6">
+                            <label for="billUnitSystem" class="block text-sm font-semibold mb-2">طريقة البيع في هذه الفاتورة</label>
+                            <select id="billUnitSystem" class="w-full px-4 py-4 border-2 rounded-lg text-lg" style="border-color: ${config.primary_color};">
+                                <option value="package" ${appState.billUnitSystem === 'package' ? 'selected' : ''}>نظام الدستة (12 قطعة)</option>
+                                <option value="piece" ${appState.billUnitSystem === 'piece' ? 'selected' : ''}>نظام القطعة مباشرة</option>
+                            </select>
+                            <p class="text-sm opacity-75 mt-3">أسعار النموذج مسجلة على أساس ${getBillUnitLabel(getModelUnitSystem(appState.selectedModel))}، وسيتم تحويل سعر الوحدة تلقائياً عند اختيار نظام مختلف.</p>
+                        </div>
+                        <div class="flex gap-3">
+                            <button onclick="backToModelSelect();" class="flex-1 px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">رجوع</button>
+                            <button onclick="confirmBillUnitSystem();" class="flex-1 px-6 py-3 rounded-lg font-semibold text-white text-lg" style="background-color: ${config.primary_color};">متابعة</button>
+                        </div>
                     </div>`;
             } else if (appState.billStep === 'clientName') {
                 content = `
@@ -4827,7 +4910,7 @@
                             <input type="text" id="billClientName" value="${escapeHtml(appState.currentBillClientName)}" placeholder="أدخل اسم العميل (اختياري)" class="w-full px-4 py-4 border-2 rounded-lg text-lg" style="border-color: ${config.primary_color};" onkeydown="if(event.key==='Enter') confirmClientName();">
                         </div>
                         <div class="flex gap-3">
-                            <button onclick="backToModelSelect();" class="flex-1 px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">رجوع</button>
+                            <button onclick="backToBillUnitSystem();" class="flex-1 px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">رجوع</button>
                             <button onclick="confirmClientName();" class="flex-1 px-6 py-3 rounded-lg font-semibold text-white text-lg" style="background-color: ${config.primary_color};">متابعة</button>
                         </div>
                     </div>`;
@@ -4868,7 +4951,7 @@
                                 </div>
                             </div>
                         </div>
-                        ${appState.billItems.length > 0 ? `<div class="card-shadow rounded-xl p-6 bg-white"><h2 class="text-2xl font-bold mb-4">عناصر الفاتورة</h2><div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b-2" style="border-color: ${config.primary_color};"><th class="text-center py-3 px-4">إجراء</th><th class="text-center py-3 px-4">الاجمالي</th><th class="text-center py-3 px-4">السعر</th><th class="text-center py-3 px-4">الكمية</th><th class="text-center py-3 px-4">المقاس</th><th class="text-center py-3 px-4">الفئة</th></tr></thead><tbody>${appState.billItems.map((item, idx) => `<tr class="border-b ${item.unitPrice === 0 && !item.isCustom ? 'bg-yellow-50' : ''}"><td class="text-center"><button onclick="removeBillItem(${idx});" class="px-3 py-1 bg-red-500 rounded text-white text-sm">حذف</button></td><td class="text-center font-bold" style="color: ${config.accent_color};">${formatBillNumber(item.total)}</td><td class="text-center">${item.unitPrice === 0 && !item.isCustom ? `<span class="zero-price-warning">${WGIcon('warning', 12, '#92400e')} سعر غير محدد</span>` : formatBillNumber(item.unitPrice)}</td><td class="text-center">${formatBillNumber(item.quantity)}</td><td class="text-center">${formatSizeBadge(item.size)}</td><td class="text-center">${escapeHtml(item.category)}</td></tr>`).join('')}</tbody><tfoot><tr class="border-t-2" style="border-color: ${config.primary_color};"><td colspan="5" class="py-4 px-4 text-left font-bold text-xl">الإجمالي الكلي:</td><td class="py-4 px-4 text-center font-bold text-2xl" style="color: ${config.accent_color};">${appState.billItems.reduce((s, i) => s + i.total, 0).toFixed(2)} جنية</td></tr></tfoot></table></div><div class="mt-6 flex justify-end"><button onclick="saveBill();" ${isLoading('saveBill') ? 'disabled' : ''} class="px-8 py-3 rounded-lg font-bold text-white text-lg flex items-center gap-2" style="background-color: ${config.primary_color};">${isLoading('saveBill') ? '<div class="loading-spinner"></div>' : ''}<span>حفظ الفاتورة</span></button></div></div>` : ''}
+                        ${appState.billItems.length > 0 ? `<div class="card-shadow rounded-xl p-6 bg-white"><h2 class="text-2xl font-bold mb-4">عناصر الفاتورة</h2><div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b-2" style="border-color: ${config.primary_color};"><th class="text-center py-3 px-4">إجراء</th><th class="text-center py-3 px-4">الاجمالي</th><th class="text-center py-3 px-4">${getBillUnitPriceLabel(appState.billUnitSystem)}</th><th class="text-center py-3 px-4">الكمية (${getBillUnitLabel(appState.billUnitSystem)})</th><th class="text-center py-3 px-4">المقاس</th><th class="text-center py-3 px-4">الفئة</th></tr></thead><tbody>${appState.billItems.map((item, idx) => `<tr class="border-b ${item.unitPrice === 0 && !item.isCustom ? 'bg-yellow-50' : ''}"><td class="text-center"><button onclick="removeBillItem(${idx});" class="px-3 py-1 bg-red-500 rounded text-white text-sm">حذف</button></td><td class="text-center font-bold" style="color: ${config.accent_color};">${formatBillNumber(item.total)}</td><td class="text-center">${item.unitPrice === 0 && !item.isCustom ? `<span class="zero-price-warning">${WGIcon('warning', 12, '#92400e')} سعر غير محدد</span>` : formatBillUnitPrice(item.unitPrice, appState.billUnitSystem)}</td><td class="text-center">${formatBillNumber(item.quantity)}</td><td class="text-center">${formatSizeBadge(item.size)}</td><td class="text-center">${escapeHtml(item.category)}</td></tr>`).join('')}</tbody><tfoot><tr class="border-t-2" style="border-color: ${config.primary_color};"><td colspan="5" class="py-4 px-4 text-left font-bold text-xl">الإجمالي الكلي:</td><td class="py-4 px-4 text-center font-bold text-2xl" style="color: ${config.accent_color};">${appState.billItems.reduce((s, i) => s + i.total, 0).toFixed(2)} جنية</td></tr></tfoot></table></div><div class="mt-6 flex justify-end"><button onclick="saveBill();" ${isLoading('saveBill') ? 'disabled' : ''} class="px-8 py-3 rounded-lg font-bold text-white text-lg flex items-center gap-2" style="background-color: ${config.primary_color};">${isLoading('saveBill') ? '<div class="loading-spinner"></div>' : ''}<span>حفظ الفاتورة</span></button></div></div>` : ''}
                     </div>`;
             }
 
@@ -4936,8 +5019,8 @@
                                 ${clientName ? `<div class="mb-2 flex items-center gap-3 px-5 py-4 rounded-xl" style="background: linear-gradient(135deg, ${config.primary_color}08 0%, ${config.secondary_color}08 100%); border: 1px solid ${config.primary_color}20;"><div><p class="text-xs font-semibold" style="color: #94a3b8;">العميل</p><p class="text-lg md:text-xl font-bold" style="color: ${config.primary_color};">أ/ ${escapeHtml(clientName)}</p></div></div>` : ''}
                                 <div class="mb-2 overflow-x-auto rounded-xl border" style="border-color: #e2e8f0;">
                                     <table class="bill-table min-w-[520px]">
-                                        <thead><tr><th class="text-center" style="color:${config.text_color};">الإجمالي</th><th class="text-center" style="color:${config.text_color};">الكمية</th><th class="text-center" style="color:${config.text_color};">سعر الوحدة</th><th class="text-center" style="color:${config.text_color};">الفئة</th><th class="text-center" style="color:${config.text_color};">المقاس</th></tr></thead>
-                                        <tbody>${bill.items.map((item) => `<tr><td class="text-center font-bold" style="color: ${config.accent_color};">${formatBillNumber(item.total)}</td><td class="text-center font-semibold">${formatBillNumber(item.quantity)}</td><td class="text-center">${formatBillNumber(item.unitPrice)}</td><td class="text-center" style="vertical-align:middle;"><span style="display:inline-flex;align-items:center;line-height:1;padding:2px 8px;border-radius:0.375rem;font-size:0.75rem;font-weight:600;color:#fff;background-color:${config.primary_color};">${escapeHtml(item.category)}</span></td><td class="text-center font-semibold">${formatSizeBadge(item.size)}</td></tr>`).join('')}</tbody>
+                                        <thead><tr><th class="text-center" style="color:${config.text_color};">الإجمالي</th><th class="text-center" style="color:${config.text_color};">الكمية (${getBillUnitLabel(bill.unitSystem)})</th><th class="text-center" style="color:${config.text_color};">${getBillUnitPriceLabel(bill.unitSystem)}</th><th class="text-center" style="color:${config.text_color};">الفئة</th><th class="text-center" style="color:${config.text_color};">المقاس</th></tr></thead>
+                                        <tbody>${bill.items.map((item) => `<tr><td class="text-center font-bold" style="color: ${config.accent_color};">${formatBillNumber(item.total)}</td><td class="text-center font-semibold">${formatBillNumber(item.quantity)}</td><td class="text-center">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</td><td class="text-center" style="vertical-align:middle;"><span style="display:inline-flex;align-items:center;line-height:1;padding:2px 8px;border-radius:0.375rem;font-size:0.75rem;font-weight:600;color:#fff;background-color:${config.primary_color};">${escapeHtml(item.category)}</span></td><td class="text-center font-semibold">${formatSizeBadge(item.size)}</td></tr>`).join('')}</tbody>
                                     </table>
                                 </div>
                                 <div class="bill-total-box"><div class="flex justify-between items-center"><div><h3 class="bill-total-label">الإجمالي الكلي</h3></div><div class="text-left"><p class="bill-total-value">${formatBillNumber(bill.billTotal)}</p><p class="bill-total-currency">جنيه مصري</p></div></div></div>
@@ -5601,7 +5684,7 @@
                 let modelName = file.name.replace(/\.[^/.]+$/, "");
                 modelName = prompt("أدخل اسم النموذج:", modelName);
                 if (!modelName || !modelName.trim()) { setLoading('importExcel', false); return; }
-                const result = await window.dataSdk.create({ type: 'pricingModel', pricingModelName: modelName.trim(), pricingModelData: serializeModelPayload(modelData, importedSizes), createdAt: new Date().toISOString() });
+                const result = await window.dataSdk.create({ type: 'pricingModel', pricingModelName: modelName.trim(), pricingModelData: serializeModelPayload(modelData, importedSizes, appState.newModelUnitSystem), createdAt: new Date().toISOString() });
                 showToast(result.isOk ? 'تم استيراد النموذج بنجاح' : 'حدث خطأ أثناء حفظ النموذج', result.isOk ? 'success' : 'error');
             } catch (err) {
                 console.error(err);
@@ -5620,7 +5703,8 @@
             render();
         }
 
-        function backToModelSelect() { appState.selectedModel = null; appState.billStep = 'selectModel'; render(); }
+        function backToModelSelect() { appState.selectedModel = null; appState.billUnitSystem = 'package'; appState.billStep = 'selectModel'; render(); }
+        function backToBillUnitSystem() { appState.billStep = 'selectUnitSystem'; render(); }
         function backToClientName() { appState.billStep = 'clientName'; render(); }
 
         function cancelNewBill() {
@@ -5629,6 +5713,7 @@
             appState.editingBillId = null;
             appState.currentBillClientName = '';
             appState.selectedModel = null;
+            appState.billUnitSystem = 'package';
             appState.billStep = 'selectModel';
             appState.currentBillPdfBlob = null;
             render();

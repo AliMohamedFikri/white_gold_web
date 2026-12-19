@@ -187,8 +187,8 @@
                                     <thead>
                                         <tr>
                                             <th class="text-center" style="color: ${config.text_color};">الإجمالي</th>
-                                            <th class="text-center" style="color: ${config.text_color};">الكمية</th>
-                                            <th class="text-center" style="color: ${config.text_color};">سعر الوحدة</th>
+                                            <th class="text-center" style="color: ${config.text_color};">الكمية (${getBillUnitLabel(bill.unitSystem)})</th>
+                                            <th class="text-center" style="color: ${config.text_color};">${getBillUnitPriceLabel(bill.unitSystem)}</th>
                                             <th class="text-center" style="color: ${config.text_color};">الفئة</th>
                                             <th class="text-center" style="color: ${config.text_color};">المقاس</th>
                                         </tr>
@@ -198,7 +198,7 @@
                                             <tr class="${index % 2 === 0 ? 'bill-row-even' : 'bill-row-odd'}">
                                                 <td class="text-center font-bold" style="color: ${config.accent_color};">${formatBillNumber(item.total)}</td>
                                                 <td class="text-center font-bold">${formatBillNumber(item.quantity)}</td>
-                                                <td class="text-center font-bold">${formatBillNumber(item.unitPrice)}</td>
+                                                <td class="text-center font-bold">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</td>
                                                 <td class="text-center">
                                                     <span class="inline-block px-1 rounded-md text-base font-bold" style="color: ${config.primary_color};">${escapeHtml(item.category)}</span>
                                                 </td>

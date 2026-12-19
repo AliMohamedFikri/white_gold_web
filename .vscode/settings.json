@@ -15,5 +15,6 @@
         "Set-Content": true,
         "ConvertFrom-Json": true,
         "ConvertTo-Json": true
-    }
+    },
+    "liveServer.settings.port": 5584
 }

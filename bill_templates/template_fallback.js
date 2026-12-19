@@ -74,8 +74,8 @@
                                 <thead>
                                     <tr class="border-b-2" style="border-color: ${config.primary_color};">
                                         <th class="text-center py-2 px-2 font-bold">الإجمالي</th>
-                                        <th class="text-center py-2 px-2 font-bold">الكمية</th>
-                                        <th class="text-center py-2 px-2 font-bold">سعر الوحدة</th>
+                                        <th class="text-center py-2 px-2 font-bold">الكمية (${getBillUnitLabel(bill.unitSystem)})</th>
+                                        <th class="text-center py-2 px-2 font-bold">${getBillUnitPriceLabel(bill.unitSystem)}</th>
                                         <th class="text-center py-2 px-2 font-bold">الفئة</th>
                                         <th class="text-center py-2 px-2 font-bold">المقاس</th>
                                     </tr>
@@ -85,7 +85,7 @@
                                         <tr class="border-b" style="background: ${index % 2 === 0 ? '#ffffff' : '#eef2ff'};">
                                             <td class="py-2 px-2 text-center font-semibold">${formatBillNumber(item.total)}</td>
                                             <td class="py-2 px-2 text-center">${formatBillNumber(item.quantity)}</td>
-                                            <td class="py-2 px-2 text-center">${formatBillNumber(item.unitPrice)}</td>
+                                            <td class="py-2 px-2 text-center">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</td>
                                             <td class="py-2 px-2 text-center">${escapeHtml(item.category)}</td>
                                             <td class="py-2 px-2 text-center">${formatSizeBadge(item.size)}</td>
                                         </tr>

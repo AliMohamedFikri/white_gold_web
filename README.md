@@ -86,12 +86,14 @@ Full CRUD management for pricing matrices used in bill generation.
 - Category icons rendered from `assets/png/`
 - **Excel import** from `.xlsx` files via SheetJS for rapid pricing data entry
 - Model selection dropdown when creating bills
+- Each pricing model stores its reference count system: package of 12 (default) or single piece
 
 ### 5. Bills & Invoicing (الفواتير)
 
 Complete billing workflow from creation to delivery.
 
-- **3-step bill creation flow:** select pricing model → enter client name → add items
+- **4-step bill creation flow:** select pricing model → select package/piece count system → enter client name → add items
+- Model prices are automatically converted when the invoice count system differs from the model's reference system; invoices show the selected quantity and price units
 - Standard items (pulled from pricing model) and custom one-off line items, with optional custom discounts that reduce the invoice total
 - Bill archive with sortable table
 - View, edit, delete bills
@@ -212,11 +214,11 @@ white_gold_web/
   "type": "pricingModel",
   "pricingModelName": "نموذج التسعير الأساسي",
   "__backendId": "1714000000000",
-  "pricingModelData": "{\"sizes\":[44,46,48,50,52,54],\"categories\":[{\"name\":\"سليب\",\"prices\":[{\"size\":44,\"price\":45},{\"size\":46,\"price\":50}]}]}"
+  "pricingModelData": "{\"sizes\":[44,46,48,50,52,54],\"unitSystem\":\"package\",\"categories\":[{\"name\":\"سليب\",\"prices\":[{\"size\":44,\"price\":45},{\"size\":46,\"price\":50}]}]}"
 }
 ```
 
-`pricingModelData` is a JSON string containing the model's explicit `sizes` list and its `categories`. Older models that stored a plain JSON array of categories are still supported and have their size range derived from the stored prices.
+`pricingModelData` is a JSON string containing the model's explicit `sizes` list, its `categories`, and `unitSystem` (`package` for a dozen or `piece` for a single item). Existing models without `unitSystem`, including legacy array payloads, default to `package`.
 
 ### Bill
 
@@ -227,6 +229,7 @@ white_gold_web/
   "bd": "2026-04-26T10:00:00.000Z",
   "bc": "أحمد محمد",
   "mn": "نموذج التسعير الأساسي",
+  "unitSystem": "piece",
   "bi": [
     { "c": 0, "s": 46, "q": 2, "p": 65.00 },
     { "n": "بنطلون قماش", "s": -1, "q": 4, "p": 115.00 }
@@ -236,7 +239,7 @@ white_gold_web/
 }
 ```
 
-Bill items use a compact format (`c`/`s`/`q`/`p` for standard items, `n`/`s`/`q`/`p` for custom items) to minimize Drive storage.
+`unitSystem` stores the invoice's selected quantity basis (`package` or `piece`); item prices are stored in that unit. Bill items use a compact format (`c`/`s`/`q`/`p` for standard items, `n`/`s`/`q`/`p` for custom items) to minimize Drive storage.
 Custom items with a negative unit price represent discounts; for example, `{ "n": "خصم - خصم نقدي", "s": -1, "q": 1, "p": -300 }` applies a 300 جنيه reduction.
 
 ---
