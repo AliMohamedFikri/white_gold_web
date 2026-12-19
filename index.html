@@ -1333,57 +1333,275 @@
          * Uses a column-definitions array so the entire column order
          * is controlled from a single place — reversing is trivial.
          * ─────────────────────────────────────────────────────────── */
-        function drawModelToCanvas(model, opts = {}) {
-            const meta       = getModelMeta(model.__backendId);
-            const tag        = Object.prototype.hasOwnProperty.call(meta, 'tag') ? meta.tag : (meta.tag1 || '');
-            const dateLabel  = meta.dateLabel || getTodayArabicDate();
-            const fontSize   = parseFloat(meta.fontSize) || 1.7;
-            const firstLetter = (model.pricingModelName || '').trim().charAt(0).toUpperCase();
-            const displayName = Object.prototype.hasOwnProperty.call(meta, 'name')
-                ? meta.name
-                : (meta.tag2 ? firstLetter + ' ' + meta.tag2 : firstLetter);
+        function getDefaultModelExportMeta(model) {
+            const parsed = parseStandardModelName(model?.pricingModelName || '');
+            const letter = parsed.letter || String(model?.pricingModelName || '').trim().charAt(0).toUpperCase();
+            let defaultTag = '';
+            if (parsed.isStandard) {
+                if (parsed.description) {
+                    defaultTag = parsed.description.replace(/_/g, ' ').trim();
+                } else if (letter === 'A' || letter === 'B') {
+                    defaultTag = 'علبة';
+                } else if (letter === 'C') {
+                    defaultTag = 'كيس';
+                } else {
+                    defaultTag = '';
+                }
+            }
+            const defaultName = parsed.isStandard ? letter : String(model?.pricingModelName || '').trim();
+            const defaultDate = parsed.date ? parsed.date.replace(/-/g, '/') : getTodayArabicDate();
+            return {
+                tag: defaultTag,
+                name: defaultName,
+                dateLabel: defaultDate,
+                fontSize: '1.2',
+                headerMode: 'auto'
+            };
+        }
 
+        function resolveModelExportMeta(model) {
+            const defaults = getDefaultModelExportMeta(model);
+            const saved = model ? getModelMeta(model.__backendId) : {};
+            const hasTag = Object.prototype.hasOwnProperty.call(saved, 'tag');
+            const hasName = Object.prototype.hasOwnProperty.call(saved, 'name');
+            const hasDate = Object.prototype.hasOwnProperty.call(saved, 'dateLabel');
+            const legacyTag = !hasTag && saved.tag1 ? String(saved.tag1) : null;
+            const legacyName = !hasName && saved.tag2 ? `${defaults.name} ${saved.tag2}`.trim() : null;
+            return {
+                tag: hasTag ? String(saved.tag ?? '') : (legacyTag !== null ? legacyTag : defaults.tag),
+                name: hasName ? String(saved.name ?? '') : (legacyName !== null ? legacyName : defaults.name),
+                dateLabel: (hasDate && String(saved.dateLabel || '').trim()) ? String(saved.dateLabel).trim() : defaults.dateLabel,
+                fontSize: (saved.fontSize !== undefined && saved.fontSize !== '') ? String(saved.fontSize) : defaults.fontSize,
+                headerMode: ['auto', 'three-zone', 'two-zone'].includes(saved.headerMode) ? saved.headerMode : 'auto'
+            };
+        }
+
+        function computeAdaptiveSheetLayout(ctx, model, resolvedMeta, theme) {
+            const FONT = '"Cairo", Arial, sans-serif';
+            const borderW = 3;
+            const rawFontSize = parseFloat(resolvedMeta.fontSize);
+            const userScale = Math.max(0.65, Math.min(1.45, (Number.isFinite(rawFontSize) && rawFontSize > 0 ? rawFontSize : 1.2) / 1.2));
+
+            const dataFontSize = Math.round(32 * userScale);
+            const baseColFontSize = Math.round(25 * userScale);
+            const cellH = Math.round(62 * userScale);
+            const padCellX = Math.round(20 * userScale);
+            const modelSizes = getModelSizes(model);
+
+            // 1. Measure size column width (header + number + optional size tag like "5XL")
+            ctx.font = `800 ${baseColFontSize}px ${FONT}`;
+            let maxSizeColW = ctx.measureText('المقاس').width + padCellX * 2;
+            ctx.font = `800 ${dataFontSize}px ${FONT}`;
+            let hasTaggedSizes = false;
+            modelSizes.forEach(size => {
+                const sizeStr = String(size);
+                const sizeTag = getSizeTag(size);
+                if (sizeTag) {
+                    hasTaggedSizes = true;
+                    const needed = ctx.measureText(sizeTag).width + ctx.measureText(sizeStr).width + padCellX * 2.2;
+                    if (needed > maxSizeColW) maxSizeColW = needed;
+                } else {
+                    const needed = ctx.measureText(sizeStr).width + padCellX * 2;
+                    if (needed > maxSizeColW) maxSizeColW = needed;
+                }
+            });
+            const sizeColW = Math.ceil(Math.max(hasTaggedSizes ? 156 * userScale : 122 * userScale, maxSizeColW));
+
+            // 2. Measure each category column (header text + all price strings)
+            const minCatW = Math.round(132 * userScale);
+            const maxCatW = Math.round(270 * userScale);
+            const rawCatCols = (model.data || []).map(cat => {
+                ctx.font = `800 ${baseColFontSize}px ${FONT}`;
+                const headerW = ctx.measureText(String(cat.name || '')).width + padCellX * 1.9;
+                ctx.font = `700 ${dataFontSize}px ${FONT}`;
+                let maxPriceW = ctx.measureText('------').width + padCellX * 1.7;
+                modelSizes.forEach(size => {
+                    const p = (cat.prices || []).find(pr => parseInt(pr.size) === size);
+                    const val = p && p.price > 0 ? String(p.price) : '------';
+                    const pw = ctx.measureText(val).width + padCellX * 1.8;
+                    if (pw > maxPriceW) maxPriceW = pw;
+                });
+                const needed = Math.ceil(Math.max(minCatW, maxPriceW, Math.min(maxCatW, headerW)));
+                return { label: String(cat.name || ''), width: needed, type: 'price', data: cat };
+            });
+
+            // Harmonize sibling category column widths for visual balance
+            const maxSingleCatW = rawCatCols.reduce((m, c) => Math.max(m, c.width), minCatW);
+            const catCols = rawCatCols.map(c => ({
+                ...c,
+                width: Math.max(c.width, Math.round(maxSingleCatW * 0.86))
+            }));
+
+            // Reverse categories then reverse full column list so "المقاس" sits on the far right (RTL)
+            const cols = [
+                { label: 'المقاس', width: sizeColW, type: 'size' },
+                ...catCols.reverse()
+            ];
+            cols.reverse();
+
+            // Enforce sensible minimum table width for very thin models (2-3 columns)
+            const catCount = (model.data || []).length;
+            const minTotalW = Math.round((catCount <= 1 ? 410 : catCount === 2 ? 470 : 520) * Math.max(0.85, Math.min(1.15, userScale)));
+            let contentW = cols.reduce((sum, c) => sum + c.width, 0);
+            if (contentW + borderW * 2 < minTotalW && cols.length > 0) {
+                const extra = minTotalW - (contentW + borderW * 2);
+                const priceCols = cols.filter(c => c.type === 'price');
+                if (priceCols.length > 0) {
+                    const addEach = Math.ceil(extra / priceCols.length);
+                    priceCols.forEach(c => { c.width += addEach; });
+                } else {
+                    cols[0].width += extra;
+                }
+                contentW = cols.reduce((sum, c) => sum + c.width, 0);
+            }
+
+            // Pick a single crisp column-header font size that fits every column (or shrink slightly per column at draw time)
+            let colFontSize = baseColFontSize;
+            const minColFont = Math.max(14, Math.round(16 * userScale));
+            cols.forEach(col => {
+                ctx.font = `800 ${colFontSize}px ${FONT}`;
+                while (colFontSize > minColFont && ctx.measureText(col.label).width > col.width - 14) {
+                    colFontSize -= 1;
+                    ctx.font = `800 ${colFontSize}px ${FONT}`;
+                }
+            });
+            const colHeaderH = Math.round(Math.max(66 * userScale, colFontSize * 2.55));
+
+            const totalW = borderW * 2 + contentW;
+
+            // 3. Adaptive header bar plan (auto-switch 3-zone vs 2-zone + guaranteed non-overlap)
+            const tag = String(resolvedMeta.tag || '').trim();
+            const name = String(resolvedMeta.name || '').trim();
+            const dateLabel = String(resolvedMeta.dateLabel || '').trim();
+            const requestedMode = resolvedMeta.headerMode || 'auto';
+
+            const padX = Math.max(18, Math.round(totalW * 0.036));
+            const minGap = Math.max(18, Math.round(totalW * 0.036));
+            const innerW = Math.max(120, totalW - borderW * 2 - padX * 2);
+            const widthFactor = Math.max(0.84, Math.min(1.18, totalW / 720));
+
+            const targetNameSize = Math.round(48 * userScale * widthFactor);
+            const targetTagSize = Math.round(40 * userScale * widthFactor);
+            const targetDateSize = Math.round(28 * userScale * widthFactor);
+            const minHeaderFont = 15;
+
+            const measure = (text, size, weight = 800) => {
+                if (!text) return 0;
+                ctx.font = `${weight} ${size}px ${FONT}`;
+                return ctx.measureText(text).width;
+            };
+
+            const tryThreeZone = (scale = 1) => {
+                const nS = Math.max(minHeaderFont, Math.round(targetNameSize * scale));
+                const tS = Math.max(minHeaderFont, Math.round(targetTagSize * scale));
+                const dS = Math.max(minHeaderFont, Math.round(targetDateSize * scale));
+                const nW = measure(name, nS, 800);
+                const tW = measure(tag, tS, 800);
+                const dW = measure(dateLabel, dS, 700);
+                const halfSide = (innerW - nW) / 2 - minGap;
+                const fits = nW <= innerW && (!tag || tW <= halfSide) && (!dateLabel || dW <= halfSide);
+                return { fits, mode: 'three-zone', nameSize: nS, tagSize: tS, dateSize: dS, nameW: nW, tagW: tW, dateW: dW };
+            };
+
+            const buildTwoZone = () => {
+                const pieceGap = Math.max(10, Math.round(14 * userScale * widthFactor));
+                let scale = 1;
+                let nS, tS, dS, nW, tW, dW, rightW, needed;
+                const hasBoth = !!(tag && name);
+                while (scale >= 0.35) {
+                    nS = Math.max(minHeaderFont, Math.round(targetNameSize * scale));
+                    tS = Math.max(minHeaderFont, Math.round(targetTagSize * scale));
+                    dS = Math.max(minHeaderFont, Math.round(targetDateSize * scale));
+                    nW = measure(name, nS, 800);
+                    tW = measure(tag, tS, 800);
+                    dW = measure(dateLabel, dS, 700);
+                    rightW = tW + (hasBoth ? pieceGap : 0) + nW;
+                    needed = rightW + ((rightW > 0 && dW > 0) ? minGap : 0) + dW;
+                    if (needed <= innerW) break;
+                    scale -= 0.04;
+                }
+                return {
+                    fits: true,
+                    mode: 'two-zone',
+                    nameSize: nS,
+                    tagSize: tS,
+                    dateSize: dS,
+                    nameW: nW,
+                    tagW: tW,
+                    dateW: dW,
+                    pieceGap: hasBoth ? pieceGap : 0
+                };
+            };
+
+            let headerPlan = null;
+            if (requestedMode === 'two-zone') {
+                headerPlan = buildTwoZone();
+            } else if (requestedMode === 'three-zone') {
+                let s = 1;
+                while (s >= 0.4) {
+                    const attempt = tryThreeZone(s);
+                    if (attempt.fits) { headerPlan = attempt; break; }
+                    s -= 0.05;
+                }
+                if (!headerPlan) headerPlan = tryThreeZone(0.4);
+            } else {
+                // Auto: prefer 3-zone when it fits cleanly at full/near-full size (>=92%), else switch to crisp 2-zone
+                const exact3 = tryThreeZone(1);
+                if (exact3.fits) {
+                    headerPlan = exact3;
+                } else {
+                    const snug3 = tryThreeZone(0.92);
+                    headerPlan = snug3.fits ? snug3 : buildTwoZone();
+                }
+            }
+
+            const maxHeaderFont = Math.max(
+                headerPlan.nameSize || 0,
+                headerPlan.tagSize || 0,
+                headerPlan.dateSize || 0
+            );
+            const headerH = Math.round(Math.max(92 * userScale * widthFactor, maxHeaderFont * 2.15));
+            const totalH = borderW * 2 + headerH + colHeaderH + modelSizes.length * cellH;
+
+            return {
+                FONT,
+                borderW,
+                userScale,
+                dataFontSize,
+                colFontSize,
+                cellH,
+                colHeaderH,
+                headerH,
+                padX,
+                cols,
+                modelSizes,
+                totalW,
+                totalH,
+                headerPlan,
+                tag,
+                name,
+                dateLabel
+            };
+        }
+
+        function drawModelToCanvas(model, opts = {}) {
+            const resolvedMeta = resolveModelExportMeta(model);
             const theme = getModelTheme(model.pricingModelName);
             const lightFills = ['#FFED59','#FFD9C2','#FFF3C3','#F7CAAC','#FBE4D5',
                                 '#E2EFD9','#C5E0B3','#B4C6E7','#D9E2F3'].map(c => c.toUpperCase());
-            const accentIsLight = lightFills.includes(theme.accent.toUpperCase());
-            const accentText    = accentIsLight ? '#000000' : '#ffffff';
+            const accentIsLight = lightFills.includes((theme.accent || '').toUpperCase());
+            const accentText = accentIsLight ? '#000000' : '#ffffff';
 
-            // Layout constants (in logical px; we'll scale 2× for retina)
-            const dpr = 3;
-            const headerH    = 120;                           // top banner row
-            const colHeaderH = 80;                           // category-name row
-            const cellH      = Math.round(44 * fontSize / 0.9); // data rows
-            const sizeColW   = 170;                           // size column (size + tag)
-            const catColW    = 150;                           // each category column
-            const borderW    = 3;                            // outer border
+            const dpr = opts.dpr || 3;
+            const canvas = opts.canvas || document.createElement('canvas');
+            const measureCtx = canvas.getContext('2d');
+            const layout = computeAdaptiveSheetLayout(measureCtx, model, resolvedMeta, theme);
+            const { FONT, borderW, dataFontSize, colFontSize, cellH, colHeaderH, headerH, padX, cols, modelSizes, totalW, totalH, headerPlan, tag, name, dateLabel } = layout;
 
-            const cols = [
-                { label: 'المقاس', width: sizeColW, type: 'size' },
-                // Reverse only the mapped categories here
-                ...model.data.map(cat => ({ 
-                    label: cat.name, 
-                    width: catColW, 
-                    type: 'price', 
-                    data: cat 
-                })).reverse() 
-            ];
-
-            // If you want the "Size" column on the far right for RTL:
-            cols.reverse();
-
-            const modelSizes = getModelSizes(model);
-            const numSizes = modelSizes.length;
-            const totalW   = borderW * 2 + cols.reduce((sum, c) => sum + c.width, 0);
-            const totalH   = borderW * 2 + headerH + colHeaderH + numSizes * cellH;
-
-            const canvas = document.createElement('canvas');
-            canvas.width  = totalW * dpr;
+            canvas.width = totalW * dpr;
             canvas.height = totalH * dpr;
             const ctx = canvas.getContext('2d');
-            ctx.scale(dpr, dpr);
-
-            const FONT = '"Cairo", Arial, sans-serif';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
             // ── background ──
             ctx.fillStyle = '#ffffff';
@@ -1391,7 +1609,7 @@
 
             // ── outer border ──
             ctx.strokeStyle = '#1e3a8a';
-            ctx.lineWidth   = borderW;
+            ctx.lineWidth = borderW;
             ctx.strokeRect(borderW / 2, borderW / 2, totalW - borderW, totalH - borderW);
 
             let y = borderW;
@@ -1399,64 +1617,91 @@
             // ── header banner ──
             ctx.fillStyle = theme.header;
             ctx.fillRect(borderW, y, totalW - borderW * 2, headerH);
-
-            const headerFontSize = Math.round(24 * fontSize / 0.9);
-            const dateFontSize   = Math.round(18 * fontSize / 0.9);
-            const nameFontSize   = Math.round(28 * fontSize / 0.9);
-
-            // tag1 — right
-            ctx.fillStyle    = '#ffffff';
-            ctx.font         = `800 ${headerFontSize}px ${FONT}`;
-            ctx.textAlign    = 'right';
+            ctx.fillStyle = '#ffffff';
             ctx.textBaseline = 'middle';
-            ctx.fillText(tag, totalW - borderW - 12, y + headerH / 2);
 
-            // displayName — center
-            ctx.font      = `800 ${nameFontSize}px ${FONT}`;
-            ctx.textAlign = 'center';
-            ctx.fillText(displayName, totalW / 2, y + headerH / 2);
+            const headerMidY = y + headerH / 2;
+            const rightEdgeX = totalW - borderW - padX;
+            const leftEdgeX = borderW + padX;
 
-            // dateLabel — left
-            ctx.font      = `700 ${dateFontSize}px ${FONT}`;
-            ctx.textAlign = 'left';
-            ctx.fillText(dateLabel, borderW + 12, y + headerH / 2);
+            if (headerPlan.mode === 'three-zone') {
+                if (tag) {
+                    ctx.font = `800 ${headerPlan.tagSize}px ${FONT}`;
+                    ctx.textAlign = 'right';
+                    ctx.fillText(tag, rightEdgeX, headerMidY);
+                }
+                if (name) {
+                    ctx.font = `800 ${headerPlan.nameSize}px ${FONT}`;
+                    ctx.textAlign = 'center';
+                    ctx.fillText(name, totalW / 2, headerMidY);
+                }
+                if (dateLabel) {
+                    ctx.font = `700 ${headerPlan.dateSize}px ${FONT}`;
+                    ctx.textAlign = 'left';
+                    ctx.fillText(dateLabel, leftEdgeX, headerMidY);
+                }
+            } else {
+                // Two-zone RTL: draw tag far-right, then letter/name immediately to its left, date far-left
+                let cursorX = rightEdgeX;
+                if (tag) {
+                    ctx.font = `800 ${headerPlan.tagSize}px ${FONT}`;
+                    ctx.textAlign = 'right';
+                    ctx.fillText(tag, cursorX, headerMidY);
+                    cursorX -= headerPlan.tagW + (name ? headerPlan.pieceGap : 0);
+                }
+                if (name) {
+                    ctx.font = `800 ${headerPlan.nameSize}px ${FONT}`;
+                    ctx.textAlign = 'right';
+                    ctx.fillText(name, cursorX, headerMidY);
+                }
+                if (dateLabel) {
+                    ctx.font = `700 ${headerPlan.dateSize}px ${FONT}`;
+                    ctx.textAlign = 'left';
+                    ctx.fillText(dateLabel, leftEdgeX, headerMidY);
+                }
+            }
 
             // header bottom border
             ctx.strokeStyle = '#1e3a8a';
-            ctx.lineWidth   = 2;
-            ctx.beginPath(); ctx.moveTo(borderW, y + headerH); ctx.lineTo(totalW - borderW, y + headerH); ctx.stroke();
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(borderW, y + headerH);
+            ctx.lineTo(totalW - borderW, y + headerH);
+            ctx.stroke();
 
             y += headerH;
 
             // ── column header row ──
-            const colFontSize = Math.round(14 * fontSize / 0.9);
             let x = borderW;
-
             cols.forEach(col => {
                 ctx.fillStyle = theme.accent;
                 ctx.fillRect(x, y, col.width, colHeaderH);
-                ctx.fillStyle    = accentText;
-                ctx.font         = `800 ${colFontSize}px ${FONT}`;
-                ctx.textAlign    = 'center';
+                ctx.fillStyle = accentText;
+                ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                // Truncate long labels to fit cell
-                let label = col.label;
-                while (ctx.measureText(label).width > col.width - 8 && label.length > 1) label = label.slice(0, -1);
-                if (label !== col.label) label += '…';
-                ctx.fillText(label, x + col.width / 2, y + colHeaderH / 2);
+
+                // Per-column shrink safety so Arabic labels never clip or show awkward ellipsis
+                let cellFont = colFontSize;
+                ctx.font = `800 ${cellFont}px ${FONT}`;
+                while (cellFont > 12 && ctx.measureText(col.label).width > col.width - 14) {
+                    cellFont -= 1;
+                    ctx.font = `800 ${cellFont}px ${FONT}`;
+                }
+                ctx.fillText(col.label, x + col.width / 2, y + colHeaderH / 2);
                 x += col.width;
             });
 
             // column header bottom border
             ctx.strokeStyle = '#1e3a8a';
-            ctx.lineWidth   = 2;
-            ctx.beginPath(); ctx.moveTo(borderW, y + colHeaderH); ctx.lineTo(totalW - borderW, y + colHeaderH); ctx.stroke();
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(borderW, y + colHeaderH);
+            ctx.lineTo(totalW - borderW, y + colHeaderH);
+            ctx.stroke();
 
             y += colHeaderH;
 
             // ── data rows ──
-            const dataFontSize = Math.round(14 * fontSize / 0.6);
-
             modelSizes.forEach((size, rowIdx) => {
                 const rowBg = rowIdx % 2 === 1 ? theme.row2 : theme.row1;
                 x = borderW;
@@ -1465,15 +1710,15 @@
                     if (col.type === 'size') {
                         ctx.fillStyle = theme.accent;
                         ctx.fillRect(x, y, col.width, cellH);
-                        ctx.fillStyle    = accentText;
-                        ctx.font         = `800 ${dataFontSize}px ${FONT}`;
-                        ctx.textAlign    = 'center';
+                        ctx.fillStyle = accentText;
+                        ctx.font = `800 ${dataFontSize}px ${FONT}`;
+                        ctx.textAlign = 'center';
                         ctx.textBaseline = 'middle';
                         const sizeTag = getSizeTag(size);
                         if (sizeTag) {
-                            ctx.fillText(String(size), x + col.width * 0.75, y + cellH / 2);
+                            ctx.fillText(String(size), x + col.width * 0.74, y + cellH / 2);
                             ctx.fillStyle = getSizeTagTextColor(theme);
-                            ctx.fillText(sizeTag, x + col.width * 0.25, y + cellH / 2);
+                            ctx.fillText(sizeTag, x + col.width * 0.28, y + cellH / 2);
                         } else {
                             ctx.fillText(String(size), x + col.width / 2, y + cellH / 2);
                         }
@@ -1482,9 +1727,9 @@
                         const price = p ? p.price : 0;
                         ctx.fillStyle = rowBg;
                         ctx.fillRect(x, y, col.width, cellH);
-                        ctx.fillStyle    = theme.text;
-                        ctx.font         = `700 ${dataFontSize}px ${FONT}`;
-                        ctx.textAlign    = 'center';
+                        ctx.fillStyle = theme.text;
+                        ctx.font = `700 ${dataFontSize}px ${FONT}`;
+                        ctx.textAlign = 'center';
                         ctx.textBaseline = 'middle';
                         ctx.fillText(price === 0 ? '------' : String(price), x + col.width / 2, y + cellH / 2);
                     }
@@ -1493,23 +1738,32 @@
 
                 // row grid lines
                 ctx.strokeStyle = '#1e3a8a';
-                ctx.lineWidth   = 1;
-                ctx.beginPath(); ctx.moveTo(borderW, y + cellH); ctx.lineTo(totalW - borderW, y + cellH); ctx.stroke();
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(borderW, y + cellH);
+                ctx.lineTo(totalW - borderW, y + cellH);
+                ctx.stroke();
 
                 y += cellH;
             });
 
             // ── vertical grid lines ──
             ctx.strokeStyle = '#1e3a8a';
-            ctx.lineWidth   = 1;
+            ctx.lineWidth = 1;
             x = borderW;
             cols.forEach((col, i) => {
                 x += col.width;
                 if (i < cols.length - 1) {
-                    ctx.beginPath(); ctx.moveTo(x, borderW + headerH); ctx.lineTo(x, totalH - borderW); ctx.stroke();
+                    ctx.beginPath();
+                    ctx.moveTo(x, borderW + headerH);
+                    ctx.lineTo(x, totalH - borderW);
+                    ctx.stroke();
                 }
             });
 
+            canvas.dataset.layoutMode = headerPlan.mode;
+            canvas.dataset.logicalWidth = String(totalW);
+            canvas.dataset.logicalHeight = String(totalH);
             return canvas;
         }
 
@@ -1555,16 +1809,16 @@
             if (window._modelMetaCache[backendId]) return window._modelMetaCache[backendId];
             try {
                 const all = JSON.parse(storageGet('wg_model_meta') || '{}');
-                const meta = all[backendId] || { dateLabel: '' };
+                const meta = all[backendId] || {};
                 window._modelMetaCache[backendId] = meta;
                 return meta;
             } catch (e) {
-                const meta = { dateLabel: '' };
+                const meta = {};
                 window._modelMetaCache[backendId] = meta;
                 return meta;
             }
         }
-        
+
         function saveModelMeta(backendId, meta) {
             try {
                 const all = JSON.parse(storageGet('wg_model_meta') || '{}');
@@ -1575,61 +1829,53 @@
             } catch (e) { console.error('saveModelMeta', e); }
         }
 
-        function getModelHeaderWidths(meta) {
-            const raw = {
-                tag: Math.max(10, parseFloat(meta.headerTagWidth) || 30),
-                name: Math.max(10, parseFloat(meta.headerNameWidth) || 40),
-                date: Math.max(10, parseFloat(meta.headerDateWidth) || 30)
-            };
-            const total = raw.tag + raw.name + raw.date;
-            return {
-                tag: (raw.tag / total * 100).toFixed(2),
-                name: (raw.name / total * 100).toFixed(2),
-                date: (raw.date / total * 100).toFixed(2)
-            };
+        function findPricingModelById(modelId) {
+            if (!modelId) return null;
+            return (appState.allPricingModels || []).find(m => m.__backendId === modelId)
+                || (appState.pricingModels || []).find(m => m.__backendId === modelId)
+                || (appState.archivedPricingModels || []).find(m => m.__backendId === modelId)
+                || (appState.viewingModel?.__backendId === modelId ? appState.viewingModel : null);
         }
 
-        function updateModelHeaderWidth(modelId, field, value) {
-            const width = Math.max(10, Math.min(80, parseFloat(value) || 10));
-            saveModelMeta(modelId, { [field]: String(width) });
-            const widths = getModelHeaderWidths(getModelMeta(modelId));
-            ['tag', 'name', 'date'].forEach(name => {
-                const cell = document.getElementById(`vm-header-${name}-${modelId}`);
-                if (cell) cell.style.width = `${widths[name]}%`;
-            });
-            const table = document.getElementById(`vm-header-table-${modelId}`);
-            if (table) table.style.tableLayout = 'fixed';
-            fitModelHeaderText(modelId);
-        }
-
-        function updateModelTableWidth(modelId, value) {
-            const width = Math.max(320, Math.min(1200, parseFloat(value) || 750));
-            saveModelMeta(modelId, { headerTableWidth: String(width) });
-            const container = document.getElementById(`vm-spreadsheet-${modelId}`);
-            if (container) {
-                container.style.width = `${width}px`;
-                container.style.maxWidth = '100%';
+        function refreshViewModelPreview(modelId) {
+            const model = findPricingModelById(modelId);
+            const canvas = document.getElementById(`vm-preview-canvas-${modelId}`);
+            if (!model || !canvas) return;
+            drawModelToCanvas(model, { canvas, dpr: 2 });
+            const badge = document.getElementById(`vm-layout-badge-${modelId}`);
+            if (badge) {
+                const mode = canvas.dataset.layoutMode;
+                badge.textContent = mode === 'two-zone' ? 'تخطيط الرأس: جزئين' : 'تخطيط الرأس: 3 أجزاء';
             }
-            fitModelHeaderText(modelId);
+        }
+
+        function resetModelExportMeta(modelId) {
+            const model = findPricingModelById(modelId);
+            if (!model) return;
+            try {
+                const all = JSON.parse(storageGet('wg_model_meta') || '{}');
+                delete all[modelId];
+                storageSet('wg_model_meta', JSON.stringify(all));
+                if (window._modelMetaCache) delete window._modelMetaCache[modelId];
+            } catch (e) { console.error('resetModelExportMeta', e); }
+            const defaults = getDefaultModelExportMeta(model);
+            const dateEl = document.getElementById(`vm-date-${modelId}`);
+            if (dateEl) dateEl.value = defaults.dateLabel;
+            const tagEl = document.getElementById(`vm-tag-${modelId}`);
+            if (tagEl) tagEl.value = defaults.tag;
+            const nameEl = document.getElementById(`vm-name-${modelId}`);
+            if (nameEl) nameEl.value = defaults.name;
+            const fontEl = document.getElementById(`vm-fontsize-${modelId}`);
+            if (fontEl) fontEl.value = defaults.fontSize;
+            const modeEl = document.getElementById(`vm-headermode-${modelId}`);
+            if (modeEl) modeEl.value = defaults.headerMode;
+            refreshViewModelPreview(modelId);
+            showToast('تمت إعادة ضبط الرأسية تلقائياً حسب اسم النموذج', 'success');
         }
 
         function fitModelHeaderText(modelId) {
-            ['tag', 'name', 'date'].forEach(field => {
-                const cell = document.getElementById(`vm-header-${field}-${modelId}`);
-                const text = document.getElementById(`vm-h${field}-${modelId}`);
-                if (!cell || !text) return;
-                const baseSize = parseFloat(text.dataset.baseFontSize || getComputedStyle(text).fontSize);
-                let size = baseSize;
-                text.style.whiteSpace = 'nowrap';
-                text.style.overflow = 'hidden';
-                text.style.textOverflow = 'ellipsis';
-                text.style.fontSize = `${size}px`;
-                while (text.scrollWidth > cell.clientWidth - 12 && size > 10) {
-                    size -= 0.5;
-                    text.style.fontSize = `${size}px`;
-                }
-                text.dataset.baseFontSize = String(baseSize);
-            });
+            // Legacy no-op kept safe for any callers; live canvas preview now handles exact fitting.
+            refreshViewModelPreview(modelId);
         }
         
         function getTodayArabicDate() {
@@ -3692,10 +3938,11 @@
 
         /** Export pricing model as image (PNG) using Direct Canvas API — no html2canvas needed */
         async function exportModelToImage(modelId) {
-            const model = appState.pricingModels.find(m => m.__backendId === modelId);
+            const model = findPricingModelById(modelId);
             if (!model) return;
             try {
-                const canvas = drawModelToCanvas(model);
+                if (document.fonts?.ready) await document.fonts.ready;
+                const canvas = drawModelToCanvas(model, { dpr: 3 });
                 const filename = `${model.pricingModelName}.png`;
                 await downloadOrShareCanvas(canvas, filename, 'تم تصدير الصورة بنجاح');
             } catch (err) {
@@ -3705,37 +3952,37 @@
         }
 
         async function exportViewModelAsImage(modelId) {
-            const model = appState.pricingModels.find(m => m.__backendId === modelId);
+            const model = findPricingModelById(modelId);
             if (!model) return;
-        
+
             const btn = document.getElementById('vm-img-btn-' + modelId);
             const origHtml = btn ? btn.innerHTML : '';
             if (btn) {
                 btn.disabled = true;
                 btn.innerHTML = '<div class="loading-spinner" style="width:14px;height:14px;border-width:2px;display:inline-block;"></div> جاري...';
             }
-        
-            try {
-                // Direct Canvas API — no CDN, no DOM screenshotting, no RTL bugs
-                const canvas = drawModelToCanvas(model);
 
-                // Build filename from meta (same logic as before)
-                const meta = getModelMeta(modelId);
+            try {
+                if (document.fonts?.ready) await document.fonts.ready;
+                // Direct Canvas API — exact pixel-for-pixel match with the live preview
+                const canvas = drawModelToCanvas(model, { dpr: 3 });
+
+                const meta = resolveModelExportMeta(model);
                 const rawDate = (meta.dateLabel || getTodayArabicDate())
                     .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
                     .replace(/\//g, '-');
-                const tag2part = (meta.tag || meta.tag1 || meta.tag2) ? '_' + (meta.tag || meta.tag1 || meta.tag2) : '';
-                const letter   = (model.pricingModelName || '').trim().charAt(0).toUpperCase();
-                const filename  = `${letter}${tag2part}_${rawDate}.png`;
+                const tagPart = meta.tag ? '_' + meta.tag : '';
+                const namePart = meta.name || (model.pricingModelName || '').trim().charAt(0).toUpperCase();
+                const filename = `${namePart}${tagPart}_${rawDate}.png`;
 
                 await downloadOrShareCanvas(canvas, filename, 'تم تنزيل صورة النموذج');
-        
+
             } catch (err) {
                 console.error('[exportViewModelAsImage]', err);
                 showToast('حدث خطأ: ' + err.message, 'error');
             } finally {
                 if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
-                requestAnimationFrame(() => render());
+                requestAnimationFrame(() => refreshViewModelPreview(modelId));
             }
         }
 
@@ -4896,26 +5143,16 @@
             const model = appState.viewingModel;
             if (!model) { appState.currentView = 'pricing'; render(); return ''; }
             const mid = escapeHtml(model.__backendId);
-            const theme = getModelTheme(model.pricingModelName);
-            const firstLetter = (model.pricingModelName || '').trim().charAt(0).toUpperCase();
-            const modelSizes = getModelSizes(model);
-        
-            const meta       = getModelMeta(model.__backendId);
-            const tag        = Object.prototype.hasOwnProperty.call(meta, 'tag') ? meta.tag : (meta.tag1 || '');
-            const dateLabel  = meta.dateLabel || getTodayArabicDate();
-            const fontSize   = meta.fontSize || '1.7';
-            const headerWidths = getModelHeaderWidths(meta);
-            const headerTableWidth = Math.max(320, Math.min(1200, parseFloat(meta.headerTableWidth) || 750));
-            const displayName = Object.prototype.hasOwnProperty.call(meta, 'name')
-                ? meta.name
-                : (meta.tag2 ? `${firstLetter} ${meta.tag2}` : firstLetter);
-        
-            const lightFills = ['#FFED59','#FFD9C2','#FFF3C3','#F7CAAC','#FBE4D5',
-                                '#E2EFD9','#C5E0B3','#B4C6E7','#D9E2F3'].map(c => c.toUpperCase());
-            const accentIsLight = lightFills.includes(theme.accent.toUpperCase());
-            const accentText    = accentIsLight ? '#000000' : '#ffffff';
-            requestAnimationFrame(() => fitModelHeaderText(model.__backendId));
-        
+            const resolved = resolveModelExportMeta(model);
+            const defaults = getDefaultModelExportMeta(model);
+
+            requestAnimationFrame(() => {
+                refreshViewModelPreview(model.__backendId);
+                if (document.fonts?.ready) {
+                    document.fonts.ready.then(() => refreshViewModelPreview(model.__backendId));
+                }
+            });
+
             return `
                 <div class="fade-in">
                     <!-- toolbar -->
@@ -4937,125 +5174,63 @@
                             </button>
                         </div>
                     </div>
-        
-                    <!-- meta editor -->
-                    <div class="card-shadow rounded-xl p-4 bg-white mb-4 max-w-lg">
-                        <div class="flex items-center gap-2 mb-3">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                            <span class="font-bold text-slate-700 text-sm">بيانات الرأسية</span>
-                            <span class="text-xs text-slate-400">(تظهر في الصورة المُصدَّرة)</span>
+
+                    <!-- Streamlined export meta & adaptive header controls -->
+                    <div class="card-shadow rounded-xl p-4 bg-white mb-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                                <span class="font-bold text-slate-700 text-sm">إعدادات رأس الصورة</span>
+                                <span id="vm-layout-badge-${mid}" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">تخطيط تلقائي</span>
+                            </div>
+                            <button type="button" onclick="resetModelExportMeta('${mid}');" class="px-3 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200">
+                                إعادة الضبط التلقائي
+                            </button>
                         </div>
-                        <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
                             <div>
                                 <label class="text-xs font-semibold text-slate-500 block mb-1">التاريخ</label>
-                                <input type="text" id="vm-date-${mid}" value="${escapeHtml(dateLabel)}"
-                                    placeholder="${getTodayArabicDate()}"
-                                    oninput="saveModelMeta('${mid}',{dateLabel:this.value});document.getElementById('vm-hdate-${mid}').textContent=this.value||'${escapeHtml(getTodayArabicDate())}';"
-                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;font-family:'Cairo',sans-serif;direction:rtl;">
+                                <input type="text" id="vm-date-${mid}" value="${escapeHtml(resolved.dateLabel)}"
+                                    placeholder="${escapeHtml(defaults.dateLabel)}"
+                                    oninput="saveModelMeta('${mid}',{dateLabel:this.value});refreshViewModelPreview('${mid}');"
+                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;font-family:'Cairo',sans-serif;direction:ltr;">
                             </div>
                             <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">الوسم</label>
-                                <input type="text" id="vm-tag-${mid}" value="${escapeHtml(tag)}"
-                                    placeholder="مثال: VIP"
-                                    oninput="saveModelMeta('${mid}',{tag:this.value});document.getElementById('vm-htag-${mid}').textContent=this.value;"
+                                <label class="text-xs font-semibold text-slate-500 block mb-1">الوسم / الوصف</label>
+                                <input type="text" id="vm-tag-${mid}" value="${escapeHtml(resolved.tag)}"
+                                    placeholder="${escapeHtml(defaults.tag || 'مثال: علبة / كيس / الوان')}"
+                                    oninput="saveModelMeta('${mid}',{tag:this.value});refreshViewModelPreview('${mid}');"
                                     class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;font-family:'Cairo',sans-serif;">
                             </div>
                             <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">الاسم</label>
-                                <input type="text" id="vm-name-${mid}" value="${escapeHtml(displayName)}"
-                                    placeholder="اسم الرأس"
-                                    oninput="saveModelMeta('${mid}',{name:this.value});document.getElementById('vm-hname-${mid}').textContent=this.value;"
+                                <label class="text-xs font-semibold text-slate-500 block mb-1">الحرف / الاسم</label>
+                                <input type="text" id="vm-name-${mid}" value="${escapeHtml(resolved.name)}"
+                                    placeholder="${escapeHtml(defaults.name)}"
+                                    oninput="saveModelMeta('${mid}',{name:this.value});refreshViewModelPreview('${mid}');"
                                     class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;font-family:'Cairo',sans-serif;">
                             </div>
                             <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">حجم الخط (بيانات)</label>
-                                <input type="number" id="vm-fontsize-${mid}" value="${fontSize}" min="0.5" max="2" step="0.1"
-                                    oninput="saveModelMeta('${mid}',{fontSize:this.value});render();"
+                                <label class="text-xs font-semibold text-slate-500 block mb-1">مقياس الخط</label>
+                                <input type="number" id="vm-fontsize-${mid}" value="${escapeHtml(resolved.fontSize)}" min="0.8" max="1.8" step="0.1"
+                                    oninput="saveModelMeta('${mid}',{fontSize:this.value});refreshViewModelPreview('${mid}');"
                                     class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;font-family:'Cairo',sans-serif;">
+                            </div>
+                            <div>
+                                <label class="text-xs font-semibold text-slate-500 block mb-1">تخطيط الرأس</label>
+                                <select id="vm-headermode-${mid}" onchange="saveModelMeta('${mid}',{headerMode:this.value});refreshViewModelPreview('${mid}');"
+                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm bg-white" style="border-color:#e2e8f0;font-family:'Cairo',sans-serif;">
+                                    <option value="auto" ${resolved.headerMode === 'auto' ? 'selected' : ''}>تلقائي (ذكي)</option>
+                                    <option value="three-zone" ${resolved.headerMode === 'three-zone' ? 'selected' : ''}>3 أجزاء</option>
+                                    <option value="two-zone" ${resolved.headerMode === 'two-zone' ? 'selected' : ''}>جزئين (مدمج)</option>
+                                </select>
                             </div>
                         </div>
+                        <p class="text-xs text-slate-400 mt-2">المعاينة أدناه تطابق صورة PNG المُصدَّرة تماماً. يتم ضبط عرض الأعمدة وحجم الخط وتخطيط الرأس تلقائياً لمنع التداخل أو القص.</p>
                     </div>
 
-                    <div class="card-shadow rounded-xl p-4 bg-white mb-4 max-w-lg">
-                        <div class="flex items-center gap-2 mb-3">
-                            <span class="font-bold text-slate-700 text-sm">تنسيق عرض الرأس</span>
-                            <span class="text-xs text-slate-400">(النسب المئوية للأعمدة)</span>
-                        </div>
-                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                            <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">عرض الجدول (بكسل)</label>
-                                <input type="number" value="${headerTableWidth}" min="320" max="1200" step="10"
-                                    oninput="updateModelTableWidth('${mid}',this.value)"
-                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;">
-                            </div>
-                            <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">عرض الاسم %</label>
-                                <input type="number" value="${escapeHtml(headerWidths.name)}" min="10" max="80" step="1"
-                                    oninput="updateModelHeaderWidth('${mid}','headerNameWidth',this.value)"
-                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;">
-                            </div>
-                            <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">عرض الوسم %</label>
-                                <input type="number" value="${escapeHtml(headerWidths.tag)}" min="10" max="80" step="1"
-                                    oninput="updateModelHeaderWidth('${mid}','headerTagWidth',this.value)"
-                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;">
-                            </div>
-                            <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">عرض التاريخ %</label>
-                                <input type="number" value="${escapeHtml(headerWidths.date)}" min="10" max="80" step="1"
-                                    oninput="updateModelHeaderWidth('${mid}','headerDateWidth',this.value)"
-                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;">
-                            </div>
-                        </div>
-                    </div>
-        
-                    <!-- ═══ CAPTURED AREA ═══ -->
-                    <div id="vm-spreadsheet-${mid}"
-                        style="display:inline-block;width:${headerTableWidth}px;max-width:100%;border:3px solid #1e3a8a;border-radius:6px;overflow:hidden;font-family:'Cairo',sans-serif;background:#ffffff;">
-        
-                        <!-- header row: tag right | name center | date left -->
-                        <table id="vm-header-table-${mid}" style="width:100%;table-layout:fixed;border-collapse:collapse;background:${theme.header};border-bottom:2px solid #1e3a8a;">
-                            <tr>
-                                <td id="vm-header-tag-${mid}" style="width:${headerWidths.tag}%;padding:7px 10px;text-align:right;color:#ffffff;font-weight:800;font-size:${fontSize*1.5}rem;vertical-align:middle;">
-                                    <span id="vm-htag-${mid}">${escapeHtml(tag)}</span>
-                                </td>
-                                <td id="vm-header-name-${mid}" style="width:${headerWidths.name}%;padding:10px 6px;text-align:center;color:#ffffff;font-weight:800;font-size:${fontSize*2}rem;letter-spacing:0.04em;vertical-align:middle;word-break:break-word;line-height:1.3;">
-                                    <span id="vm-hname-${mid}" style="display:block;">${escapeHtml(displayName)}</span>
-                                </td>
-                                <td id="vm-header-date-${mid}" style="width:${headerWidths.date}%;padding:7px 10px;text-align:left;color:#ffffff;font-weight:700;font-size:${fontSize*1.5}rem;vertical-align:middle;">
-                                    <span id="vm-hdate-${mid}">${escapeHtml(dateLabel)}</span>
-                                </td>
-                            </tr>
-                        </table>
-        
-                        <!-- data table -->
-                        <table style="width:100%;border-collapse:collapse;table-layout:fixed;">
-                            <colgroup>
-                                <col style="width:105px;">
-                                ${model.data.map(() => '<col>').join('')}
-                            </colgroup>
-                            <thead>
-                                <tr>
-                                    <th style="background:${theme.accent};color:${accentText};font-weight:800;font-size:1rem;padding:12px 6px;border:2px solid #1e3a8a;text-align:center;vertical-align:middle;min-height:44px;line-height:1.4;word-break:break-word;">المقاس</th>
-                                    ${[...model.data].reverse().map(cat => `
-                                        <th style="background:${theme.accent};color:${accentText};font-weight:800;font-size:${fontSize}rem;padding:12px 6px;border:2px solid #1e3a8a;text-align:center;vertical-align:middle;min-height:44px;line-height:1.4;word-break:break-word;">${escapeHtml(cat.name)}</th>
-                                    `).join('')}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${modelSizes.map((size, rowIdx) => {
-                                    const rowBg = rowIdx % 2 === 1 ? theme.row2 : theme.row1;
-                                    return `<tr>
-                                        <td style="background:${theme.accent};color:${accentText};font-weight:800;font-size:${fontSize}rem;padding:12px 6px;border:2px solid #1e3a8a;text-align:center;vertical-align:middle;min-height:44px;line-height:1.4;">${formatSizeBadge(size, theme, true)}</td>
-                                        ${[...model.data].reverse().map(cat => {
-                                            const p = (cat.prices || []).find(pr => parseInt(pr.size) === size);
-                                            const price = p ? p.price : 0;
-                                            return `<td style="background:${rowBg};color:${theme.text};font-weight:700;font-size:${fontSize}rem;padding:12px 6px;border:2px solid #1e3a8a;text-align:center;vertical-align:middle;min-height:44px;line-height:1.4;">${price === 0 ? '------' : price}</td>`;
-                                        }).join('')}
-                                    </tr>`;
-                                }).join('')}
-                            </tbody>
-                        </table>
+                    <!-- ═══ LIVE PIXEL-ACCURATE CANVAS PREVIEW ═══ -->
+                    <div class="card-shadow rounded-xl p-4 bg-white overflow-x-auto text-center">
+                        <canvas id="vm-preview-canvas-${mid}" style="display:inline-block;max-width:100%;height:auto;border-radius:6px;box-shadow:0 4px 16px rgba(15,23,42,0.08);"></canvas>
                     </div>
                 </div>`;
         }
