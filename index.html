@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="ar" dir="rtl" class="h-full">
 
 <head>
@@ -1187,6 +1187,37 @@
         }
         .price-up { background: #fef3c7; color: #92400e; }
         .price-down { background: #dbeafe; color: #1e40af; }
+
+        /* Utility supplements for new views (not present in precompiled tailwind.css) */
+        .bg-emerald-50 { background-color: #ecfdf5; }
+        .bg-emerald-600 { background-color: #059669; }
+        .text-emerald-900 { color: #064e3b; }
+        .border-emerald-200 { border-color: #a7f3d0; }
+        .border-emerald-300 { border-color: #6ee7b7; }
+        .border-emerald-600 { border-color: #059669; }
+        .bg-amber-50 { background-color: #fffbeb; }
+        .text-amber-900 { color: #78350f; }
+        .border-amber-200 { border-color: #fde68a; }
+        .border-amber-300 { border-color: #fcd34d; }
+        .bg-indigo-50\/60 { background-color: rgba(238, 242, 255, 0.6); }
+        .text-indigo-900 { color: #312e81; }
+        .border-indigo-200 { border-color: #c7d2fe; }
+        .border-indigo-300 { border-color: #a5b4fc; }
+        .text-red-800 { color: #991b1b; }
+        .border-red-200 { border-color: #fecaca; }
+        .border-red-600 { border-color: #dc2626; }
+        .border-green-200 { border-color: #bbf7d0; }
+        .bg-slate-100 { background-color: #f1f5f9; }
+        .border-slate-200 { border-color: #e2e8f0; }
+        .hover\:bg-indigo-100:hover { background-color: #e0e7ff; }
+        .hover\:bg-amber-100:hover { background-color: #fef3c7; }
+        .hover\:bg-slate-50:hover { background-color: #f8fafc; }
+        .hover\:bg-slate-200:hover { background-color: #e2e8f0; }
+        .max-h-72 { max-height: 18rem; }
+        .line-through { text-decoration-line: line-through; }
+        .accent-indigo-600 { accent-color: #4f46e5; }
+        .gap-2\.5 { gap: 0.625rem; }
+        .pr-1 { padding-right: 0.25rem; }
     </style>
     <!-- Removed: <base target="_blank"> was a tabnapping risk (missing noopener).
          Individual links now use target="_blank" rel="noopener noreferrer" where needed. -->
@@ -2035,7 +2066,9 @@
                         if (group) {
                             const vIdx = group.data.findIndex(v => v.__backendId === item.__backendId);
                             if (vIdx >= 0) {
-                                group.data[vIdx] = { ...group.data[vIdx], pricingModelData: item.pricingModelData, updatedAt: now };
+                                const updatedVersion = { ...group.data[vIdx], pricingModelData: item.pricingModelData, updatedAt: now };
+                                if (typeof item.isDeleted === 'boolean') updatedVersion.isDeleted = item.isDeleted;
+                                group.data[vIdx] = updatedVersion;
                                 if (item.pricingModelName !== previousName) {
                                     group.pricingModelName = item.pricingModelName;
                                 }
@@ -2140,7 +2173,9 @@
                         if (group) {
                             const vIdx = group.data.findIndex(v => v.__backendId === item.__backendId);
                             if (vIdx >= 0) {
-                                group.data[vIdx] = { ...group.data[vIdx], pricingModelData: item.pricingModelData, updatedAt: now };
+                                const updatedVersion = { ...group.data[vIdx], pricingModelData: item.pricingModelData, updatedAt: now };
+                                if (typeof item.isDeleted === 'boolean') updatedVersion.isDeleted = item.isDeleted;
+                                group.data[vIdx] = updatedVersion;
                                 if (item.pricingModelName !== previousName) {
                                     group.pricingModelName = item.pricingModelName;
                                 }
@@ -2243,9 +2278,26 @@
                 logo: null
             },
             pricingModels: [],
+            archivedPricingModels: [],
+            allPricingModels: [],
+            pricingViewMode: 'list', // 'list' | 'create'
+            pricingTab: 'active',    // 'active' | 'archived'
+            bulkAdjust: {
+                open: false,
+                step: 'config', // 'config' | 'preview'
+                newDate: '',
+                mode: 'percent', // 'percent' | 'fixed'
+                direction: 'increase', // 'increase' | 'decrease'
+                value: '',
+                selectedIds: [],
+                customNames: {}
+            },
             bills: [],
             customers: [],
             editingCustomerId: null,
+            viewingCustomerId: null,
+            viewModelReturnTo: null,
+            viewBillReturnTo: null,
             categories: ["حماله", "نصف كم", "كم", "كلسون", "شورت", "سليب"],
             selectedModel: null,
             editingModel: null,
@@ -2261,7 +2313,7 @@
             lastBillInput: null,
             currentBillClientName: '',
             currentBillPdfBlob: null,
-            billStep: 'selectModel',
+            billStep: 'clientName',
             billUnitSystem: 'package',
             newModelUnitSystem: 'package',
             logoDataUri: null,
@@ -2550,6 +2602,7 @@
 
                 appState.allPricingModels = allPricingModels;
                 appState.pricingModels = allPricingModels.filter(version => !version.isDeleted);
+                appState.archivedPricingModels = allPricingModels.filter(version => !!version.isDeleted);
 
                 appState.customers = data.filter(d => d.type === 'customer' && !d.isDeleted);
 
@@ -2875,6 +2928,8 @@
                 appState.newModelSizeFrom = 22;
                 appState.newModelSizeTo = 56;
                 appState.newModelUnitSystem = 'package';
+                appState.pricingViewMode = 'list';
+                appState.pricingTab = 'active';
                 showToast('تم إنشاء النموذج بنجاح', 'success');
             }
             else showToast('حدث خطأ أثناء الإنشاء', 'error');
@@ -2914,8 +2969,8 @@
             if (confirmBtn && confirmBtn.style.display !== 'none') {
                 setLoading(`delete-${modelId}`, true);
                 const result = await window.dataSdk.delete(model);
-                if (result.isOk) { showToast('تم حذف النموذج بنجاح', 'success'); appState.pricingModels = appState.pricingModels.filter(m => m.__backendId !== modelId); render(); }
-                else showToast('حدث خطأ أثناء الحذف', 'error');
+                if (result.isOk) { showToast('تم أرشفة النموذج بنجاح (لا يزال محفوظاً في الملف)', 'success'); appState.pricingModels = appState.pricingModels.filter(m => m.__backendId !== modelId); render(); }
+                else showToast('حدث خطأ أثناء الأرشفة', 'error');
                 setLoading(`delete-${modelId}`, false);
             } else {
                 const deleteBtn = document.getElementById(`delete-${modelId}`);
@@ -3027,9 +3082,415 @@
             setLoading('duplicateModel', false);
         }
 
-        function viewModelDetails(modelId) {
-            const model = appState.pricingModels.find(m => m.__backendId === modelId);
+        function viewModelDetails(modelId, preserveReturn = false) {
+            const model = (appState.allPricingModels || appState.pricingModels).find(m => m.__backendId === modelId);
+            if (!preserveReturn) appState.viewModelReturnTo = null;
             if (model) { appState.viewingModel = model; appState.currentView = 'viewModel'; render(); }
+        }
+
+        function goBackFromModelView() {
+            const ret = appState.viewModelReturnTo;
+            appState.viewModelReturnTo = null;
+            if (ret && ret.view === 'viewCustomer' && ret.customerId && appState.customers.some(c => c.__backendId === ret.customerId)) {
+                appState.viewingCustomerId = ret.customerId;
+                appState.currentView = 'viewCustomer';
+            } else {
+                appState.currentView = 'pricing';
+            }
+            render();
+        }
+
+        function goBackFromBillView() {
+            const ret = appState.viewBillReturnTo;
+            appState.viewBillReturnTo = null;
+            if (ret && ret.view === 'viewCustomer' && ret.customerId && appState.customers.some(c => c.__backendId === ret.customerId)) {
+                appState.viewingCustomerId = ret.customerId;
+                appState.currentView = 'viewCustomer';
+            } else {
+                appState.currentView = 'bills';
+            }
+            render();
+        }
+
+        // ============================================================
+        // STANDARD MODEL NAMING, ARCHIVE/RESTORE & BULK PRICE UPDATER
+        // Format: <Letter>_<Date>[_<Description>]
+        //   A, B  => Boxes (علب فاخرة)
+        //   C     => Bags  (أكياس)
+        // ============================================================
+        function generateUniqueId(offset = 0) {
+            return `${Date.now()}-${offset}-${Math.random().toString(36).slice(2, 6)}`;
+        }
+
+        function getTodayDayMonth() {
+            const now = new Date();
+            const d = String(now.getDate()).padStart(2, '0');
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            return `${d}-${m}`;
+        }
+
+        function parseStandardModelName(name) {
+            const raw = String(name || '').trim();
+            // Matches e.g. "A_25-10", "C_25-10_محمد_عويس", "C_25-10_ألوان صيفي50-50"
+            const match = raw.match(/^([A-Za-z]+)_(\d{1,4}-\d{1,2}(?:-\d{2,4})?)(?:_(.*))?$/);
+            const letter = match ? match[1].toUpperCase() : (raw.match(/^([A-Za-z]+)(?:_|\b)/)?.[1]?.toUpperCase() || '');
+            let packaging = 'standard';
+            let packagingLabel = 'قياسي';
+            let packagingShort = 'قياسي';
+            let badgeStyle = 'background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;';
+            if (letter === 'A' || letter === 'B') {
+                packaging = 'boxes';
+                packagingLabel = 'علب فاخرة';
+                packagingShort = 'علب';
+                badgeStyle = 'background:#fef3c7;color:#92400e;border:1px solid #fcd34d;';
+            } else if (letter === 'C') {
+                packaging = 'bags';
+                packagingLabel = 'أكياس';
+                packagingShort = 'أكياس';
+                badgeStyle = 'background:#d1fae5;color:#065f46;border:1px solid #6ee7b7;';
+            } else if (letter === 'D') {
+                packaging = 'standard';
+                packagingLabel = 'تصنيف D';
+                packagingShort = 'D';
+                badgeStyle = 'background:#dbeafe;color:#1e40af;border:1px solid #93c5fd;';
+            }
+            if (match) {
+                return {
+                    isStandard: true,
+                    raw,
+                    letter,
+                    date: match[2],
+                    description: match[3] || '',
+                    packaging,
+                    packagingLabel,
+                    packagingShort,
+                    badgeStyle
+                };
+            }
+            return {
+                isStandard: false,
+                raw,
+                letter,
+                date: '',
+                description: '',
+                packaging,
+                packagingLabel,
+                packagingShort,
+                badgeStyle
+            };
+        }
+
+        function buildDatedModelName(oldName, newDate) {
+            const cleanDate = String(newDate || '').trim();
+            const parsed = parseStandardModelName(oldName);
+            if (!cleanDate) return parsed.raw;
+            if (parsed.isStandard) {
+                return parsed.description
+                    ? `${parsed.letter}_${cleanDate}_${parsed.description}`
+                    : `${parsed.letter}_${cleanDate}`;
+            }
+            return `${parsed.raw}_${cleanDate}`;
+        }
+
+        function getPackagingBadgeHtml(modelName, compact = false) {
+            const info = parseStandardModelName(modelName);
+            if (!info.letter) return '';
+            const label = compact ? info.packagingShort : info.packagingLabel;
+            return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold" style="${info.badgeStyle}">${escapeHtml(info.letter)} • ${escapeHtml(label)}</span>`;
+        }
+
+        function calculateAdjustedPrice(oldPrice, mode, direction, rawValue) {
+            const base = parseFloat(oldPrice);
+            if (!Number.isFinite(base) || base <= 0) return null; // skip empty / zero prices
+            const magnitude = Math.abs(parseFloat(rawValue) || 0);
+            const signed = direction === 'decrease' ? -magnitude : magnitude;
+            let computed = mode === 'percent' ? base * (1 + signed / 100) : base + signed;
+            if (computed < 0) computed = 0;
+            // Confirmed rule: if > 100 round to nearest integer, else round to 2 decimals
+            return computed > 100 ? Math.round(computed) : Math.round(computed * 100) / 100;
+        }
+
+        function getCustomerDefaultModel(customer) {
+            if (!customer) return null;
+            if (customer.defaultModelId) {
+                const byId = appState.pricingModels.find(m => m.__backendId === customer.defaultModelId);
+                if (byId) return byId;
+            }
+            if (customer.defaultModelName) {
+                const byName = appState.pricingModels.find(m => m.pricingModelName === customer.defaultModelName);
+                if (byName) return byName;
+            }
+            return null;
+        }
+
+        function openCreateModelView() {
+            appState.pricingViewMode = 'create';
+            render();
+        }
+
+        function closeCreateModelView() {
+            appState.pricingViewMode = 'list';
+            render();
+        }
+
+        function setPricingTab(tab) {
+            appState.pricingTab = tab === 'archived' ? 'archived' : 'active';
+            render();
+        }
+
+        async function restorePricingModel(modelId) {
+            const model = (appState.allPricingModels || []).find(m => m.__backendId === modelId);
+            if (!model) return;
+            setLoading(`restore-${modelId}`, true);
+            try {
+                const modelSizes = getModelSizes(model);
+                const result = await window.dataSdk.update({
+                    type: 'pricingModel',
+                    __backendId: model.__backendId,
+                    pricingModelName: model.pricingModelName,
+                    previousPricingModelName: model.pricingModelName,
+                    pricingModelData: serializeModelPayload(normalizeModelData(model.data, modelSizes), modelSizes, model.unitSystem),
+                    isDeleted: false,
+                    createdAt: model.createdAt,
+                    updatedAt: new Date().toISOString()
+                });
+                if (result.isOk) {
+                    if (appState.viewingModel && appState.viewingModel.__backendId === modelId) {
+                        appState.viewingModel = { ...model, isDeleted: false };
+                    }
+                    showToast(`تم استعادة النموذج "${model.pricingModelName}" بنجاح`, 'success');
+                } else {
+                    showToast('تعذر استعادة النموذج', 'error');
+                }
+            } catch (err) {
+                console.error('Restore model error:', err);
+                showToast('حدث خطأ أثناء الاستعادة', 'error');
+            } finally {
+                setLoading(`restore-${modelId}`, false);
+                render();
+            }
+        }
+
+        function openBulkAdjustModal() {
+            if (appState.pricingModels.length === 0) {
+                return showToast('لا توجد نماذج نشطة للتحديث الجماعي', 'error');
+            }
+            appState.bulkAdjust = {
+                open: true,
+                step: 'config',
+                newDate: getTodayDayMonth(),
+                mode: 'percent',
+                direction: 'increase',
+                value: '',
+                selectedIds: appState.pricingModels.map(m => m.__backendId), // all checked by default
+                customNames: {}
+            };
+            render();
+        }
+
+        function closeBulkAdjustModal() {
+            appState.bulkAdjust.open = false;
+            render();
+        }
+
+        function toggleBulkModel(modelId, checked) {
+            const ids = new Set(appState.bulkAdjust.selectedIds || []);
+            if (checked) ids.add(modelId);
+            else ids.delete(modelId);
+            appState.bulkAdjust.selectedIds = Array.from(ids);
+            render();
+        }
+
+        function selectAllBulkModels(selectAll) {
+            appState.bulkAdjust.selectedIds = selectAll ? appState.pricingModels.map(m => m.__backendId) : [];
+            render();
+        }
+
+        function updateBulkField(field, value) {
+            appState.bulkAdjust[field] = value;
+            if (field === 'newDate') appState.bulkAdjust.customNames = {};
+            render();
+        }
+
+        function updateBulkCustomName(modelId, value) {
+            if (!appState.bulkAdjust.customNames) appState.bulkAdjust.customNames = {};
+            appState.bulkAdjust.customNames[modelId] = value;
+        }
+
+        function computeBulkAdjustPlan() {
+            const ba = appState.bulkAdjust;
+            const cleanDate = sanitizeTextInput(String(ba.newDate || '').trim());
+            const numVal = parseFloat(ba.value);
+            const selectedModels = appState.pricingModels.filter(m => (ba.selectedIds || []).includes(m.__backendId));
+            const activeNameSet = new Set(appState.pricingModels.map(m => m.pricingModelName));
+            const generatedNames = new Map();
+            let modifiedCells = 0;
+            let skippedEmptyCells = 0;
+            let conflicts = [];
+
+            const items = selectedModels.map(model => {
+                const customOverride = ba.customNames && Object.prototype.hasOwnProperty.call(ba.customNames, model.__backendId)
+                    ? sanitizeTextInput(String(ba.customNames[model.__backendId] || '').trim())
+                    : '';
+                const newName = customOverride || buildDatedModelName(model.pricingModelName, cleanDate);
+                const modelSizes = getModelSizes(model);
+                const sampleChanges = [];
+                let modelModified = 0;
+                let modelSkipped = 0;
+
+                const newData = normalizeModelData(JSON.parse(JSON.stringify(model.data)), modelSizes).map(cat => {
+                    const updatedPrices = (cat.prices || []).map(p => {
+                        const nextPrice = calculateAdjustedPrice(p.price, ba.mode, ba.direction, numVal);
+                        if (nextPrice === null) {
+                            modelSkipped++;
+                            return { ...p };
+                        }
+                        modelModified++;
+                        if (sampleChanges.length < 3 && nextPrice !== p.price) {
+                            sampleChanges.push({ category: cat.name, size: p.size, from: p.price, to: nextPrice });
+                        }
+                        return { ...p, price: nextPrice };
+                    });
+                    return { ...cat, prices: updatedPrices };
+                });
+
+                modifiedCells += modelModified;
+                skippedEmptyCells += modelSkipped;
+
+                const linkedCustomers = appState.customers.filter(c =>
+                    c.defaultModelId === model.__backendId ||
+                    (!c.defaultModelId && c.defaultModelName === model.pricingModelName)
+                );
+
+                const isSelfActiveConflict = activeNameSet.has(newName) && !selectedModels.some(sm => sm.pricingModelName === newName);
+                const isSameAsOld = newName === model.pricingModelName;
+                const duplicateTargetCount = (generatedNames.get(newName) || 0) + 1;
+                generatedNames.set(newName, duplicateTargetCount);
+                if (isSelfActiveConflict || isSameAsOld || duplicateTargetCount > 1) {
+                    conflicts.push({ oldName: model.pricingModelName, newName, reason: isSameAsOld ? 'same' : (duplicateTargetCount > 1 ? 'duplicate' : 'exists') });
+                }
+
+                return {
+                    model,
+                    modelSizes,
+                    newName,
+                    newData,
+                    modelModified,
+                    modelSkipped,
+                    sampleChanges,
+                    linkedCustomers
+                };
+            });
+
+            const totalLinkedCustomers = items.reduce((acc, item) => acc + item.linkedCustomers.length, 0);
+            return { items, modifiedCells, skippedEmptyCells, conflicts, totalLinkedCustomers, cleanDate, numVal };
+        }
+
+        function goToBulkStep(step) {
+            if (step === 'preview') {
+                const ba = appState.bulkAdjust;
+                const cleanDate = sanitizeTextInput(String(ba.newDate || '').trim());
+                if (!cleanDate) return showToast('الرجاء إدخال التاريخ الجديد للنماذج', 'error');
+                const numVal = parseFloat(ba.value);
+                if (!Number.isFinite(numVal) || numVal < 0) return showToast('الرجاء إدخال قيمة تعديل صحيحة', 'error');
+                if (!ba.selectedIds || ba.selectedIds.length === 0) return showToast('الرجاء تحديد نموذج واحد على الأقل', 'error');
+                ba.step = 'preview';
+            } else {
+                appState.bulkAdjust.step = 'config';
+            }
+            render();
+        }
+
+        async function applyBulkPriceUpdate() {
+            const plan = computeBulkAdjustPlan();
+            if (plan.items.length === 0) return showToast('لا توجد نماذج محددة', 'error');
+            if (!plan.cleanDate) return showToast('الرجاء إدخال التاريخ الجديد', 'error');
+            if (!Number.isFinite(plan.numVal) || plan.numVal < 0) return showToast('الرجاء إدخال قيمة تعديل صحيحة', 'error');
+            if (plan.conflicts.some(c => c.reason === 'same')) {
+                return showToast('يجب أن يختلف اسم النموذج الجديد عن القديم (غيّر التاريخ الجديد)', 'error');
+            }
+            if (plan.conflicts.some(c => c.reason === 'duplicate')) {
+                return showToast('يوجد اسمان متطابقان في القائمة الجديدة — يرجى تعديلهما', 'error');
+            }
+            if (isRateLimitExceeded('bulk_price_update', 'عدد كبير جداً من الطلبات. يرجى الانتظار قليلاً')) return;
+
+            setLoading('bulkPriceUpdate', true);
+            try {
+                const rawData = await window.dataSdk.getRawData();
+                const now = new Date().toISOString();
+                const idMigrationMap = {}; // oldId -> { newId, newName }
+                const oldNameMigrationMap = {}; // oldName -> { newId, newName }
+
+                plan.items.forEach((entry, idx) => {
+                    const oldModel = entry.model;
+                    const newId = generateUniqueId(idx + 1);
+                    const newSerialized = serializeModelPayload(entry.newData, entry.modelSizes, getModelUnitSystem(oldModel));
+
+                    // 1. Archive old version inside raw JSON (keeps it intact in file)
+                    const oldGroup = rawData.find(d => d.type === 'pricingModel' && d.pricingModelName === oldModel.pricingModelName);
+                    if (oldGroup && Array.isArray(oldGroup.data)) {
+                        const vIdx = oldGroup.data.findIndex(v => v.__backendId === oldModel.__backendId);
+                        if (vIdx >= 0) {
+                            oldGroup.data[vIdx] = { ...oldGroup.data[vIdx], isDeleted: true, updatedAt: now };
+                        }
+                    }
+
+                    // 2. Append new dated version
+                    const versionObj = {
+                        pricingModelData: newSerialized,
+                        createdAt: now,
+                        updatedAt: now,
+                        __backendId: newId
+                    };
+                    let targetGroup = rawData.find(d => d.type === 'pricingModel' && d.pricingModelName === entry.newName);
+                    if (targetGroup && Array.isArray(targetGroup.data)) {
+                        targetGroup.data.push(versionObj);
+                    } else {
+                        rawData.push({
+                            type: 'pricingModel',
+                            pricingModelName: entry.newName,
+                            data: [versionObj]
+                        });
+                    }
+
+                    idMigrationMap[oldModel.__backendId] = { newId, newName: entry.newName };
+                    oldNameMigrationMap[oldModel.pricingModelName] = { newId, newName: entry.newName };
+                });
+
+                // 3. Migrate customer defaults atomically
+                let migratedCustomersCount = 0;
+                rawData.forEach(record => {
+                    if (record.type === 'customer' && !record.isDeleted) {
+                        const byId = record.defaultModelId ? idMigrationMap[record.defaultModelId] : null;
+                        const byName = (!byId && record.defaultModelName) ? oldNameMigrationMap[record.defaultModelName] : null;
+                        const target = byId || byName;
+                        if (target) {
+                            record.defaultModelId = target.newId;
+                            record.defaultModelName = target.newName;
+                            record.updatedAt = now;
+                            migratedCustomersCount++;
+                        }
+                    }
+                });
+
+                const writeRes = await window.dataSdk.writeRawData(rawData);
+                if (writeRes?.isOk) {
+                    appState.bulkAdjust.open = false;
+                    appState.pricingTab = 'active';
+                    showToast(
+                        `تم إنشاء ${plan.items.length} نموذج بتاريخ ${plan.cleanDate}، أرشفة القديم، وتحديث ${migratedCustomersCount} عميل`,
+                        'success'
+                    );
+                } else {
+                    showToast('حدث خطأ أثناء حفظ التحديث الجماعي', 'error');
+                }
+            } catch (err) {
+                console.error('Bulk price update error:', err);
+                showToast('حدث خطأ أثناء التحديث الجماعي', 'error');
+            } finally {
+                setLoading('bulkPriceUpdate', false);
+                render();
+            }
         }
 
         // ============================================================
@@ -3310,7 +3771,7 @@
             appState.currentBillClientName = '';
             appState.currentBillPdfBlob = null;
             appState.billUnitSystem = 'package';
-            appState.billStep = 'selectModel';
+            appState.billStep = 'clientName';
             render();
         }
 
@@ -3330,9 +3791,35 @@
             render();
         }
 
+        function recalculateStandardBillItems() {
+            if (!appState.selectedModel || !Array.isArray(appState.billItems) || appState.billItems.length === 0) return;
+            let updatedCount = 0;
+            appState.billItems = appState.billItems.map(item => {
+                if (item.isCustom) return item;
+                const cat = (appState.selectedModel.data || []).find(c => c.name === item.category);
+                if (!cat) return item;
+                const priceEntry = (cat.prices || []).find(p => parseInt(p.size) === parseInt(item.size));
+                if (!priceEntry) return item;
+                const convertedPrice = convertModelUnitPrice(priceEntry.price, appState.selectedModel, appState.billUnitSystem);
+                if (convertedPrice !== item.unitPrice) updatedCount++;
+                return { ...item, unitPrice: convertedPrice, total: convertedPrice * item.quantity };
+            });
+            if (updatedCount > 0) showToast(`تم تحديث أسعار ${updatedCount} عنصر وفق الاختيار الجديد`, 'info');
+        }
+
         function selectModelForBill(modelId) {
-            appState.selectedModel = appState.pricingModels.find(m => m.__backendId === modelId);
-            appState.billUnitSystem = getModelUnitSystem(appState.selectedModel);
+            const newModel = appState.pricingModels.find(m => m.__backendId === modelId);
+            if (!newModel) return;
+            const changedModel = !appState.selectedModel || appState.selectedModel.__backendId !== newModel.__backendId;
+            appState.selectedModel = newModel;
+            const matchedCustomer = appState.customers.find(c => c.name === sanitizeClientNameInput(appState.currentBillClientName));
+            const customerDefaultUnit = (matchedCustomer?.defaultUnitSystem === 'package' || matchedCustomer?.defaultUnitSystem === 'piece')
+                ? matchedCustomer.defaultUnitSystem
+                : '';
+            if (changedModel || !customerDefaultUnit) {
+                appState.billUnitSystem = customerDefaultUnit || getModelUnitSystem(appState.selectedModel);
+            }
+            if (changedModel && appState.billItems.length > 0) recalculateStandardBillItems();
             appState.billStep = 'selectUnitSystem';
             render();
         }
@@ -3342,9 +3829,52 @@
             if (selectedUnitSystem !== 'package' && selectedUnitSystem !== 'piece') {
                 return showToast('الرجاء اختيار نظام حساب صحيح', 'error');
             }
+            const changedUnit = appState.billUnitSystem !== selectedUnitSystem;
             appState.billUnitSystem = selectedUnitSystem;
-            appState.billStep = 'clientName';
+            if (changedUnit && appState.billItems.length > 0) recalculateStandardBillItems();
+            appState.billStep = 'items';
             render();
+        }
+
+        function goToBillStep(step) {
+            if (step === 'selectModel' && !appState.currentBillClientName && appState.billStep === 'clientName') {
+                // Allow moving forward cleanly only through confirmClientName
+                return confirmClientName();
+            }
+            if (step === 'selectUnitSystem' && !appState.selectedModel) {
+                showToast('الرجاء اختيار نموذج التسعير أولاً', 'error');
+                appState.billStep = 'selectModel';
+                render();
+                return;
+            }
+            if (step === 'items' && !appState.selectedModel) {
+                showToast('الرجاء اختيار نموذج التسعير أولاً', 'error');
+                appState.billStep = 'selectModel';
+                render();
+                return;
+            }
+            appState.billStep = step;
+            render();
+        }
+
+        function onBillCustomerInputChange(value) {
+            const previewEl = document.getElementById('billCustomerDefaultsPreview');
+            if (!previewEl) return;
+            const cleanName = sanitizeClientNameInput(value || '');
+            const customer = cleanName ? appState.customers.find(c => c.name === cleanName) : null;
+            if (!customer) { previewEl.innerHTML = ''; return; }
+            const defModel = getCustomerDefaultModel(customer);
+            const defUnit = (customer.defaultUnitSystem === 'package' || customer.defaultUnitSystem === 'piece') ? customer.defaultUnitSystem : '';
+            if (!defModel && !defUnit) { previewEl.innerHTML = ''; return; }
+            previewEl.innerHTML = `
+                <div class="mt-3 p-3 rounded-xl border text-sm" style="background:#f0fdf4;border-color:#86efac;color:#166534;">
+                    <div class="font-bold mb-1">الإعدادات الافتراضية لهذا العميل:</div>
+                    <div class="flex flex-wrap gap-2">
+                        ${defModel ? `<span class="px-2.5 py-0.5 rounded-full bg-white border border-green-200 font-semibold">النموذج: ${escapeHtml(defModel.pricingModelName)}</span>` : '<span class="text-xs opacity-80">بدون نموذج افتراضي</span>'}
+                        ${defUnit ? `<span class="px-2.5 py-0.5 rounded-full bg-white border border-green-200 font-semibold">الوحدة: ${getBillUnitLabel(defUnit)}</span>` : '<span class="text-xs opacity-80">بدون وحدة افتراضية</span>'}
+                    </div>
+                    ${defModel && defUnit ? `<p class="text-xs mt-1.5 opacity-90">سيتم تطبيق الإعدادات والانتقال مباشرة لإضافة العناصر (مع إمكانية الرجوع للتعديل).</p>` : ''}
+                </div>`;
         }
 
         function onBillCategoryChange() {
@@ -3437,7 +3967,7 @@
             let result;
             if (appState.editingBillId) {
                 const originalBill = appState.bills.find(b => b.__backendId === appState.editingBillId);
-                result = await window.dataSdk.update({ ...originalBill, bi: compactItems, bt: billTotal, bc: sanitizedClientName, unitSystem: appState.billUnitSystem, displayUnitSystem: originalBill?.displayUnitSystem || appState.billUnitSystem, updatedAt: now });
+                result = await window.dataSdk.update({ ...originalBill, mn: appState.selectedModel.pricingModelName, mi: appState.selectedModel.__backendId, bi: compactItems, bt: billTotal, bc: sanitizedClientName, unitSystem: appState.billUnitSystem, displayUnitSystem: originalBill?.displayUnitSystem || appState.billUnitSystem, updatedAt: now });
             } else {
                 const billNumber = `INV-${Date.now()}`;
                 result = await window.dataSdk.create({ type: 'bill', bn: billNumber, bd: now, mn: appState.selectedModel.pricingModelName, mi: appState.selectedModel.__backendId, bi: compactItems, bt: billTotal, bc: sanitizedClientName, unitSystem: appState.billUnitSystem, displayUnitSystem: appState.billUnitSystem, updatedAt: now });
@@ -3474,7 +4004,13 @@
             render();
         }
 
-        function viewBill(bill) { appState.currentBill = bill; appState.currentBillPdfBlob = null; appState.currentView = 'viewBill'; render(); }
+        function viewBill(bill, preserveReturn = false) {
+            if (!preserveReturn) appState.viewBillReturnTo = null;
+            appState.currentBill = bill;
+            appState.currentBillPdfBlob = null;
+            appState.currentView = 'viewBill';
+            render();
+        }
         function printBill() { window.print(); }
 
         function getBillPdfElements() {
@@ -4209,7 +4745,7 @@
                             </div>
                             <nav class="space-y-1.5 flex-1">
                                 ${[{view:'landing', icon:'home', label:'الصفحة الرئيسية', color:'#10b981'}, {view:'dashboard', icon:'dashboard', label:'لوحة التحكم', color:'#667eea'}, {view:'pricing', icon:'pricing', label:'إدارة الأسعار', color:'#f59e0b'}, {view:'bills', icon:'bills', label:'الفواتير', color:'#7c3aed'}, {view:'customers', icon:'user', label:'العملاء', color:'#0ea5e9'}, {view:'storage', icon:'storage', label:'التخزين', color:'#3b82f6'}, {view:'settings', icon:'settings', label:'الإعدادات', color:'#64748b'}].map(item => {
-                                    const isActive = appState.currentView === item.view;
+                                    const isActive = appState.currentView === item.view || (item.view === 'customers' && appState.currentView === 'viewCustomer');
                                     return `
                                     <button onclick="appState.currentView = '${item.view}'; appState.isSidebarOpen = false; render();"
                                         class="w-full text-right px-4 py-3 rounded-xl font-semibold transition-all flex items-center gap-3 ${isActive ? 'bg-white shadow-lg' : 'text-white hover:bg-white/15'}"
@@ -4243,7 +4779,7 @@
         }
 
         function renderCurrentView() {
-            const views = { dashboard: renderDashboard, pricing: renderPricing, viewModel: renderViewModel, bills: renderBills, newBill: renderNewBill, viewBill: renderViewBill, storage: renderStorage, settings: renderSettings, customers: renderCustomers };
+            const views = { dashboard: renderDashboard, pricing: renderPricing, viewModel: renderViewModel, bills: renderBills, newBill: renderNewBill, viewBill: renderViewBill, storage: renderStorage, settings: renderSettings, customers: renderCustomers, viewCustomer: renderViewCustomer };
             return (views[appState.currentView] || renderDashboard)();
         }
 
@@ -4346,12 +4882,12 @@
                 <div class="fade-in">
                     <!-- toolbar -->
                     <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-4">
-                        <div class="flex items-center gap-3"><h1 class="text-3xl font-bold" style="color:${config.text_color};">عرض: ${escapeHtml(model.pricingModelName)}</h1><span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-sm font-semibold">${getBillUnitLabel(getModelUnitSystem(model))}</span></div>
+                        <div class="flex items-center gap-3 flex-wrap"><h1 class="text-3xl font-bold" style="color:${config.text_color};">عرض: ${escapeHtml(model.pricingModelName)}</h1>${getPackagingBadgeHtml(model.pricingModelName)}<span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-sm font-semibold">${getBillUnitLabel(getModelUnitSystem(model))}</span>${model.isDeleted ? `<span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-sm font-bold border border-amber-300">مؤرشف</span>` : ''}</div>
                         <div class="flex flex-wrap gap-2">
-                            <button onclick="appState.currentView='pricing';render();" class="px-4 py-2 bg-gray-200 rounded-xl font-semibold hover:bg-gray-300 text-sm">رجوع</button>
-                            <button onclick="openAdjustModal('${mid}');" class="px-4 py-2 rounded-xl font-semibold text-white text-sm" style="background:linear-gradient(135deg,#f59e0b,#d97706);">
+                            <button onclick="goBackFromModelView();" class="px-4 py-2 bg-gray-200 rounded-xl font-semibold hover:bg-gray-300 text-sm">${appState.viewModelReturnTo?.view === 'viewCustomer' ? 'رجوع لصفحة العميل' : 'رجوع'}</button>
+                            ${model.isDeleted ? `<button onclick="restorePricingModel('${mid}');" ${isLoading(`restore-${mid}`) ? 'disabled' : ''} class="px-4 py-2 rounded-xl font-semibold text-white text-sm" style="background-color:#10b981;">استعادة للنشيط</button>` : `<button onclick="openAdjustModal('${mid}');" class="px-4 py-2 rounded-xl font-semibold text-white text-sm" style="background:linear-gradient(135deg,#f59e0b,#d97706);">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="inline ml-1"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>تعديل متقدم
-                            </button>
+                            </button>`}
                             <button onclick="exportModelToExcel('${mid}');" class="px-4 py-2 rounded-xl font-semibold text-white text-sm" style="background-color:#10b981;">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/></svg>Excel
                             </button>
@@ -4584,105 +5120,206 @@
                         </div>
                     </div>`;
             }
+            // Child view: Create New Pricing Model
+            if (appState.pricingViewMode === 'create') {
+                return `
+                    ${adjustModalHtml}
+                    <div class="fade-in">
+                        <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-4">
+                            <h1 class="text-3xl md:text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};">
+                                <span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 24, '#f59e0b')}</span>
+                                إنشاء نموذج تسعير جديد
+                            </h1>
+                            <button onclick="closeCreateModelView();" class="px-5 py-2.5 bg-gray-200 rounded-lg font-semibold hover:bg-gray-300 flex items-center gap-2 text-sm">
+                                ${WGIcon('back', 16, '#475569')} رجوع لقائمة النماذج
+                            </button>
+                        </div>
+                        <div class="card-shadow rounded-xl p-6 bg-white mb-8">
+                            <form onsubmit="createPricingModel(event);" class="space-y-4">
+                                <div class="flex flex-col md:flex-row gap-3">
+                                    <input type="text" id="modelName" required value="${escapeHtml(appState.newModelName || '')}" oninput="appState.newModelName=this.value;" placeholder="اسم النموذج (مثال: A_19-12 أو C_19-12_بنطلون مدرسي)" class="flex-1 px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                    <button type="submit" ${isLoading('createModel') ? 'disabled' : ''} class="px-8 py-3 rounded-lg font-semibold text-white flex items-center justify-center gap-2" style="background-color: ${config.primary_color};">${isLoading('createModel') ? '<div class="loading-spinner"></div>' : ''}<span>إنشاء</span></button>
+                                </div>
+                                <p class="text-xs text-slate-500">التسمية القياسية: <strong>A / B</strong> للعلب الفاخرة، <strong>C</strong> للأكياس، ثم <strong>_التاريخ</strong> (مثل <code>25-10</code>)، ثم وصف اختياري.</p>
+
+                                <div>
+                                    <label for="newModelUnitSystem" class="block text-sm font-bold mb-2">نظام الوحدة المرجعي للأسعار</label>
+                                    <select id="newModelUnitSystem" onchange="appState.newModelUnitSystem=this.value;" class="w-full md:w-1/2 px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                        <option value="package" ${appState.newModelUnitSystem !== 'piece' ? 'selected' : ''}>نظام الدستة (12 قطعة)</option>
+                                        <option value="piece" ${appState.newModelUnitSystem === 'piece' ? 'selected' : ''}>نظام القطعة مباشرة</option>
+                                    </select>
+                                </div>
+
+                                <div class="rounded-xl border-2 p-4" style="border-color: #e2e8f0;">
+                                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                        <label class="text-sm font-bold">أعمدة النموذج (الفئات)</label>
+                                        <div class="flex gap-2">
+                                            <button type="button" onclick="resetNewModelHeaders();" class="px-3 py-1.5 bg-slate-100 rounded-lg text-xs font-semibold hover:bg-slate-200">الفئات الافتراضية</button>
+                                            <button type="button" onclick="clearNewModelHeaders();" class="px-3 py-1.5 bg-red-50 text-red-600 rounded-lg text-xs font-semibold hover:bg-red-100">تفريغ</button>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-wrap gap-2 mb-3">
+                                        ${appState.newModelHeaders.length > 0 ? appState.newModelHeaders.map((header, index) => `<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-sm font-semibold border border-indigo-200">${escapeHtml(header)}<button type="button" onclick="removeNewModelHeader(${index});" class="w-5 h-5 rounded-full bg-indigo-100 hover:bg-red-100 hover:text-red-600 font-bold leading-none" title="حذف">×</button></span>`).join('') : '<span class="text-sm text-slate-400">لا توجد أعمدة بعد — أضف عموداً أو استخدم الفئات الافتراضية</span>'}
+                                    </div>
+                                    <div class="flex gap-2">
+                                        <input type="text" id="newModelHeaderInput" placeholder="اسم عمود جديد..." onkeydown="if(event.key==='Enter'){event.preventDefault();addNewModelHeader();}" class="flex-1 px-4 py-2 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                        <button type="button" onclick="addNewModelHeader();" class="px-4 py-2 rounded-lg font-semibold text-white" style="background-color: ${config.primary_color};">إضافة عمود</button>
+                                    </div>
+                                </div>
+
+                                <div class="rounded-xl border-2 p-4" style="border-color: #e2e8f0;">
+                                    <label class="text-sm font-bold block mb-2">نطاق المقاسات</label>
+                                    <div class="flex flex-wrap items-center gap-3">
+                                        <div class="flex items-center gap-2">
+                                            <span class="text-sm font-semibold">من</span>
+                                            <select id="newModelSizeFrom" onchange="onNewModelSizeRangeChange();" class="px-3 py-2 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                                ${SIZES.map(s => `<option value="${s}" ${s === appState.newModelSizeFrom ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
+                                            </select>
+                                        </div>
+                                        <div class="flex items-center gap-2">
+                                            <span class="text-sm font-semibold">إلى</span>
+                                            <select id="newModelSizeTo" onchange="onNewModelSizeRangeChange();" class="px-3 py-2 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                                ${SIZES.map(s => `<option value="${s}" ${s === appState.newModelSizeTo ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
+                                            </select>
+                                        </div>
+                                        <span class="text-xs text-slate-500">سيتم إنشاء ${newModelSizes.length} مقاس فقط (${newModelSizes.length ? formatSizeLabel(newModelSizes[0]) + ' → ' + formatSizeLabel(newModelSizes[newModelSizes.length - 1]) : 'نطاق غير صحيح'})</span>
+                                    </div>
+                                </div>
+                            </form>
+
+                            <div class="flex flex-wrap gap-2 mt-4 pt-4 border-t" style="border-color: #e2e8f0;">
+                                <input type="file" id="excelFileInput" accept=".xlsx, .xls" onchange="importFromExcel(event)" class="hidden">
+                                <button type="button" onclick="triggerFileInput()" ${isLoading('importExcel') ? 'disabled' : ''} class="px-6 py-3 rounded-lg font-semibold text-white flex items-center gap-2" style="background-color: #10b981;">${isLoading('importExcel') ? '<div class="loading-spinner"></div>' : WGIcon('dashboard')}<span>استيراد من Excel (أعمدة ومقاسات من الملف)</span></button>
+                            </div>
+                        </div>
+                    </div>`;
+            }
+
+            const activeModels = appState.pricingModels || [];
+            const archivedModels = appState.archivedPricingModels || [];
+            const displayedModels = appState.pricingTab === 'archived' ? archivedModels : activeModels;
+            const storageLabel = appState.storageMode === 'drive' ? 'Google Drive' : 'المخزن المحلي';
+            const boxesCount = activeModels.filter(m => parseStandardModelName(m.pricingModelName).packaging === 'boxes').length;
+            const bagsCount = activeModels.filter(m => parseStandardModelName(m.pricingModelName).packaging === 'bags').length;
+            const linkedCustomersCount = appState.customers.filter(c => !!getCustomerDefaultModel(c)).length;
+            const bulkModalHtml = appState.bulkAdjust?.open ? renderBulkAdjustModal() : '';
+
             return `
                 ${adjustModalHtml}
+                ${bulkModalHtml}
                 <div class="fade-in">
-                    <h1 class="text-4xl font-bold mb-8 flex items-center gap-3" style="color: ${config.text_color};"><span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 24, '#f59e0b')}</span>إدارة الأسعار</h1>
-                    <div class="card-shadow rounded-xl p-6 bg-white mb-8">
-                        <h2 class="text-2xl font-bold mb-4" style="color: ${config.text_color};">إنشاء نموذج تسعير جديد</h2>
-                        <form onsubmit="createPricingModel(event);" class="space-y-4">
-                            <div class="flex flex-col md:flex-row gap-3">
-                                <input type="text" id="modelName" required value="${escapeHtml(appState.newModelName || '')}" oninput="appState.newModelName=this.value;" placeholder="اسم النموذج" class="flex-1 px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
-                                <button type="submit" ${isLoading('createModel') ? 'disabled' : ''} class="px-8 py-3 rounded-lg font-semibold text-white flex items-center justify-center gap-2" style="background-color: ${config.primary_color};">${isLoading('createModel') ? '<div class="loading-spinner"></div>' : ''}<span>إنشاء</span></button>
-                            </div>
-
-                            <div>
-                                <label for="newModelUnitSystem" class="block text-sm font-bold mb-2">نظام الوحدة المرجعي للأسعار</label>
-                                <select id="newModelUnitSystem" onchange="appState.newModelUnitSystem=this.value;" class="w-full md:w-1/2 px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
-                                    <option value="package" ${appState.newModelUnitSystem !== 'piece' ? 'selected' : ''}>نظام الدستة (12 قطعة)</option>
-                                    <option value="piece" ${appState.newModelUnitSystem === 'piece' ? 'selected' : ''}>نظام القطعة مباشرة</option>
-                                </select>
-                            </div>
-
-                            <div class="rounded-xl border-2 p-4" style="border-color: #e2e8f0;">
-                                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-                                    <label class="text-sm font-bold">أعمدة النموذج (الفئات)</label>
-                                    <div class="flex gap-2">
-                                        <button type="button" onclick="resetNewModelHeaders();" class="px-3 py-1.5 bg-slate-100 rounded-lg text-xs font-semibold hover:bg-slate-200">الفئات الافتراضية</button>
-                                        <button type="button" onclick="clearNewModelHeaders();" class="px-3 py-1.5 bg-red-50 text-red-600 rounded-lg text-xs font-semibold hover:bg-red-100">تفريغ</button>
-                                    </div>
-                                </div>
-                                <div class="flex flex-wrap gap-2 mb-3">
-                                    ${appState.newModelHeaders.length > 0 ? appState.newModelHeaders.map((header, index) => `<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-sm font-semibold border border-indigo-200">${escapeHtml(header)}<button type="button" onclick="removeNewModelHeader(${index});" class="w-5 h-5 rounded-full bg-indigo-100 hover:bg-red-100 hover:text-red-600 font-bold leading-none" title="حذف">×</button></span>`).join('') : '<span class="text-sm text-slate-400">لا توجد أعمدة بعد — أضف عموداً أو استخدم الفئات الافتراضية</span>'}
-                                </div>
-                                <div class="flex gap-2">
-                                    <input type="text" id="newModelHeaderInput" placeholder="اسم عمود جديد..." onkeydown="if(event.key==='Enter'){event.preventDefault();addNewModelHeader();}" class="flex-1 px-4 py-2 border-2 rounded-lg" style="border-color: ${config.primary_color};">
-                                    <button type="button" onclick="addNewModelHeader();" class="px-4 py-2 rounded-lg font-semibold text-white" style="background-color: ${config.primary_color};">إضافة عمود</button>
-                                </div>
-                            </div>
-
-                            <div class="rounded-xl border-2 p-4" style="border-color: #e2e8f0;">
-                                <label class="text-sm font-bold block mb-2">نطاق المقاسات</label>
-                                <div class="flex flex-wrap items-center gap-3">
-                                    <div class="flex items-center gap-2">
-                                        <span class="text-sm font-semibold">من</span>
-                                        <select id="newModelSizeFrom" onchange="onNewModelSizeRangeChange();" class="px-3 py-2 border-2 rounded-lg" style="border-color: ${config.primary_color};">
-                                            ${SIZES.map(s => `<option value="${s}" ${s === appState.newModelSizeFrom ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
-                                        </select>
-                                    </div>
-                                    <div class="flex items-center gap-2">
-                                        <span class="text-sm font-semibold">إلى</span>
-                                        <select id="newModelSizeTo" onchange="onNewModelSizeRangeChange();" class="px-3 py-2 border-2 rounded-lg" style="border-color: ${config.primary_color};">
-                                            ${SIZES.map(s => `<option value="${s}" ${s === appState.newModelSizeTo ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
-                                        </select>
-                                    </div>
-                                    <span class="text-xs text-slate-500">سيتم إنشاء ${newModelSizes.length} مقاس فقط (${newModelSizes.length ? formatSizeLabel(newModelSizes[0]) + ' → ' + formatSizeLabel(newModelSizes[newModelSizes.length - 1]) : 'نطاق غير صحيح'})</span>
-                                </div>
-                            </div>
-                        </form>
-
-                        <div class="flex flex-wrap gap-2 mt-4 pt-4 border-t" style="border-color: #e2e8f0;">
-                            <input type="file" id="excelFileInput" accept=".xlsx, .xls" onchange="importFromExcel(event)" class="hidden">
-                            <button type="button" onclick="triggerFileInput()" ${isLoading('importExcel') ? 'disabled' : ''} class="px-6 py-3 rounded-lg font-semibold text-white flex items-center gap-2" style="background-color: #10b981;">${isLoading('importExcel') ? '<div class="loading-spinner"></div>' : WGIcon('dashboard')}<span>استيراد من Excel (أعمدة ومقاسات من الملف)</span></button>
+                    <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-8 gap-4">
+                        <h1 class="text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};"><span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 24, '#f59e0b')}</span>إدارة الأسعار</h1>
+                        <div class="flex flex-wrap items-center gap-3">
+                            <span class="sync-badge sync-success">المزامنة: ${storageLabel}</span>
+                            <button onclick="openBulkAdjustModal();" ${activeModels.length === 0 ? 'disabled' : ''} class="px-5 py-3 rounded-lg font-semibold text-white flex items-center gap-2 ${activeModels.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}" style="background: linear-gradient(135deg, #f59e0b, #d97706);">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+                                <span>تحديث أسعار جماعي</span>
+                            </button>
+                            <button onclick="openCreateModelView();" class="px-6 py-3 rounded-lg font-semibold text-white flex items-center gap-2" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">
+                                <span class="text-2xl">${WGIcon('add', 20, 'white')}</span>
+                                <span>نموذج جديد</span>
+                            </button>
                         </div>
                     </div>
+
+                    <!-- Status Summary Section (matching Bills page) -->
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                        <div class="card-shadow rounded-xl p-6" style="background: linear-gradient(135deg, ${config.primary_color}, #7c3aed);">
+                            <div class="text-white flex items-center gap-3">
+                                <span class="w-10 h-10 rounded-lg flex items-center justify-center" style="background: rgba(255,255,255,0.15);">${WGIcon('pricing', 20, 'white')}</span>
+                                <div>
+                                    <p class="text-sm opacity-90 mb-1">النماذج النشطة</p>
+                                    <p class="text-3xl font-bold">${activeModels.length}</p>
+                                    <p class="text-xs opacity-85 mt-1">علب (A/B): ${boxesCount} • أكياس (C): ${bagsCount}</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card-shadow rounded-xl p-6" style="background: linear-gradient(135deg, ${config.accent_color}, #d97706);">
+                            <div class="text-white flex items-center gap-3">
+                                <span class="w-10 h-10 rounded-lg flex items-center justify-center" style="background: rgba(255,255,255,0.15);">${WGIcon('user', 20, 'white')}</span>
+                                <div>
+                                    <p class="text-sm opacity-90 mb-1">عملاء مرتبطون بنموذج</p>
+                                    <p class="text-3xl font-bold">${linkedCustomersCount}</p>
+                                    <p class="text-xs opacity-85 mt-1">من إجمالي ${appState.customers.length} عميل</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card-shadow rounded-xl p-6 bg-white cursor-pointer" onclick="setPricingTab('archived');">
+                            <div>
+                                <p class="text-sm opacity-75 mb-1">النماذج المؤرشفة (مخفية)</p>
+                                <p class="text-3xl font-bold" style="color: ${config.primary_color};">${archivedModels.length}</p>
+                                <p class="text-xs text-slate-500 mt-1">محفوظة في الملف وقابلة للاستعادة</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Active / Archived Toggle Tabs -->
+                    <div class="flex flex-wrap items-center gap-2 mb-6">
+                        <button onclick="setPricingTab('active');" class="px-5 py-2.5 rounded-xl font-bold text-sm transition-all ${appState.pricingTab === 'active' ? 'text-white shadow-md' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}" style="${appState.pricingTab === 'active' ? `background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});` : ''}">
+                            النشطة (${activeModels.length})
+                        </button>
+                        <button onclick="setPricingTab('archived');" class="px-5 py-2.5 rounded-xl font-bold text-sm transition-all ${appState.pricingTab === 'archived' ? 'text-white shadow-md' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}" style="${appState.pricingTab === 'archived' ? 'background: linear-gradient(135deg, #64748b, #475569);' : ''}">
+                            المؤرشفة (${archivedModels.length})
+                        </button>
+                    </div>
+
                     <div class="space-y-6">
-                        ${appState.pricingModels.length === 0 ? `<div class="card-shadow rounded-xl p-12 bg-white text-center"><div class="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 40, '#f59e0b')}</div><h3 class="text-2xl font-bold mb-2">لا توجد نماذج تسعير</h3><p class="text-lg opacity-75">قم بإنشاء نموذج التسعير الأول الخاص بك</p></div>` :
-                    appState.pricingModels.map(model => {
-                        const modelSizes = getModelSizes(model);
-                        const modelTheme = getModelTheme(model.pricingModelName);
-                        const totalPrices = model.data.reduce((sum, cat) => sum + (cat.prices || []).filter(p => p.price > 0).length, 0);
-                        const totalPossible = model.data.length * modelSizes.length;
-                        const percent = totalPossible > 0 ? Math.round((totalPrices / totalPossible) * 100) : 0;
-                        const mid = escapeHtml(model.__backendId);
-                        return `
-                                <div class="card-shadow rounded-xl p-6 bg-white hover-scale">
+                        ${displayedModels.length === 0 ? (appState.pricingTab === 'archived'
+                            ? `<div class="card-shadow rounded-xl p-12 bg-white text-center"><div class="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: rgba(100,116,139,0.1);">${WGIcon('pricing', 40, '#64748b')}</div><h3 class="text-2xl font-bold mb-2">لا توجد نماذج مؤرشفة</h3><p class="text-lg opacity-75">النماذج القديمة التي يتم أرشفتها ستظهر هنا ويمكنك استعادتها في أي وقت</p></div>`
+                            : `<div class="card-shadow rounded-xl p-12 bg-white text-center"><div class="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 40, '#f59e0b')}</div><h3 class="text-2xl font-bold mb-2">لا توجد نماذج تسعير نشطة</h3><p class="text-lg opacity-75 mb-6">قم بإنشاء نموذج التسعير الأول الخاص بك</p><button onclick="openCreateModelView();" class="px-8 py-3 rounded-lg font-semibold text-white" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">إنشاء نموذج جديد</button></div>`) :
+                        displayedModels.map(model => {
+                            const modelSizes = getModelSizes(model);
+                            const modelTheme = getModelTheme(model.pricingModelName);
+                            const totalPrices = model.data.reduce((sum, cat) => sum + (cat.prices || []).filter(p => p.price > 0).length, 0);
+                            const totalPossible = model.data.length * modelSizes.length;
+                            const percent = totalPossible > 0 ? Math.round((totalPrices / totalPossible) * 100) : 0;
+                            const mid = escapeHtml(model.__backendId);
+                            const isArchived = !!model.isDeleted;
+                            const linkedCount = appState.customers.filter(c => c.defaultModelId === model.__backendId || (!c.defaultModelId && c.defaultModelName === model.pricingModelName)).length;
+                            return `
+                                <div class="card-shadow rounded-xl p-6 ${isArchived ? 'bg-slate-50 border border-slate-200' : 'bg-white hover-scale'}">
                                     <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-4">
-                                        <div class="flex-1"><div class="flex items-center gap-3 mb-2"><h3 class="text-2xl font-bold">${escapeHtml(model.pricingModelName)}</h3><span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold">${getBillUnitLabel(getModelUnitSystem(model))}</span></div><div class="flex items-center gap-4"><div class="flex-1 bg-gray-200 rounded-full h-2 max-w-xs"><div class="h-2 rounded-full" style="width: ${percent}%; background-color: ${config.accent_color};"></div></div><span class="text-sm font-semibold">${totalPrices}/${totalPossible} (${percent}%)</span></div></div>
+                                        <div class="flex-1">
+                                            <div class="flex flex-wrap items-center gap-2 mb-2">
+                                                <h3 class="text-2xl font-bold">${escapeHtml(model.pricingModelName)}</h3>
+                                                ${getPackagingBadgeHtml(model.pricingModelName)}
+                                                <span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold">${getBillUnitLabel(getModelUnitSystem(model))}</span>
+                                                ${isArchived ? `<span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold border border-amber-300">مؤرشف</span>` : ''}
+                                                ${!isArchived && linkedCount > 0 ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">${linkedCount} عميل</span>` : ''}
+                                            </div>
+                                            <div class="flex items-center gap-4"><div class="flex-1 bg-gray-200 rounded-full h-2 max-w-xs"><div class="h-2 rounded-full" style="width: ${percent}%; background-color: ${isArchived ? '#64748b' : config.accent_color};"></div></div><span class="text-sm font-semibold">${totalPrices}/${totalPossible} (${percent}%)</span></div>
+                                        </div>
                                         <div class="flex flex-wrap gap-2">
                                             <button onclick="viewModelDetails('${mid}');" class="px-3 py-2 bg-gray-200 rounded-lg font-semibold text-sm">عرض</button>
-                                            <button onclick="editModel(appState.pricingModels.find(m => m.__backendId === '${mid}'));" class="px-3 py-2 rounded-lg font-semibold text-white text-sm" style="background-color: ${config.primary_color};">تعديل</button>
-                                            <button onclick="openAdjustModal('${mid}');" class="px-3 py-2 rounded-lg font-semibold text-white text-sm" style="background: linear-gradient(135deg, #f59e0b, #d97706);" title="تعديل الأسعار المتقدم">
-                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="inline ml-1"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
-                                                تعديل متقدم
-                                            </button>
-                                            <button onclick="duplicateModel('${mid}');" class="px-3 py-2 bg-blue-500 rounded-lg font-semibold text-white text-sm">نسخ</button>
-                                            <button onclick="exportModelToExcel('${mid}');" class="px-3 py-2 rounded-lg font-semibold text-white text-sm" style="background-color: #10b981;" title="تصدير Excel">
-                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                                                Excel
-                                            </button>
-                                            <button onclick="exportModelToImage('${mid}');" class="px-3 py-2 rounded-lg font-semibold text-white text-sm" style="background-color: #8b5cf6;" title="تصدير صورة">
-                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/></svg>
-                                                صورة
-                                            </button>
-                                            <button onclick="copyAllModelPrices('${mid}');" class="px-3 py-2 rounded-lg font-semibold text-sm border-2" style="border-color: ${config.primary_color}; color: ${config.primary_color};" title="نسخ جميع الأسعار">
-                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-                                                نسخ الكل
-                                            </button>
-                                            <div class="flex gap-2">
-                                                <button onclick="deletePricingModel(appState.pricingModels.find(m => m.__backendId === '${mid}'));" id="delete-${model.__backendId}" ${isLoading(`delete-${model.__backendId}`) ? 'disabled' : ''} class="px-3 py-2 bg-red-500 rounded-lg font-semibold text-white flex items-center gap-2 text-sm">${isLoading(`delete-${model.__backendId}`) ? '<div class="loading-spinner"></div>' : ''}<span>حذف</span></button>
-                                                <button id="confirm-${model.__backendId}" onclick="deletePricingModel(appState.pricingModels.find(m => m.__backendId === '${mid}'));" style="display: none;" class="px-3 py-2 bg-red-700 rounded-lg font-semibold text-white text-sm">تأكيد</button>
-                                            </div>
+                                            ${isArchived ? `
+                                                <button onclick="restorePricingModel('${mid}');" ${isLoading(`restore-${mid}`) ? 'disabled' : ''} class="px-4 py-2 rounded-lg font-semibold text-white text-sm flex items-center gap-1" style="background-color: #10b981;">
+                                                    ${isLoading(`restore-${mid}`) ? '<div class="loading-spinner"></div>' : ''}<span>استعادة للنشيط</span>
+                                                </button>
+                                            ` : `
+                                                <button onclick="editModel(appState.pricingModels.find(m => m.__backendId === '${mid}'));" class="px-3 py-2 rounded-lg font-semibold text-white text-sm" style="background-color: ${config.primary_color};">تعديل</button>
+                                                <button onclick="openAdjustModal('${mid}');" class="px-3 py-2 rounded-lg font-semibold text-white text-sm" style="background: linear-gradient(135deg, #f59e0b, #d97706);" title="تعديل الأسعار المتقدم">
+                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="inline ml-1"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+                                                    تعديل متقدم
+                                                </button>
+                                                <button onclick="duplicateModel('${mid}');" class="px-3 py-2 bg-blue-500 rounded-lg font-semibold text-white text-sm">نسخ</button>
+                                                <button onclick="exportModelToExcel('${mid}');" class="px-3 py-2 rounded-lg font-semibold text-white text-sm" style="background-color: #10b981;" title="تصدير Excel">
+                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                                                    Excel
+                                                </button>
+                                                <button onclick="exportModelToImage('${mid}');" class="px-3 py-2 rounded-lg font-semibold text-white text-sm" style="background-color: #8b5cf6;" title="تصدير صورة">
+                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/></svg>
+                                                    صورة
+                                                </button>
+                                                <button onclick="copyAllModelPrices('${mid}');" class="px-3 py-2 rounded-lg font-semibold text-sm border-2" style="border-color: ${config.primary_color}; color: ${config.primary_color};" title="نسخ جميع الأسعار">
+                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                                                    نسخ الكل
+                                                </button>
+                                                <div class="flex gap-2">
+                                                    <button onclick="deletePricingModel(appState.pricingModels.find(m => m.__backendId === '${mid}'));" id="delete-${model.__backendId}" ${isLoading(`delete-${model.__backendId}`) ? 'disabled' : ''} class="px-3 py-2 bg-red-500 rounded-lg font-semibold text-white flex items-center gap-2 text-sm">${isLoading(`delete-${model.__backendId}`) ? '<div class="loading-spinner"></div>' : ''}<span>أرشفة</span></button>
+                                                    <button id="confirm-${model.__backendId}" onclick="deletePricingModel(appState.pricingModels.find(m => m.__backendId === '${mid}'));" style="display: none;" class="px-3 py-2 bg-red-700 rounded-lg font-semibold text-white text-sm">تأكيد</button>
+                                                </div>
+                                            `}
                                         </div>
                                     </div>
                                     <div class="flex flex-wrap gap-2 mb-3">
@@ -4695,9 +5332,160 @@
                                         ${model.data.length > 4 ? `<div class="p-3 rounded-lg flex items-center justify-center" style="background-color: ${config.background_color};"><p class="font-semibold text-sm" style="color: ${config.primary_color};">+${model.data.length - 4} فئات</p></div>` : ''}
                                     </div>
                                 </div>`;
-                    }).join('')}
+                        }).join('')}
                     </div>
                 </div>`;
+        }
+
+        function renderBulkAdjustModal() {
+            const config = window.elementSdk?.config || defaultConfig;
+            const ba = appState.bulkAdjust || {};
+            const activeModels = appState.pricingModels || [];
+            const selectedCount = (ba.selectedIds || []).length;
+            const isPreview = ba.step === 'preview';
+            const plan = isPreview ? computeBulkAdjustPlan() : null;
+            const dirLabel = ba.direction === 'decrease' ? 'خفض' : 'زيادة';
+            const modeLabel = ba.mode === 'fixed' ? 'ج.م' : '%';
+
+            return `
+            <div class="modal-overlay" onclick="if(event.target===this)closeBulkAdjustModal();">
+                <div class="modal-panel" style="max-width: 780px;">
+                    <div class="modal-header">
+                        <h2 class="text-xl font-extrabold text-slate-800 flex items-center gap-2">
+                            <span class="w-9 h-9 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, #f59e0b, #d97706); color: white;">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+                            </span>
+                            تحديث الأسعار الجماعي (إصدار تاريخ جديد)
+                        </h2>
+                        <button onclick="closeBulkAdjustModal();" class="w-9 h-9 rounded-xl flex items-center justify-center bg-gray-100 hover:bg-gray-200 transition-colors">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </div>
+                    <div class="modal-body space-y-5">
+                        ${!isPreview ? `
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-bold mb-2">التاريخ الجديد للنماذج (DD-MM)</label>
+                                    <input type="text" id="bulkNewDate" value="${escapeHtml(ba.newDate || '')}" oninput="appState.bulkAdjust.newDate=this.value; appState.bulkAdjust.customNames={};" placeholder="مثال: 19-12" class="w-full px-4 py-2.5 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                    <p class="text-xs text-slate-500 mt-1">يستبدل التاريخ مع الاحتفاظ بالحرف والوصف</p>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-bold mb-2">نوع التعديل</label>
+                                    <select id="bulkMode" onchange="updateBulkField('mode', this.value);" class="w-full px-4 py-2.5 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                        <option value="percent" ${ba.mode !== 'fixed' ? 'selected' : ''}>نسبة مئوية (%)</option>
+                                        <option value="fixed" ${ba.mode === 'fixed' ? 'selected' : ''}>مبلغ ثابت (ج.م)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-bold mb-2">الاتجاه</label>
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <button type="button" onclick="updateBulkField('direction', 'increase');" class="py-2.5 rounded-lg font-bold text-sm border-2 ${ba.direction !== 'decrease' ? 'text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200'}" style="${ba.direction !== 'decrease' ? 'background:#10b981;' : ''}">+ زيادة</button>
+                                        <button type="button" onclick="updateBulkField('direction', 'decrease');" class="py-2.5 rounded-lg font-bold text-sm border-2 ${ba.direction === 'decrease' ? 'text-white border-red-600' : 'bg-white text-slate-600 border-slate-200'}" style="${ba.direction === 'decrease' ? 'background:#ef4444;' : ''}">- خفض</button>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-bold mb-2">القيمة (${modeLabel})</label>
+                                    <input type="number" id="bulkValue" min="0" step="0.01" value="${escapeHtml(ba.value || '')}" oninput="appState.bulkAdjust.value=this.value;" placeholder="${ba.mode === 'fixed' ? 'مثال: 15' : 'مثال: 10'}" class="w-full px-4 py-2.5 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                </div>
+                            </div>
+
+                            <div class="p-3 rounded-xl text-xs bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                <strong>قواعد التقريب:</strong> يتم تجاهل الأسعار الفارغة (0) دون تغيير. إذا كان السعر الجديد أكبر من 100 يُقرَّب لأقرب رقم صحيح، وإذا كان 100 أو أقل يُقرَّب لمنزلتين عشريتين.
+                            </div>
+
+                            <div class="border-2 rounded-xl p-4" style="border-color:#e2e8f0;">
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                    <span class="font-bold text-sm">النماذج المشمولة (${selectedCount} / ${activeModels.length})</span>
+                                    <div class="flex gap-2">
+                                        <button type="button" onclick="selectAllBulkModels(true);" class="px-3 py-1 bg-indigo-50 text-indigo-700 rounded-lg text-xs font-bold hover:bg-indigo-100">تحديد الكل</button>
+                                        <button type="button" onclick="selectAllBulkModels(false);" class="px-3 py-1 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold hover:bg-slate-200">إلغاء الكل</button>
+                                    </div>
+                                </div>
+                                <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
+                                    ${activeModels.map(m => {
+                                        const isChecked = (ba.selectedIds || []).includes(m.__backendId);
+                                        const targetName = buildDatedModelName(m.pricingModelName, ba.newDate || getTodayDayMonth());
+                                        const linkedCount = appState.customers.filter(c => c.defaultModelId === m.__backendId || (!c.defaultModelId && c.defaultModelName === m.pricingModelName)).length;
+                                        return `
+                                            <label class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border cursor-pointer transition-colors ${isChecked ? 'bg-indigo-50/60 border-indigo-300' : 'bg-white border-slate-200 hover:bg-slate-50'}">
+                                                <div class="flex items-center gap-2.5 min-w-0">
+                                                    <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleBulkModel('${escapeHtml(m.__backendId)}', this.checked);" class="w-4 h-4 accent-indigo-600">
+                                                    <span class="font-bold text-sm text-slate-800">${escapeHtml(m.pricingModelName)}</span>
+                                                    ${getPackagingBadgeHtml(m.pricingModelName, true)}
+                                                </div>
+                                                <div class="flex items-center gap-2 text-xs">
+                                                    <span class="text-slate-400">←</span>
+                                                    <span class="font-bold text-indigo-700">${escapeHtml(targetName)}</span>
+                                                    ${linkedCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold">${linkedCount} عميل</span>` : ''}
+                                                </div>
+                                            </label>`;
+                                    }).join('')}
+                                </div>
+                            </div>
+
+                            <div class="flex justify-end gap-3 pt-2">
+                                <button type="button" onclick="closeBulkAdjustModal();" class="px-5 py-2.5 bg-gray-200 rounded-xl font-bold text-sm">إلغاء</button>
+                                <button type="button" onclick="goToBulkStep('preview');" class="px-6 py-2.5 rounded-xl font-bold text-white text-sm" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">معاينة التغييرات</button>
+                            </div>
+                        ` : `
+                            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-center">
+                                    <p class="text-xs text-indigo-700 font-semibold">نماذج جديدة</p>
+                                    <p class="text-2xl font-extrabold text-indigo-900">${plan.items.length}</p>
+                                </div>
+                                <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-center">
+                                    <p class="text-xs text-amber-700 font-semibold">أسعار ستُعدّل</p>
+                                    <p class="text-2xl font-extrabold text-amber-900">${plan.modifiedCells}</p>
+                                </div>
+                                <div class="p-3 rounded-xl bg-slate-100 border border-slate-200 text-center">
+                                    <p class="text-xs text-slate-600 font-semibold">أسعار فارغة مُتجاهلة</p>
+                                    <p class="text-2xl font-extrabold text-slate-800">${plan.skippedEmptyCells}</p>
+                                </div>
+                                <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+                                    <p class="text-xs text-emerald-700 font-semibold">عملاء سيُحدّثون</p>
+                                    <p class="text-2xl font-extrabold text-emerald-900">${plan.totalLinkedCustomers}</p>
+                                </div>
+                            </div>
+
+                            <div class="p-3 rounded-xl bg-slate-50 border text-sm text-slate-700">
+                                <strong>ملخص التعديل:</strong> ${dirLabel} بمقدار <strong>${escapeHtml(ba.value)} ${modeLabel}</strong> — التاريخ الجديد: <strong>${escapeHtml(plan.cleanDate)}</strong>. سيتم أرشفة النماذج القديمة (تبقى محفوظة في ملف JSON وقابلة للاستعادة).
+                            </div>
+
+                            ${plan.conflicts.length > 0 ? `
+                                <div class="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">
+                                    <strong>تنبيه أسماء متعارضة:</strong>
+                                    ${plan.conflicts.map(c => `<div class="text-xs mt-1">• ${escapeHtml(c.oldName)} ← ${escapeHtml(c.newName)} (${c.reason === 'same' ? 'نفس الاسم القديم — غيّر التاريخ' : c.reason === 'duplicate' ? 'اسم مكرر في الدفعة' : 'موجود بالفعل كنشط'})</div>`).join('')}
+                                </div>` : ''}
+
+                            <div class="space-y-3 max-h-72 overflow-y-auto pr-1">
+                                ${plan.items.map(item => `
+                                    <div class="p-3 rounded-xl border bg-white">
+                                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                            <div class="flex items-center gap-2 text-sm flex-wrap">
+                                                <span class="font-bold text-slate-600 line-through">${escapeHtml(item.model.pricingModelName)}</span>
+                                                <span class="text-slate-400">←</span>
+                                                <input type="text" value="${escapeHtml(item.newName)}" onchange="updateBulkCustomName('${escapeHtml(item.model.__backendId)}', this.value);" class="px-2 py-1 border rounded font-bold text-indigo-700 text-sm" style="border-color: ${config.primary_color};">
+                                            </div>
+                                            <span class="text-xs text-slate-500">${item.modelModified} سعر معدّل • ${item.linkedCustomers.length} عميل</span>
+                                        </div>
+                                        ${item.sampleChanges.length > 0 ? `
+                                            <div class="flex flex-wrap gap-2">
+                                                ${item.sampleChanges.map(sc => `<span class="text-xs px-2 py-1 rounded bg-slate-50 border">${escapeHtml(sc.category)} (${formatSizeLabel(sc.size)}): <span class="text-slate-400">${sc.from}</span> → <strong class="text-emerald-700">${sc.to}</strong></span>`).join('')}
+                                            </div>` : `<p class="text-xs text-slate-400">لا توجد أسعار غير فارغة لتعديلها</p>`}
+                                    </div>`).join('')}
+                            </div>
+
+                            <div class="flex justify-between gap-3 pt-2">
+                                <button type="button" onclick="goToBulkStep('config');" class="px-5 py-2.5 bg-gray-200 rounded-xl font-bold text-sm">رجوع للتعديل</button>
+                                <button type="button" onclick="applyBulkPriceUpdate();" ${isLoading('bulkPriceUpdate') ? 'disabled' : ''} class="px-6 py-2.5 rounded-xl font-bold text-white text-sm flex items-center gap-2" style="background: linear-gradient(135deg, #10b981, #059669);">
+                                    ${isLoading('bulkPriceUpdate') ? '<div class="loading-spinner"></div>' : ''}
+                                    <span>تأكيد وإنشاء النماذج الجديدة</span>
+                                </button>
+                            </div>
+                        `}
+                    </div>
+                </div>
+            </div>`;
         }
 
         /** Render the price adjustment modal */
@@ -4885,32 +5673,78 @@
             const customSizeOptions = Array.from(new Set([...SIZES, ...billSizes])).sort((a, b) => a - b);
 
             const billSteps = [
+                { id: 'clientName', label: 'اسم العميل' },
                 { id: 'selectModel', label: 'نموذج التسعير' },
                 { id: 'selectUnitSystem', label: 'نظام الحساب' },
-                { id: 'clientName', label: 'اسم العميل' },
                 { id: 'items', label: 'العناصر' }
             ];
             const currentStepIndex = billSteps.findIndex(step => step.id === appState.billStep);
+            const matchedCustomerForHint = appState.currentBillClientName
+                ? appState.customers.find(c => c.name === sanitizeClientNameInput(appState.currentBillClientName))
+                : null;
+            const customerDefaultModel = getCustomerDefaultModel(matchedCustomerForHint);
+            const customerDefaultUnit = (matchedCustomerForHint?.defaultUnitSystem === 'package' || matchedCustomerForHint?.defaultUnitSystem === 'piece')
+                ? matchedCustomerForHint.defaultUnitSystem
+                : '';
+
             const stepsBar = `
                 <div class="flex items-center justify-center gap-2 md:gap-4 mb-8 no-print">
-                    ${billSteps.map((step, index) => `
-                        <div class="flex items-center gap-2">
-                            <div class="w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center text-white font-bold text-sm md:text-base ${index === currentStepIndex ? 'ring-4 ring-offset-2' : ''}" style="background-color: ${index <= currentStepIndex ? config.primary_color : '#cbd5e0'};">${index + 1}</div>
+                    ${billSteps.map((step, index) => {
+                        const canJump = index < currentStepIndex || (index === 1 && !!appState.currentBillClientName) || ((index === 2 || index === 3) && !!appState.selectedModel);
+                        return `
+                        <div class="flex items-center gap-2 ${canJump ? 'cursor-pointer' : ''}" ${canJump ? `onclick="goToBillStep('${step.id}');"` : ''} title="${canJump ? 'الانتقال إلى: ' + step.label : ''}">
+                            <div class="w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center text-white font-bold text-sm md:text-base transition-transform ${canJump ? 'hover:scale-105' : ''} ${index === currentStepIndex ? 'ring-4 ring-offset-2' : ''}" style="background-color: ${index <= currentStepIndex ? config.primary_color : '#cbd5e0'};">${index + 1}</div>
                             <span class="font-semibold text-sm md:text-base hidden sm:inline" style="color: ${index === currentStepIndex ? config.primary_color : '#a0aec0'};">${step.label}</span>
                         </div>
-                        ${index < billSteps.length - 1 ? `<div class="w-4 md:w-12 h-0.5 rounded" style="background-color: ${index < currentStepIndex ? config.primary_color : '#cbd5e0'};"></div>` : ''}
-                    `).join('')}
+                        ${index < billSteps.length - 1 ? `<div class="w-4 md:w-12 h-0.5 rounded" style="background-color: ${index < currentStepIndex ? config.primary_color : '#cbd5e0'};"></div>` : ''}`;
+                    }).join('')}
                 </div>`;
 
             const cancelButton = `<button onclick="cancelNewBill();" class="px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">إلغاء</button>`;
 
             let content = '';
 
-            if (appState.billStep === 'selectModel') {
+            if (appState.billStep === 'clientName') {
                 content = `
-                    <div class="card-shadow rounded-xl p-6 bg-white"><h2 class="text-2xl font-bold mb-6" style="color: ${config.text_color};">اختر نموذج التسعير</h2>
-                        ${appState.pricingModels.length === 0 ? `<div class="text-center py-12"><div class="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 40, '#f59e0b')}</div><p class="text-xl mb-4">لا توجد نماذج تسعرة متاحة</p><button onclick="appState.currentView = 'pricing'; render();" class="px-6 py-3 rounded-lg font-semibold text-white" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">إنشاء نموذج تسعير</button></div>` : `
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${appState.pricingModels.map(model => `<button onclick="selectModelForBill('${escapeHtml(model.__backendId)}');" class="card-shadow rounded-lg p-6 text-right hover-scale bg-white border-2" style="border-color: ${config.primary_color}; border-opacity: 0.3;"><h3 class="text-xl font-bold mb-2">${escapeHtml(model.pricingModelName)}</h3><p class="text-sm opacity-75">${model.data.length} فئات متاحة</p></button>`).join('')}</div>`}
+                    <div class="card-shadow rounded-xl p-6 bg-white max-w-lg mx-auto">
+                        <div class="text-center mb-6">
+                            <div class="w-20 h-20 rounded-full mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.1), rgba(124, 58, 237, 0.08));"><span class="text-4xl">${WGIcon('user', 28, '#667eea')}</span></div>
+                            <h2 class="text-2xl font-bold mb-2" style="color: ${config.text_color};">اسم العميل</h2>
+                            <p class="opacity-75">اختر العميل أو أدخل اسماً جديداً — سيتم تعبئة الإعدادات الافتراضية تلقائياً إن وجدت</p>
+                        </div>
+                        <div class="mb-6">
+                            <label class="block text-sm font-semibold mb-2">اسم العميل</label>
+                            <input type="text" id="billClientName" value="${escapeHtml(appState.currentBillClientName)}" placeholder="أدخل اسم العميل (اختياري)" list="customersList" class="w-full px-4 py-4 border-2 rounded-lg text-lg" style="border-color: ${config.primary_color};" oninput="onBillCustomerInputChange(this.value);" onkeydown="if(event.key==='Enter') confirmClientName();">
+                            <datalist id="customersList">${appState.customers.map(c => `<option value="${escapeHtml(c.name)}"></option>`).join('')}</datalist>
+                            <div id="billCustomerDefaultsPreview">
+                                ${customerDefaultModel || customerDefaultUnit ? `
+                                    <div class="mt-3 p-3 rounded-xl border text-sm" style="background:#f0fdf4;border-color:#86efac;color:#166534;">
+                                        <div class="font-bold mb-1">الإعدادات الافتراضية لهذا العميل:</div>
+                                        <div class="flex flex-wrap gap-2">
+                                            ${customerDefaultModel ? `<span class="px-2.5 py-0.5 rounded-full bg-white border border-green-200 font-semibold">النموذج: ${escapeHtml(customerDefaultModel.pricingModelName)}</span>` : '<span class="text-xs opacity-80">بدون نموذج افتراضي</span>'}
+                                            ${customerDefaultUnit ? `<span class="px-2.5 py-0.5 rounded-full bg-white border border-green-200 font-semibold">الوحدة: ${getBillUnitLabel(customerDefaultUnit)}</span>` : '<span class="text-xs opacity-80">بدون وحدة افتراضية</span>'}
+                                        </div>
+                                        ${customerDefaultModel && customerDefaultUnit ? `<p class="text-xs mt-1.5 opacity-90">سيتم تطبيق الإعدادات والانتقال مباشرة لإضافة العناصر (مع إمكانية الرجوع للتعديل).</p>` : ''}
+                                    </div>` : ''}
+                            </div>
+                            ${appState.customers.length > 0 ? `<p class="text-xs opacity-60 mt-2">اختر عميلاً من القائمة أو اكتب اسماً جديداً — سيتم حفظه تلقائياً في قائمة العملاء</p>` : `<p class="text-xs opacity-60 mt-2">سيتم حفظ الاسم تلقائياً في قائمة العملاء</p>`}
+                        </div>
+                        <div class="flex gap-3">
+                            <button onclick="confirmClientName();" class="flex-1 px-6 py-3 rounded-lg font-semibold text-white text-lg" style="background-color: ${config.primary_color};">متابعة</button>
+                        </div>
+                    </div>`;
+            } else if (appState.billStep === 'selectModel') {
+                content = `
+                    <div class="card-shadow rounded-xl p-6 bg-white">
+                        <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+                            <h2 class="text-2xl font-bold" style="color: ${config.text_color};">اختر نموذج التسعير</h2>
+                            <button onclick="backToClientName();" class="px-4 py-2 bg-gray-200 rounded-lg font-semibold text-sm hover:bg-gray-300 flex items-center gap-2">${WGIcon('back', 16, '#475569')} رجوع لاسم العميل</button>
+                        </div>
+                        ${appState.pricingModels.length === 0 ? `<div class="text-center py-12"><div class="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 40, '#f59e0b')}</div><p class="text-xl mb-4">لا توجد نماذج تسعرة متاحة</p><button onclick="appState.currentView = 'pricing'; appState.pricingViewMode = 'create'; render();" class="px-6 py-3 rounded-lg font-semibold text-white" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">إنشاء نموذج تسعير</button></div>` : `
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${appState.pricingModels.map(model => {
+                                const isDefault = (customerDefaultModel && customerDefaultModel.__backendId === model.__backendId) || (appState.selectedModel && appState.selectedModel.__backendId === model.__backendId);
+                                return `<button onclick="selectModelForBill('${escapeHtml(model.__backendId)}');" class="card-shadow rounded-lg p-6 text-right hover-scale bg-white border-2" style="border-color: ${isDefault ? '#10b981' : config.primary_color}; ${isDefault ? 'background:#f0fdf4;' : ''}"><div class="flex flex-wrap items-center justify-between gap-2 mb-2"><h3 class="text-xl font-bold">${escapeHtml(model.pricingModelName)}</h3><div class="flex items-center gap-1.5">${getPackagingBadgeHtml(model.pricingModelName, true)}${isDefault ? '<span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-bold">افتراضي العميل</span>' : ''}</div></div><p class="text-sm opacity-75">${model.data.length} فئات متاحة • ${getBillUnitLabel(getModelUnitSystem(model))}</p></button>`;
+                            }).join('')}</div>`}
                     </div>`;
             } else if (appState.billStep === 'selectUnitSystem') {
                 content = `
@@ -4930,25 +5764,6 @@
                         <div class="flex gap-3">
                             <button onclick="backToModelSelect();" class="flex-1 px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">رجوع</button>
                             <button onclick="confirmBillUnitSystem();" class="flex-1 px-6 py-3 rounded-lg font-semibold text-white text-lg" style="background-color: ${config.primary_color};">متابعة</button>
-                        </div>
-                    </div>`;
-            } else if (appState.billStep === 'clientName') {
-                content = `
-                    <div class="card-shadow rounded-xl p-6 bg-white max-w-lg mx-auto">
-                        <div class="text-center mb-6">
-                            <div class="w-20 h-20 rounded-full mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.1), rgba(124, 58, 237, 0.08));"><span class="text-4xl">${WGIcon('user', 28, '#667eea')}</span></div>
-                            <h2 class="text-2xl font-bold mb-2" style="color: ${config.text_color};">اسم العميل</h2>
-                            <p class="opacity-75">أدخل اسم العميل ثم اضغط متابعة</p>
-                        </div>
-                        <div class="mb-6">
-                            <label class="block text-sm font-semibold mb-2">اسم العميل</label>
-                            <input type="text" id="billClientName" value="${escapeHtml(appState.currentBillClientName)}" placeholder="أدخل اسم العميل (اختياري)" list="customersList" class="w-full px-4 py-4 border-2 rounded-lg text-lg" style="border-color: ${config.primary_color};" onkeydown="if(event.key==='Enter') confirmClientName();">
-                            <datalist id="customersList">${appState.customers.map(c => `<option value="${escapeHtml(c.name)}"></option>`).join('')}</datalist>
-                            ${appState.customers.length > 0 ? `<p class="text-xs opacity-60 mt-2">اختر عميلاً من القائمة أو اكتب اسماً جديداً — سيتم حفظه تلقائياً في قائمة العملاء</p>` : `<p class="text-xs opacity-60 mt-2">سيتم حفظ الاسم تلقائياً في قائمة العملاء</p>`}
-                        </div>
-                        <div class="flex gap-3">
-                            <button onclick="backToBillUnitSystem();" class="flex-1 px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">رجوع</button>
-                            <button onclick="confirmClientName();" class="flex-1 px-6 py-3 rounded-lg font-semibold text-white text-lg" style="background-color: ${config.primary_color};">متابعة</button>
                         </div>
                     </div>`;
             } else if (appState.billStep === 'items') {
@@ -4992,6 +5807,25 @@
                     </div>`;
             }
 
+            const contextBar = appState.billStep === 'items' ? `
+                <div class="mb-4 no-print card-shadow rounded-xl p-4 bg-white flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-2 text-sm">
+                        <button onclick="goToBillStep('clientName');" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold flex items-center gap-1.5" title="تغيير العميل">
+                            <span>العميل:</span>
+                            <strong style="color: ${config.primary_color};">${appState.currentBillClientName ? escapeHtml(appState.currentBillClientName) : 'بدون اسم'}</strong>
+                        </button>
+                        <button onclick="goToBillStep('selectModel');" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 font-semibold flex items-center gap-1.5" title="تغيير نموذج التسعير">
+                            <span>النموذج:</span>
+                            <strong class="text-indigo-800">${escapeHtml(appState.selectedModel?.pricingModelName || '—')}</strong>
+                        </button>
+                        <button onclick="goToBillStep('selectUnitSystem');" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 font-semibold flex items-center gap-1.5" title="تغيير نظام الحساب">
+                            <span>الوحدة:</span>
+                            <strong class="text-amber-800">${getBillUnitLabel(appState.billUnitSystem)}</strong>
+                        </button>
+                    </div>
+                    <button onclick="goToBillStep('selectUnitSystem');" class="px-3 py-1.5 bg-gray-200 rounded-lg font-semibold text-xs hover:bg-gray-300 flex items-center gap-1.5">${WGIcon('back', 14, '#475569')} تعديل الإعدادات</button>
+                </div>` : '';
+
             return `
                 <div class="fade-in">
                     <div class="flex justify-between items-center mb-4">
@@ -4999,7 +5833,7 @@
                         ${cancelButton}
                     </div>
                     ${stepsBar}
-                    ${appState.billStep === 'items' ? `<div class="mb-4 no-print"><button onclick="backToClientName();" class="px-4 py-2 bg-gray-200 rounded-lg font-semibold text-sm hover:bg-gray-300 flex items-center gap-2">${WGIcon('back', 16, '#475569')} رجوع لاسم العميل</button></div>` : ''}
+                    ${contextBar}
                     ${content}
                 </div>`;
         }
@@ -5025,7 +5859,7 @@
                     <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 no-print">
                         <h1 class="text-3xl md:text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};"><span class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.12), rgba(124, 58, 237, 0.08));">${WGIcon('bills', 20, '#667eea')}</span>عرض الفاتورة</h1>
                         <div class="flex flex-wrap gap-2 md:gap-3">
-                            <button onclick="appState.currentView = 'bills'; render();" class="px-4 md:px-5 py-2.5 bg-gray-200 hover:bg-gray-300 rounded-xl font-semibold text-sm md:text-base transition-colors flex items-center gap-2">${WGIcon('back', 16, '#475569')} رجوع</button>
+                            <button onclick="goBackFromBillView();" class="px-4 md:px-5 py-2.5 bg-gray-200 hover:bg-gray-300 rounded-xl font-semibold text-sm md:text-base transition-colors flex items-center gap-2">${WGIcon('back', 16, '#475569')} ${appState.viewBillReturnTo?.view === 'viewCustomer' ? 'رجوع لصفحة العميل' : 'رجوع'}</button>
                             <button onclick="editBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: linear-gradient(135deg, #f59e0b, #d97706);">${WGIcon('edit', 16, 'white')} تعديل</button>
                             <button onclick="changeBillUnitSystem();" ${isLoading('changeBillUnitSystem') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: #0f766e;">${isLoading('changeBillUnitSystem') ? '<div class="loading-spinner"></div>' : ''}${getBillDisplayUnitSystem(bill) === 'package' ? 'عرض بالقطعة' : 'عرض بالدستة'}</button>
                             <button onclick="printBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: linear-gradient(135deg, ${config.secondary_color}, #6d28d9);">${WGIcon('print', 16, 'white')} طباعة</button>
@@ -5076,18 +5910,42 @@
         async function saveCustomerFromForm(event) {
             event.preventDefault();
             const nameEl = document.getElementById('customerNameInput');
+            const modelEl = document.getElementById('customerDefaultModel');
+            const unitEl = document.getElementById('customerDefaultUnit');
             const name = sanitizeClientNameInput(nameEl ? nameEl.value : '');
             if (!name) return showToast('الرجاء إدخال اسم العميل', 'error');
-            if (appState.customers.some(c => c.name === name)) return showToast('هذا العميل موجود بالفعل في القائمة', 'error');
+            if (appState.customers.some(c => c.name === name && c.__backendId !== appState.editingCustomerId)) {
+                return showToast('هذا العميل موجود بالفعل في القائمة', 'error');
+            }
             if (isRateLimitExceeded('customerSave', 'تم تجاوز الحد الأقصى للطلبات. يرجى المحاولة لاحقاً')) return;
+
+            const defaultModelId = (modelEl?.value || '').trim() || null;
+            const defaultModel = defaultModelId ? appState.pricingModels.find(m => m.__backendId === defaultModelId) : null;
+            const defaultModelName = defaultModel ? defaultModel.pricingModelName : '';
+            const defaultUnitSystem = (unitEl?.value === 'package' || unitEl?.value === 'piece') ? unitEl.value : '';
+
             setLoading('saveCustomer', true);
             try {
                 if (appState.editingCustomerId) {
                     const customer = appState.customers.find(c => c.__backendId === appState.editingCustomerId);
-                    if (customer) await window.dataSdk.update({ ...customer, name });
-                    showToast('تم تحديث العميل بنجاح', 'success');
+                    if (customer) {
+                        await window.dataSdk.update({
+                            ...customer,
+                            name,
+                            defaultModelId: defaultModel ? defaultModel.__backendId : null,
+                            defaultModelName,
+                            defaultUnitSystem
+                        });
+                    }
+                    showToast('تم تحديث العميل وإعداداته الافتراضية بنجاح', 'success');
                 } else {
-                    await window.dataSdk.create({ type: 'customer', name });
+                    await window.dataSdk.create({
+                        type: 'customer',
+                        name,
+                        defaultModelId: defaultModel ? defaultModel.__backendId : null,
+                        defaultModelName,
+                        defaultUnitSystem
+                    });
                     showToast('تمت إضافة العميل بنجاح', 'success');
                 }
                 appState.editingCustomerId = null;
@@ -5136,6 +5994,7 @@
         function renderCustomers() {
             const config = window.elementSdk?.config || defaultConfig;
             const editing = appState.editingCustomerId ? appState.customers.find(c => c.__backendId === appState.editingCustomerId) : null;
+            const editingDefaultModel = editing ? getCustomerDefaultModel(editing) : null;
             const sorted = [...appState.customers].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 
             return `
@@ -5145,15 +6004,37 @@
                         <span class="sync-badge sync-success">${appState.customers.length} عميل</span>
                     </header>
 
-                    <div class="card-shadow rounded-xl p-6 bg-white max-w-2xl mb-6">
+                    <div class="card-shadow rounded-xl p-6 bg-white max-w-4xl mb-6">
                         <h2 class="text-xl font-bold mb-4">${editing ? `تعديل بيانات العميل: ${escapeHtml(editing.name)}` : 'إضافة عميل جديد'}</h2>
-                        <form onsubmit="saveCustomerFromForm(event);" class="flex flex-col sm:flex-row gap-3">
-                            <input type="text" id="customerNameInput" value="${editing ? escapeHtml(editing.name) : ''}" placeholder="اسم العميل" required class="flex-1 px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
-                            <button type="submit" ${isLoading('saveCustomer') ? 'disabled' : ''} class="px-8 py-3 rounded-lg font-bold text-white flex items-center justify-center gap-2" style="background-color: ${config.primary_color};">
-                                ${isLoading('saveCustomer') ? '<div class="loading-spinner"></div>' : ''}
-                                <span>${editing ? 'حفظ التعديل' : 'إضافة العميل'}</span>
-                            </button>
-                            ${editing ? `<button type="button" onclick="cancelCustomerEdit();" class="px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">إلغاء</button>` : ''}
+                        <form onsubmit="saveCustomerFromForm(event);" class="space-y-4">
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                <div>
+                                    <label for="customerNameInput" class="block text-xs font-bold text-slate-600 mb-1">اسم العميل</label>
+                                    <input type="text" id="customerNameInput" value="${editing ? escapeHtml(editing.name) : ''}" placeholder="اسم العميل" required class="w-full px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                </div>
+                                <div>
+                                    <label for="customerDefaultModel" class="block text-xs font-bold text-slate-600 mb-1">النموذج الافتراضي (اختياري)</label>
+                                    <select id="customerDefaultModel" class="w-full px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                        <option value="">بدون نموذج افتراضي</option>
+                                        ${appState.pricingModels.map(m => `<option value="${escapeHtml(m.__backendId)}" ${editingDefaultModel && editingDefaultModel.__backendId === m.__backendId ? 'selected' : ''}>${escapeHtml(m.pricingModelName)}</option>`).join('')}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="customerDefaultUnit" class="block text-xs font-bold text-slate-600 mb-1">نظام الحساب الافتراضي (اختياري)</label>
+                                    <select id="customerDefaultUnit" class="w-full px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                        <option value="">بدون تحديد افتراضي</option>
+                                        <option value="package" ${editing?.defaultUnitSystem === 'package' ? 'selected' : ''}>نظام الدستة (12 قطعة)</option>
+                                        <option value="piece" ${editing?.defaultUnitSystem === 'piece' ? 'selected' : ''}>نظام القطعة مباشرة</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap gap-3">
+                                <button type="submit" ${isLoading('saveCustomer') ? 'disabled' : ''} class="px-8 py-3 rounded-lg font-bold text-white flex items-center justify-center gap-2" style="background-color: ${config.primary_color};">
+                                    ${isLoading('saveCustomer') ? '<div class="loading-spinner"></div>' : ''}
+                                    <span>${editing ? 'حفظ التعديل' : 'إضافة العميل'}</span>
+                                </button>
+                                ${editing ? `<button type="button" onclick="cancelCustomerEdit();" class="px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">إلغاء</button>` : ''}
+                            </div>
                         </form>
                     </div>
 
@@ -5165,21 +6046,362 @@
                                 <p class="text-sm">أضف عميلاً من النموذج أعلاه، أو سيتم إضافتهم تلقائياً عند كتابة أسمائهم في الفواتير</p>
                             </div>` : `
                             <div class="overflow-x-auto"><table class="w-full">
-                                <thead><tr class="border-b-2" style="border-color: ${config.primary_color};"><th class="text-right py-3 px-4">اسم العميل</th><th class="text-center py-3 px-4">عدد الفواتير</th><th class="text-center py-3 px-4">الإجراءات</th></tr></thead>
+                                <thead><tr class="border-b-2" style="border-color: ${config.primary_color};"><th class="text-right py-3 px-4">اسم العميل</th><th class="text-right py-3 px-4">النموذج الافتراضي</th><th class="text-center py-3 px-4">الوحدة الافتراضية</th><th class="text-center py-3 px-4">عدد الفواتير</th><th class="text-center py-3 px-4">الإجراءات</th></tr></thead>
                                 <tbody>${sorted.map(c => {
                                     const billCount = getCustomerBillCount(c.name);
                                     const isEditing = appState.editingCustomerId === c.__backendId;
-                                    return `<tr class="border-b ${isEditing ? 'bg-sky-50' : ''}">
-                                        <td class="py-3 px-4 font-semibold">${escapeHtml(c.name)}</td>
+                                    const defModel = getCustomerDefaultModel(c);
+                                    const defUnit = (c.defaultUnitSystem === 'package' || c.defaultUnitSystem === 'piece') ? getBillUnitLabel(c.defaultUnitSystem) : '';
+                                    return `<tr class="border-b cursor-pointer transition-colors hover:bg-slate-50 ${isEditing ? 'bg-sky-50' : ''}" onclick="openCustomerDetails('${escapeHtml(c.__backendId)}');">
+                                        <td class="py-3 px-4 font-semibold"><span class="hover:underline" style="color: ${config.primary_color};">${escapeHtml(c.name)}</span></td>
+                                        <td class="py-3 px-4">${defModel ? `<div class="flex flex-wrap items-center gap-1.5"><span class="font-semibold text-sm">${escapeHtml(defModel.pricingModelName)}</span>${getPackagingBadgeHtml(defModel.pricingModelName, true)}</div>` : (c.defaultModelName ? `<span class="text-xs text-amber-700">${escapeHtml(c.defaultModelName)} (مؤرشف)</span>` : '<span class="text-xs text-slate-400">غير محدد</span>')}</td>
+                                        <td class="py-3 px-4 text-center">${defUnit ? `<span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold">${defUnit}</span>` : '<span class="text-xs text-slate-400">غير محدد</span>'}</td>
                                         <td class="py-3 px-4 text-center">${billCount}</td>
-                                        <td class="py-3 px-4">
+                                        <td class="py-3 px-4" onclick="event.stopPropagation();">
                                             <div class="flex items-center justify-center gap-2">
+                                                <button onclick="openCustomerDetails('${escapeHtml(c.__backendId)}');" class="px-4 py-2 rounded-lg font-semibold text-white text-sm" style="background-color: ${config.primary_color};">عرض</button>
                                                 <button onclick="editCustomer('${escapeHtml(c.__backendId)}');" class="px-4 py-2 rounded-lg font-semibold text-white text-sm flex items-center gap-1" style="background: linear-gradient(135deg, #f59e0b, #d97706);">${WGIcon('edit', 14, 'white')} تعديل</button>
                                                 <button onclick="deleteCustomer('${escapeHtml(c.__backendId)}');" ${isLoading('deleteCustomer_' + c.__backendId) ? 'disabled' : ''} class="px-4 py-2 bg-red-500 rounded-lg font-semibold text-white text-sm flex items-center gap-1">${isLoading('deleteCustomer_' + c.__backendId) ? '<div class="loading-spinner"></div>' : WGIcon('trash', 14, 'white')} حذف</button>
                                             </div>
                                         </td>
                                     </tr>`;
                                 }).join('')}</tbody>
+                            </table></div>`}
+                    </div>
+                </div>`;
+        }
+
+        function openCustomerDetails(customerId) {
+            const customer = appState.customers.find(c => c.__backendId === customerId);
+            if (!customer) return;
+            appState.viewingCustomerId = customerId;
+            appState.currentView = 'viewCustomer';
+            render();
+        }
+
+        function backToCustomers() {
+            appState.viewingCustomerId = null;
+            appState.currentView = 'customers';
+            render();
+        }
+
+        function editCustomerFromDetail(customerId) {
+            appState.editingCustomerId = customerId;
+            appState.currentView = 'customers';
+            render();
+            const input = document.getElementById('customerNameInput');
+            if (input) { input.focus(); input.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        }
+
+        function openModelFromCustomer(modelId) {
+            appState.viewModelReturnTo = { view: 'viewCustomer', customerId: appState.viewingCustomerId };
+            viewModelDetails(modelId, true);
+        }
+
+        function openBillFromCustomer(billId) {
+            const bill = appState.bills.find(b => b.__backendId === billId);
+            if (!bill) return;
+            appState.viewBillReturnTo = { view: 'viewCustomer', customerId: appState.viewingCustomerId };
+            viewBill(bill, true);
+        }
+
+        function startNewBillForCustomer(customerId) {
+            const customer = appState.customers.find(c => c.__backendId === customerId);
+            if (!customer) return startNewBill();
+            startNewBill();
+            appState.currentBillClientName = customer.name;
+            const defaultModel = getCustomerDefaultModel(customer);
+            const defaultUnit = (customer.defaultUnitSystem === 'package' || customer.defaultUnitSystem === 'piece')
+                ? customer.defaultUnitSystem
+                : '';
+            if (defaultModel && defaultUnit) {
+                appState.selectedModel = defaultModel;
+                appState.billUnitSystem = defaultUnit;
+                appState.billStep = 'items';
+                showToast(`تم تطبيق إعدادات العميل: ${defaultModel.pricingModelName} (${getBillUnitLabel(defaultUnit)})`, 'success');
+            } else if (defaultModel) {
+                appState.selectedModel = defaultModel;
+                appState.billUnitSystem = getModelUnitSystem(defaultModel);
+                appState.billStep = 'selectUnitSystem';
+                showToast(`تم اختيار النموذج الافتراضي: ${defaultModel.pricingModelName}`, 'info');
+            } else {
+                if (defaultUnit) appState.billUnitSystem = defaultUnit;
+                appState.billStep = 'selectModel';
+            }
+            render();
+        }
+
+        async function setCustomerDefaultModel(customerId, modelId) {
+            const customer = appState.customers.find(c => c.__backendId === customerId);
+            const model = appState.pricingModels.find(m => m.__backendId === modelId);
+            if (!customer || !model) {
+                return showToast('لا يمكن تعيين نموذج مؤرشف أو غير متاح كافتراضي', 'error');
+            }
+            if (isRateLimitExceeded('customerSave', 'تم تجاوز الحد الأقصى للطلبات. يرجى المحاولة لاحقاً')) return;
+            setLoading(`setDefaultModel_${modelId}`, true);
+            try {
+                const res = await window.dataSdk.update({
+                    ...customer,
+                    defaultModelId: model.__backendId,
+                    defaultModelName: model.pricingModelName
+                });
+                if (res?.isOk) {
+                    showToast(`تم تعيين "${model.pricingModelName}" كنموذج افتراضي للعميل`, 'success');
+                } else {
+                    showToast('تعذر تحديث النموذج الافتراضي', 'error');
+                }
+            } catch (e) {
+                console.error('Set default model failed:', e);
+                showToast('حدث خطأ أثناء تحديث النموذج الافتراضي', 'error');
+            } finally {
+                setLoading(`setDefaultModel_${modelId}`, false);
+                render();
+            }
+        }
+
+        function getCustomerUsedModels(customer, customerBills) {
+            const allModels = appState.allPricingModels || appState.pricingModels || [];
+            const activeDefault = getCustomerDefaultModel(customer);
+            const map = new Map();
+
+            const registerModel = (modelObj, fallbackName, billDate) => {
+                const key = modelObj ? `id:${modelObj.__backendId}` : `name:${fallbackName || 'unknown'}`;
+                if (!map.has(key)) {
+                    const isDefault = !!(activeDefault && modelObj && activeDefault.__backendId === modelObj.__backendId);
+                    map.set(key, {
+                        key,
+                        model: modelObj || null,
+                        name: modelObj ? modelObj.pricingModelName : (fallbackName || 'نموذج غير معروف'),
+                        isArchived: modelObj ? !!modelObj.isDeleted : true,
+                        isMissing: !modelObj,
+                        isDefault,
+                        billCount: 0,
+                        lastUsedDate: null
+                    });
+                }
+                const entry = map.get(key);
+                if (billDate) {
+                    entry.billCount++;
+                    if (!entry.lastUsedDate || new Date(billDate) > new Date(entry.lastUsedDate)) {
+                        entry.lastUsedDate = billDate;
+                    }
+                }
+            };
+
+            // Include all models referenced in the customer's bills (active and archived)
+            (customerBills || []).forEach(bill => {
+                const modelObj = allModels.find(m => bill.billModelId && m.__backendId === bill.billModelId)
+                    || (bill.billModelName ? allModels.find(m => m.pricingModelName === bill.billModelName) : null);
+                registerModel(modelObj, bill.billModelName, bill.billDate);
+            });
+
+            // Also include current active default model even if 0 bills use it yet
+            if (activeDefault) {
+                registerModel(activeDefault, activeDefault.pricingModelName, null);
+            } else if (customer.defaultModelName) {
+                const archivedDefault = allModels.find(m => (customer.defaultModelId && m.__backendId === customer.defaultModelId) || m.pricingModelName === customer.defaultModelName);
+                registerModel(archivedDefault, customer.defaultModelName, null);
+            }
+
+            return Array.from(map.values()).sort((a, b) => {
+                if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+                if (a.isArchived !== b.isArchived) return a.isArchived ? 1 : -1;
+                return b.billCount - a.billCount;
+            });
+        }
+
+        function renderViewCustomer() {
+            const config = window.elementSdk?.config || defaultConfig;
+            const customer = appState.customers.find(c => c.__backendId === appState.viewingCustomerId);
+            if (!customer) {
+                appState.viewingCustomerId = null;
+                appState.currentView = 'customers';
+                return renderCustomers();
+            }
+
+            const cid = escapeHtml(customer.__backendId);
+            const customerBills = [...appState.bills]
+                .filter(b => (b.billClientName || '').trim() === customer.name)
+                .sort((a, b) => new Date(b.billDate) - new Date(a.billDate));
+            const totalSpend = customerBills.reduce((sum, b) => sum + (Number(b.billTotal) || 0), 0);
+            const lastBillDate = customerBills.length > 0
+                ? new Date(customerBills[0].billDate).toLocaleDateString('ar-SA', { year: 'numeric', month: 'short', day: 'numeric' })
+                : '—';
+
+            const defModel = getCustomerDefaultModel(customer);
+            const defUnit = (customer.defaultUnitSystem === 'package' || customer.defaultUnitSystem === 'piece')
+                ? getBillUnitLabel(customer.defaultUnitSystem)
+                : '';
+            const usedModels = getCustomerUsedModels(customer, customerBills);
+            const allModels = appState.allPricingModels || appState.pricingModels || [];
+
+            return `
+                <div class="fade-in">
+                    <!-- Header -->
+                    <div class="flex flex-col md:flex-row md:justify-between md:items-start mb-8 gap-4">
+                        <div class="flex-1">
+                            <div class="flex flex-wrap items-center gap-3 mb-2">
+                                <button onclick="backToCustomers();" class="px-4 py-2 bg-gray-200 hover:bg-gray-300 rounded-xl font-semibold text-sm flex items-center gap-1.5">
+                                    ${WGIcon('back', 16, '#475569')} رجوع للعملاء
+                                </button>
+                                <h1 class="text-3xl md:text-4xl font-extrabold text-slate-800">${escapeHtml(customer.name)}</h1>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 mt-2 text-sm">
+                                ${defModel
+                                    ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">النموذج الافتراضي: ${escapeHtml(defModel.pricingModelName)}</span>${getPackagingBadgeHtml(defModel.pricingModelName, true)}`
+                                    : (customer.defaultModelName
+                                        ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 font-semibold border border-amber-300">النموذج الافتراضي: ${escapeHtml(customer.defaultModelName)} (مؤرشف)</span>`
+                                        : `<span class="px-3 py-1 rounded-full bg-slate-100 text-slate-500 text-xs font-semibold">بدون نموذج افتراضي</span>`)}
+                                ${defUnit
+                                    ? `<span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold border border-indigo-200">الوحدة الافتراضية: ${defUnit}</span>`
+                                    : `<span class="px-3 py-1 rounded-full bg-slate-100 text-slate-500 text-xs font-semibold">بدون وحدة افتراضية</span>`}
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="editCustomerFromDetail('${cid}');" class="px-4 py-2.5 rounded-xl font-semibold text-white text-sm flex items-center gap-1.5" style="background: linear-gradient(135deg, #f59e0b, #d97706);">
+                                ${WGIcon('edit', 16, 'white')} تعديل العميل
+                            </button>
+                            <button onclick="startNewBillForCustomer('${cid}');" class="px-5 py-2.5 rounded-xl font-bold text-white text-sm flex items-center gap-2" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">
+                                ${WGIcon('add', 18, 'white')}
+                                <span>فاتورة جديدة للعميل</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Summary Stats (3 cards matching Bills / Pricing Models pages) -->
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                        <div class="card-shadow rounded-xl p-6" style="background: linear-gradient(135deg, ${config.primary_color}, #7c3aed);">
+                            <div class="text-white flex items-center gap-3">
+                                <span class="w-10 h-10 rounded-lg flex items-center justify-center" style="background: rgba(255,255,255,0.15);">${WGIcon('bills', 20, 'white')}</span>
+                                <div>
+                                    <p class="text-sm opacity-90 mb-1">إجمالي الفواتير</p>
+                                    <p class="text-3xl font-bold">${customerBills.length}</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card-shadow rounded-xl p-6" style="background: linear-gradient(135deg, ${config.accent_color}, #d97706);">
+                            <div class="text-white flex items-center gap-3">
+                                <span class="w-10 h-10 rounded-lg flex items-center justify-center" style="background: rgba(255,255,255,0.15);">${WGIcon('pricing', 20, 'white')}</span>
+                                <div>
+                                    <p class="text-sm opacity-90 mb-1">إجمالي المشتريات</p>
+                                    <p class="text-3xl font-bold">${formatBillNumber(totalSpend)} جنية</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card-shadow rounded-xl p-6 bg-white">
+                            <div>
+                                <p class="text-sm opacity-75 mb-1">آخر فاتورة</p>
+                                <p class="text-2xl font-bold" style="color: ${config.primary_color};">${escapeHtml(lastBillDate)}</p>
+                                <p class="text-xs text-slate-500 mt-1">${usedModels.length} نموذج تسعير مرتبط</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Models Used (Active & Archived) -->
+                    <div class="card-shadow rounded-xl p-6 bg-white mb-8">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                            <h2 class="text-2xl font-bold flex items-center gap-2" style="color: ${config.text_color};">
+                                ${WGIcon('pricing', 22, '#f59e0b')}
+                                النماذج المستخدمة (نشطة ومؤرشفة)
+                            </h2>
+                            <span class="text-xs font-semibold text-slate-500">${usedModels.length} نموذج</span>
+                        </div>
+                        ${usedModels.length === 0 ? `
+                            <div class="text-center py-8 text-slate-400">
+                                <p class="font-semibold">لا توجد نماذج مرتبطة بهذا العميل بعد</p>
+                                <p class="text-xs mt-1">اختر نموذجاً افتراضياً من تعديل العميل أو أنشئ فاتورة جديدة</p>
+                            </div>` : `
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                ${usedModels.map(entry => {
+                                    const mid = entry.model ? escapeHtml(entry.model.__backendId) : '';
+                                    const lastUsedLabel = entry.lastUsedDate
+                                        ? new Date(entry.lastUsedDate).toLocaleDateString('ar-SA', { year: 'numeric', month: 'short', day: 'numeric' })
+                                        : 'لم يُستخدم في فاتورة بعد';
+                                    return `
+                                    <div class="rounded-xl p-4 border-2 transition-all ${entry.model ? 'cursor-pointer hover:bg-slate-50' : ''} ${entry.isDefault ? 'bg-emerald-50 border-emerald-300' : (entry.isArchived ? 'bg-slate-50 border-slate-200' : 'bg-white border-slate-200')}" ${entry.model ? `onclick="openModelFromCustomer('${mid}');"` : ''}>
+                                        <div class="flex flex-wrap items-start justify-between gap-2 mb-2">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <h3 class="text-lg font-bold text-slate-800">${escapeHtml(entry.name)}</h3>
+                                                ${getPackagingBadgeHtml(entry.name, true)}
+                                            </div>
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                ${entry.isDefault ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-bold">افتراضي</span>` : ''}
+                                                ${entry.isMissing
+                                                    ? `<span class="px-2.5 py-0.5 rounded-full bg-red-50 text-red-800 text-xs font-bold border border-red-200">غير متوفر</span>`
+                                                    : (entry.isArchived
+                                                        ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold border border-amber-300">مؤرشف</span>`
+                                                        : `<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">نشط</span>`)}
+                                            </div>
+                                        </div>
+                                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 mb-3">
+                                            <span>عدد الفواتير: <strong class="text-slate-800">${entry.billCount}</strong></span>
+                                            <span>آخر استخدام: <strong class="text-slate-700">${escapeHtml(lastUsedLabel)}</strong></span>
+                                        </div>
+                                        <div class="flex flex-wrap gap-2" onclick="event.stopPropagation();">
+                                            ${entry.model ? `<button onclick="openModelFromCustomer('${mid}');" class="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 rounded-lg font-semibold text-xs">عرض النموذج</button>` : ''}
+                                            ${entry.model && !entry.isArchived && !entry.isDefault ? `
+                                                <button onclick="setCustomerDefaultModel('${cid}', '${mid}');" ${isLoading(`setDefaultModel_${entry.model.__backendId}`) ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg font-semibold text-white text-xs flex items-center gap-1" style="background-color: #10b981;">
+                                                    ${isLoading(`setDefaultModel_${entry.model.__backendId}`) ? '<div class="loading-spinner"></div>' : ''}
+                                                    <span>تعيين كافتراضي</span>
+                                                </button>` : ''}
+                                        </div>
+                                    </div>`;
+                                }).join('')}
+                            </div>`}
+                    </div>
+
+                    <!-- Full Invoice History Table -->
+                    <div class="card-shadow rounded-xl p-6 bg-white">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                            <h2 class="text-2xl font-bold flex items-center gap-2" style="color: ${config.text_color};">
+                                ${WGIcon('bills', 22, '#7c3aed')}
+                                سجل الفواتير
+                            </h2>
+                            <span class="text-xs font-semibold text-slate-500">${customerBills.length} فاتورة</span>
+                        </div>
+                        ${customerBills.length === 0 ? `
+                            <div class="text-center py-10">
+                                <p class="text-lg text-slate-500 mb-4">لا توجد فواتير لهذا العميل بعد</p>
+                                <button onclick="startNewBillForCustomer('${cid}');" class="px-6 py-2.5 rounded-xl font-bold text-white text-sm" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">إنشاء أول فاتورة</button>
+                            </div>` : `
+                            <div class="overflow-x-auto"><table class="w-full">
+                                <thead>
+                                    <tr class="border-b-2" style="border-color: ${config.primary_color};">
+                                        <th class="text-right py-3 px-4">رقم الفاتورة</th>
+                                        <th class="text-right py-3 px-4">التاريخ</th>
+                                        <th class="text-right py-3 px-4">النموذج</th>
+                                        <th class="text-center py-3 px-4">الوحدة</th>
+                                        <th class="text-center py-3 px-4">عدد العناصر</th>
+                                        <th class="text-right py-3 px-4">المبلغ الإجمالي</th>
+                                        <th class="text-center py-3 px-4">الحالة</th>
+                                        <th class="text-center py-3 px-4">الإجراءات</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${customerBills.map(bill => {
+                                        const bModel = allModels.find(m => bill.billModelId && m.__backendId === bill.billModelId)
+                                            || (bill.billModelName ? allModels.find(m => m.pricingModelName === bill.billModelName) : null);
+                                        const isBillModelArchived = bModel ? !!bModel.isDeleted : false;
+                                        return `
+                                        <tr class="border-b hover:bg-slate-50">
+                                            <td class="py-3 px-4 font-semibold" style="color: ${config.primary_color};">${escapeHtml(bill.billNumber)}</td>
+                                            <td class="py-3 px-4">${new Date(bill.billDate).toLocaleDateString('ar-SA')}</td>
+                                            <td class="py-3 px-4">
+                                                <div class="flex flex-wrap items-center gap-1.5">
+                                                    <span class="font-semibold text-sm">${escapeHtml(bill.billModelName || '—')}</span>
+                                                    ${isBillModelArchived ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold border border-amber-300">مؤرشف</span>` : ''}
+                                                </div>
+                                            </td>
+                                            <td class="py-3 px-4 text-center text-xs font-semibold">${getBillUnitLabel(getBillDisplayUnitSystem(bill))}</td>
+                                            <td class="py-3 px-4 text-center">${bill.items.length}</td>
+                                            <td class="py-3 px-4 font-bold" style="color: ${config.accent_color};">${formatBillNumber(bill.billTotal)} جنية</td>
+                                            <td class="py-3 px-4 text-center">${syncManager.getBadge(bill)}</td>
+                                            <td class="py-3 px-4 text-center">
+                                                <button onclick="openBillFromCustomer('${escapeHtml(bill.__backendId)}');" class="px-4 py-2 rounded-lg font-semibold text-white text-sm" style="background-color: ${config.primary_color};">عرض</button>
+                                            </td>
+                                        </tr>`;
+                                    }).join('')}
+                                </tbody>
                             </table></div>`}
                     </div>
                 </div>`;
@@ -5842,6 +7064,7 @@
                 if (!modelName || !modelName.trim()) { setLoading('importExcel', false); return; }
                 const result = await window.dataSdk.create({ type: 'pricingModel', pricingModelName: modelName.trim(), pricingModelData: serializeModelPayload(modelData, importedSizes, appState.newModelUnitSystem), createdAt: new Date().toISOString() });
                 showToast(result.isOk ? 'تم استيراد النموذج بنجاح' : 'حدث خطأ أثناء حفظ النموذج', result.isOk ? 'success' : 'error');
+                if (result.isOk) { appState.pricingViewMode = 'list'; appState.pricingTab = 'active'; }
             } catch (err) {
                 console.error(err);
                 showToast('خطأ في قراءة الملف: ' + err.message, 'error');
@@ -5854,18 +7077,45 @@
 
         async function confirmClientName() {
             const input = document.getElementById('billClientName');
-            const name = sanitizeClientNameInput(input ? input.value : '');
+            const name = sanitizeClientNameInput(input ? input.value : appState.currentBillClientName);
             appState.currentBillClientName = name;
+
             // Auto-save new customers to the managed list (exact-name match = no duplicate)
             if (name && window.dataSdk && !appState.customers.some(c => c.name === name)) {
                 try { await window.dataSdk.create({ type: 'customer', name }); }
                 catch (e) { console.error('Auto-save customer failed:', e); }
             }
-            appState.billStep = 'items';
+
+            // Look up saved customer defaults and apply smart auto-skip
+            const matchedCustomer = name ? appState.customers.find(c => c.name === name) : null;
+            const defaultModel = getCustomerDefaultModel(matchedCustomer);
+            const defaultUnit = (matchedCustomer?.defaultUnitSystem === 'package' || matchedCustomer?.defaultUnitSystem === 'piece')
+                ? matchedCustomer.defaultUnitSystem
+                : '';
+
+            if (defaultModel && defaultUnit) {
+                const changedModel = !appState.selectedModel || appState.selectedModel.__backendId !== defaultModel.__backendId;
+                const changedUnit = appState.billUnitSystem !== defaultUnit;
+                appState.selectedModel = defaultModel;
+                appState.billUnitSystem = defaultUnit;
+                if ((changedModel || changedUnit) && appState.billItems.length > 0) recalculateStandardBillItems();
+                appState.billStep = 'items';
+                showToast(`تم تطبيق إعدادات العميل: ${defaultModel.pricingModelName} (${getBillUnitLabel(defaultUnit)})`, 'success');
+            } else if (defaultModel) {
+                const changedModel = !appState.selectedModel || appState.selectedModel.__backendId !== defaultModel.__backendId;
+                appState.selectedModel = defaultModel;
+                appState.billUnitSystem = getModelUnitSystem(defaultModel);
+                if (changedModel && appState.billItems.length > 0) recalculateStandardBillItems();
+                appState.billStep = 'selectUnitSystem';
+                showToast(`تم اختيار النموذج الافتراضي: ${defaultModel.pricingModelName}`, 'info');
+            } else {
+                if (defaultUnit) appState.billUnitSystem = defaultUnit;
+                appState.billStep = 'selectModel';
+            }
             render();
         }
 
-        function backToModelSelect() { appState.selectedModel = null; appState.billUnitSystem = 'package'; appState.billStep = 'selectModel'; render(); }
+        function backToModelSelect() { appState.billStep = 'selectModel'; render(); }
         function backToBillUnitSystem() { appState.billStep = 'selectUnitSystem'; render(); }
         function backToClientName() { appState.billStep = 'clientName'; render(); }
 
@@ -5876,7 +7126,7 @@
             appState.currentBillClientName = '';
             appState.selectedModel = null;
             appState.billUnitSystem = 'package';
-            appState.billStep = 'selectModel';
+            appState.billStep = 'clientName';
             appState.currentBillPdfBlob = null;
             render();
         }
