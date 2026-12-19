@@ -1250,6 +1250,67 @@
         .hover\:bg-gray-200:hover { background-color: #e5e7eb; }
         .hover\:text-red-600:hover { color: #dc2626; }
         .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+        .bg-transparent { background-color: transparent; }
+        .whitespace-nowrap { white-space: nowrap; }
+        .wg-share-retry-bar {
+            position: fixed;
+            bottom: 1.25rem;
+            left: 0;
+            right: 0;
+            margin-left: auto;
+            margin-right: auto;
+            width: fit-content;
+            max-width: calc(100vw - 1.5rem);
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem 1rem;
+            border-radius: 1rem;
+            background: #0f172a;
+            color: #ffffff;
+            box-shadow: 0 18px 38px rgba(15, 23, 42, 0.35);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            direction: rtl;
+        }
+        .wg-share-retry-msg {
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: #f8fafc;
+            line-height: 1.35;
+        }
+        .wg-share-retry-btn {
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.375rem;
+            padding: 0.5rem 0.95rem;
+            border-radius: 0.75rem;
+            background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+            color: #ffffff;
+            font-weight: 700;
+            font-size: 0.875rem;
+            border: none;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .wg-share-retry-btn:hover { opacity: 0.92; }
+        .wg-share-retry-close {
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 1.85rem;
+            height: 1.85rem;
+            border-radius: 0.5rem;
+            background: rgba(255, 255, 255, 0.12);
+            color: #cbd5e1;
+            border: none;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 700;
+        }
+        .wg-share-retry-close:hover { background: rgba(255, 255, 255, 0.2); color: #ffffff; }
     </style>
     <!-- Removed: <base target="_blank"> was a tabnapping risk (missing noopener).
          Individual links now use target="_blank" rel="noopener noreferrer" where needed. -->
@@ -1584,6 +1645,68 @@
             };
         }
 
+        const PNG_EXPORT_QUALITIES = {
+            standard: { scale: 2, label: 'قياسية (2x)' },
+            high:     { scale: 3, label: 'عالية (3x)' },
+            ultra:    { scale: 5, label: 'فائقة (5x)' }
+        };
+        const PNG_QUALITY_STORAGE_KEY = 'wg_export_png_quality';
+
+        function getPngExportQuality() {
+            const raw = (typeof storageGet === 'function' ? storageGet(PNG_QUALITY_STORAGE_KEY) : '') || appState?.pngExportQuality || 'high';
+            return PNG_EXPORT_QUALITIES[raw] ? raw : 'high';
+        }
+
+        function getPngExportScale() {
+            const q = getPngExportQuality();
+            return (PNG_EXPORT_QUALITIES[q] || PNG_EXPORT_QUALITIES.high).scale;
+        }
+
+        function getSafeCanvasScale(logicalW, logicalH, requestedScale) {
+            let scale = Math.max(1, Number(requestedScale) || 3);
+            const MAX_DIM = 14000;
+            const MAX_PIXELS = 64000000;
+            const w = Math.max(1, Number(logicalW) || 1);
+            const h = Math.max(1, Number(logicalH) || 1);
+            while (scale > 1 && (w * scale > MAX_DIM || h * scale > MAX_DIM || (w * scale) * (h * scale) > MAX_PIXELS)) {
+                scale = scale > 2 ? scale - 1 : 1;
+            }
+            return scale;
+        }
+
+        function setPngExportQuality(quality) {
+            const normalized = PNG_EXPORT_QUALITIES[quality] ? quality : 'high';
+            if (typeof storageSet === 'function') storageSet(PNG_QUALITY_STORAGE_KEY, normalized);
+            if (typeof appState !== 'undefined' && appState) {
+                appState.pngExportQuality = normalized;
+                appState.currentBillPngCache = null;
+                appState._billPngWarmInFlight = null;
+            }
+            document.querySelectorAll('select[data-png-quality-select]').forEach(sel => {
+                sel.value = normalized;
+            });
+            const info = PNG_EXPORT_QUALITIES[normalized];
+            if (typeof showToast === 'function') {
+                showToast(`جودة تصدير PNG: ${info.label}`, 'info');
+            }
+            if (typeof appState !== 'undefined' && appState?.currentView === 'viewBill' && appState?.currentBill && typeof scheduleBillPngPreload === 'function') {
+                scheduleBillPngPreload();
+            }
+        }
+
+        function renderPngQualitySelect(selectId = 'png-quality-select') {
+            const current = getPngExportQuality();
+            return `
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 shadow-sm no-print">
+                    <label for="${escapeHtml(selectId)}" class="text-xs font-bold text-slate-600 whitespace-nowrap">جودة PNG:</label>
+                    <select id="${escapeHtml(selectId)}" data-png-quality-select="1" aria-label="جودة تصدير PNG" onchange="setPngExportQuality(this.value);" class="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer" style="font-family:'Cairo',sans-serif;">
+                        <option value="standard" ${current === 'standard' ? 'selected' : ''}>قياسية (2x)</option>
+                        <option value="high" ${current === 'high' ? 'selected' : ''}>عالية (3x)</option>
+                        <option value="ultra" ${current === 'ultra' ? 'selected' : ''}>فائقة (5x)</option>
+                    </select>
+                </div>`;
+        }
+
         function drawModelToCanvas(model, opts = {}) {
             const resolvedMeta = resolveModelExportMeta(model);
             const theme = getModelTheme(model.pricingModelName);
@@ -1592,12 +1715,13 @@
             const accentIsLight = lightFills.includes((theme.accent || '').toUpperCase());
             const accentText = accentIsLight ? '#000000' : '#ffffff';
 
-            const dpr = opts.dpr || 3;
+            const requestedDpr = opts.dpr || getPngExportScale();
             const canvas = opts.canvas || document.createElement('canvas');
             const measureCtx = canvas.getContext('2d');
             const layout = computeAdaptiveSheetLayout(measureCtx, model, resolvedMeta, theme);
             const { FONT, borderW, dataFontSize, colFontSize, cellH, colHeaderH, headerH, padX, cols, modelSizes, totalW, totalH, headerPlan, tag, name, dateLabel } = layout;
 
+            const dpr = getSafeCanvasScale(totalW, totalH, requestedDpr);
             canvas.width = totalW * dpr;
             canvas.height = totalH * dpr;
             const ctx = canvas.getContext('2d');
@@ -1767,36 +1891,249 @@
             return canvas;
         }
 
-        /* Helper: download or share a canvas blob */
+        const PNG_SHARE_TIMEOUT_MS = 240000;
+
+        function isUserGestureShareError(err) {
+            if (!err) return false;
+            const msg = String(err.message || err || '');
+            return err.name === 'NotAllowedError' || msg.includes('user gesture') || msg.includes('Must be handling') || msg.includes('NotAllowedError');
+        }
+
+        function triggerBlobDownload(blob, filename) {
+            if (!blob) return;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+        }
+
+        function dismissShareRetryBar() {
+            if (window._shareRetryBarTimer) {
+                clearTimeout(window._shareRetryBarTimer);
+                window._shareRetryBarTimer = null;
+            }
+            const existing = document.getElementById('wg-share-retry-bar');
+            if (existing) existing.remove();
+        }
+
+        function showShareRetryBar(message) {
+            dismissShareRetryBar();
+            const bar = document.createElement('div');
+            bar.id = 'wg-share-retry-bar';
+            bar.className = 'wg-share-retry-bar no-print';
+            bar.setAttribute('role', 'region');
+            bar.setAttribute('aria-label', 'إعادة مشاركة الصورة');
+
+            const msgEl = document.createElement('span');
+            msgEl.className = 'wg-share-retry-msg';
+            msgEl.textContent = message || 'تم تنزيل الصورة — اضغط للمشاركة الآن';
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.id = 'wg-share-retry-btn';
+            btn.className = 'wg-share-retry-btn';
+            btn.textContent = 'مشاركة الآن';
+            btn.addEventListener('click', retryPendingPngShare);
+
+            const closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'wg-share-retry-close';
+            closeBtn.setAttribute('aria-label', 'إغلاق');
+            closeBtn.textContent = '✕';
+            closeBtn.addEventListener('click', () => {
+                window._pendingPngShare = null;
+                dismissShareRetryBar();
+            });
+
+            bar.appendChild(msgEl);
+            bar.appendChild(btn);
+            bar.appendChild(closeBtn);
+            document.body.appendChild(bar);
+
+            window._shareRetryBarTimer = setTimeout(() => {
+                dismissShareRetryBar();
+            }, 60000);
+        }
+
+        function retryPendingPngShare() {
+            const pending = window._pendingPngShare;
+            if (!pending || typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
+                dismissShareRetryBar();
+                return;
+            }
+
+            // CRITICAL: Invoke navigator.share synchronously before any await so user gesture stays valid
+            let sharePromise;
+            try {
+                if (pending.mode === 'files' && pending.file) {
+                    sharePromise = navigator.share({ files: [pending.file], title: pending.shareTitle || pending.filename });
+                } else {
+                    sharePromise = navigator.share({ title: pending.shareTitle || pending.filename, text: pending.shareText || pending.filename });
+                }
+            } catch (syncErr) {
+                if (syncErr?.name === 'AbortError') {
+                    window._pendingPngShare = null;
+                    dismissShareRetryBar();
+                    return;
+                }
+                showToast('تعذر فتح نافذة المشاركة من المتصفح، الصورة محفوظة في التنزيلات', 'info');
+                return;
+            }
+
+            const timeoutPromise = new Promise((_, reject) =>
+                setTimeout(() => reject(new Error('Share timed out')), PNG_SHARE_TIMEOUT_MS)
+            );
+
+            Promise.race([sharePromise, timeoutPromise]).then(() => {
+                window._pendingPngShare = null;
+                dismissShareRetryBar();
+                showToast(pending.successMsg || 'تم فتح نافذة المشاركة', 'success');
+            }).catch((err) => {
+                if (err?.name === 'AbortError') {
+                    window._pendingPngShare = null;
+                    dismissShareRetryBar();
+                    return;
+                }
+                if (err?.message === 'Share timed out') {
+                    dismissShareRetryBar();
+                    showToast('انتهت مهلة المشاركة', 'info');
+                    return;
+                }
+                if (isUserGestureShareError(err)) {
+                    showToast('تعذر فتح نافذة المشاركة من المتصفح، الصورة محفوظة في التنزيلات', 'info');
+                    return;
+                }
+                dismissShareRetryBar();
+                showToast('تعذر فتح نافذة المشاركة، الصورة محفوظة في التنزيلات', 'info');
+            });
+        }
+
+        /* Unified PNG delivery: simultaneous Share + Download, 240s timeout, and gesture-safe one-tap retry */
+        async function deliverPngExport({ blob, filename, shareTitle, shareText, successMsg }) {
+            dismissShareRetryBar();
+            if (!blob || blob.size === 0) {
+                showToast('فشل إنشاء الصورة', 'error');
+                return { status: 'error' };
+            }
+
+            const file = new File([blob], filename, { type: 'image/png' });
+            const hasShareApi = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+            let canShareFiles = false;
+            if (hasShareApi && typeof navigator.canShare === 'function') {
+                try {
+                    canShareFiles = !!navigator.canShare({ files: [file] });
+                } catch (_) {
+                    canShareFiles = false;
+                }
+            }
+
+            if (canShareFiles) {
+                const pendingData = {
+                    mode: 'files',
+                    file,
+                    blob,
+                    filename,
+                    shareTitle: shareTitle || filename,
+                    shareText: shareText || '',
+                    successMsg: successMsg || 'تم فتح نافذة المشاركة'
+                };
+                try {
+                    const sharePromise = navigator.share({ files: [file], title: pendingData.shareTitle });
+                    const timeoutPromise = new Promise((_, reject) =>
+                        setTimeout(() => reject(new Error('Share timed out')), PNG_SHARE_TIMEOUT_MS)
+                    );
+                    await Promise.race([sharePromise, timeoutPromise]);
+                    window._pendingPngShare = null;
+                    triggerBlobDownload(blob, filename);
+                    showToast(successMsg || 'تم فتح نافذة المشاركة وتنزيل الصورة', 'success');
+                    return { status: 'shared_and_downloaded' };
+                } catch (err) {
+                    if (err?.name === 'AbortError') {
+                        window._pendingPngShare = null;
+                        return { status: 'aborted' };
+                    }
+                    triggerBlobDownload(blob, filename);
+                    if (isUserGestureShareError(err)) {
+                        window._pendingPngShare = pendingData;
+                        showShareRetryBar('تم تنزيل الصورة — اضغط للمشاركة الآن');
+                        return { status: 'gesture_blocked' };
+                    }
+                    if (err?.message === 'Share timed out') {
+                        window._pendingPngShare = null;
+                        showToast('انتهت مهلة المشاركة، تم تنزيل الصورة', 'info');
+                        return { status: 'timeout' };
+                    }
+                    console.warn('[deliverPngExport] file share fallback to download:', err);
+                    window._pendingPngShare = null;
+                    showToast('تم تنزيل الصورة (تعذرت المشاركة التلقائية)', 'info');
+                    return { status: 'downloaded_fallback' };
+                }
+            }
+
+            if (hasShareApi) {
+                const pendingTextData = {
+                    mode: 'text',
+                    file: null,
+                    blob,
+                    filename,
+                    shareTitle: shareTitle || filename,
+                    shareText: shareText || filename,
+                    successMsg: 'تمت مشاركة البيانات وتنزيل الصورة'
+                };
+                try {
+                    const sharePromise = navigator.share({ title: pendingTextData.shareTitle, text: pendingTextData.shareText });
+                    const timeoutPromise = new Promise((_, reject) =>
+                        setTimeout(() => reject(new Error('Share timed out')), PNG_SHARE_TIMEOUT_MS)
+                    );
+                    await Promise.race([sharePromise, timeoutPromise]);
+                    window._pendingPngShare = null;
+                    triggerBlobDownload(blob, filename);
+                    showToast('تمت مشاركة البيانات وتنزيل الصورة', 'info');
+                    return { status: 'text_shared_and_downloaded' };
+                } catch (err) {
+                    if (err?.name === 'AbortError') {
+                        window._pendingPngShare = null;
+                        return { status: 'aborted' };
+                    }
+                    triggerBlobDownload(blob, filename);
+                    if (isUserGestureShareError(err)) {
+                        window._pendingPngShare = pendingTextData;
+                        showShareRetryBar('تم تنزيل الصورة — اضغط للمشاركة الآن');
+                        return { status: 'gesture_blocked' };
+                    }
+                    if (err?.message === 'Share timed out') {
+                        window._pendingPngShare = null;
+                        showToast('انتهت مهلة المشاركة، تم تنزيل الصورة', 'info');
+                        return { status: 'timeout' };
+                    }
+                    window._pendingPngShare = null;
+                    showToast(successMsg || 'تم تنزيل الصورة', 'success');
+                    return { status: 'downloaded_fallback' };
+                }
+            }
+
+            window._pendingPngShare = null;
+            triggerBlobDownload(blob, filename);
+            showToast(successMsg || 'تم تنزيل الصورة', 'success');
+            return { status: 'downloaded' };
+        }
+
+        /* Helper: download and share a canvas blob */
         async function downloadOrShareCanvas(canvas, filename, successMsg) {
             const blob = await new Promise((resolve, reject) => {
                 canvas.toBlob(b => { if (b) resolve(b); else reject(new Error('toBlob null')); }, 'image/png', 1.0);
             });
-            if (!blob || blob.size === 0) { showToast('فشل إنشاء الصورة', 'error'); return; }
-
-            const file = new File([blob], filename, { type: 'image/png' });
-            const canShare = navigator.share &&
-                typeof navigator.canShare === 'function' &&
-                navigator.canShare({ files: [file] });
-
-            if (canShare) {
-                try {
-                    await Promise.race([
-                        navigator.share({ files: [file], title: filename }),
-                        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 120000))
-                    ]);
-                    showToast(successMsg || 'تم فتح نافذة المشاركة', 'success');
-                    return;
-                } catch (err) {
-                    if (err.name === 'AbortError') return;
-                }
-            }
-            // Download fallback
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a'); a.href = url; a.download = filename;
-            document.body.appendChild(a); a.click(); document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-            if (!canShare) showToast(successMsg || 'تم تنزيل الصورة', 'success');
+            return await deliverPngExport({
+                blob,
+                filename,
+                shareTitle: filename,
+                shareText: filename,
+                successMsg
+            });
         }
 
         async function ensureSheetJS() {
@@ -1926,6 +2263,9 @@
             } else {
                 app.innerHTML = renderDashboardLayout();
                 attachEventListeners();
+                if (appState.currentView === 'viewBill' && appState.currentBill && typeof scheduleBillPngPreload === 'function') {
+                    scheduleBillPngPreload();
+                }
             }
 
         }
@@ -2597,10 +2937,13 @@
             lastBillInput: null,
             currentBillClientName: '',
             currentBillPdfBlob: null,
+            currentBillPngCache: null,
+            _billPngWarmInFlight: null,
             billStep: 'clientName',
             billUnitSystem: 'package',
             newModelUnitSystem: 'package',
             logoDataUri: null,
+            pngExportQuality: (typeof storageGet === 'function' && PNG_EXPORT_QUALITIES[storageGet(PNG_QUALITY_STORAGE_KEY)]) ? storageGet(PNG_QUALITY_STORAGE_KEY) : 'high',
             analysisMode: false,
             storageMode: 'local'
         };
@@ -4041,7 +4384,7 @@
             if (!model) return;
             try {
                 if (document.fonts?.ready) await document.fonts.ready;
-                const canvas = drawModelToCanvas(model, { dpr: 3 });
+                const canvas = drawModelToCanvas(model, { dpr: getPngExportScale() });
                 const filename = `${model.pricingModelName}.png`;
                 await downloadOrShareCanvas(canvas, filename, 'تم تصدير الصورة بنجاح');
             } catch (err) {
@@ -4063,8 +4406,8 @@
 
             try {
                 if (document.fonts?.ready) await document.fonts.ready;
-                // Direct Canvas API — exact pixel-for-pixel match with the live preview
-                const canvas = drawModelToCanvas(model, { dpr: 3 });
+                // Direct Canvas API — exact pixel-for-pixel structure, scaled to chosen PNG quality
+                const canvas = drawModelToCanvas(model, { dpr: getPngExportScale() });
 
                 const meta = resolveModelExportMeta(model);
                 const rawDate = (meta.dateLabel || getTodayArabicDate())
@@ -4154,6 +4497,8 @@
             appState.lastBillInput = null;
             appState.currentBillClientName = '';
             appState.currentBillPdfBlob = null;
+            appState.currentBillPngCache = null;
+            appState._billPngWarmInFlight = null;
             appState.billUnitSystem = 'package';
             appState.billStep = 'clientName';
             render();
@@ -4165,6 +4510,8 @@
             appState.editingBillId = bill.__backendId;
             appState.billItems = JSON.parse(JSON.stringify(bill.items));
             appState.currentBillClientName = bill.billClientName || '';
+            appState.currentBillPngCache = null;
+            appState._billPngWarmInFlight = null;
             appState.currentView = 'newBill';
             const modelName = bill.billModelName || '';
             const model = (appState.allPricingModels || appState.pricingModels).find(m => m.__backendId === bill.billModelId)
@@ -4384,6 +4731,8 @@
             appState.currentBill = { ...bill, displayUnitSystem };
             appState.bills = appState.bills.map(item => item.__backendId === bill.__backendId ? { ...item, displayUnitSystem } : item);
             appState.currentBillPdfBlob = null;
+            appState.currentBillPngCache = null;
+            appState._billPngWarmInFlight = null;
             showToast('تم تغيير نظام عرض الفاتورة', 'success');
             render();
         }
@@ -4392,7 +4741,10 @@
             if (!preserveReturn) appState.viewBillReturnTo = null;
             appState.currentBill = bill;
             appState.currentBillPdfBlob = null;
+            appState.currentBillPngCache = null;
+            appState._billPngWarmInFlight = null;
             appState.currentView = 'viewBill';
+            if (typeof ensureHtml2Canvas === 'function') ensureHtml2Canvas().catch(() => {});
             render();
         }
         function printBill() { window.print(); }
@@ -4599,179 +4951,195 @@
             }
         }
 
+        function getBillPngCacheKey(bill) {
+            if (!bill) return '';
+            const displayUnit = typeof getBillDisplayUnitSystem === 'function'
+                ? getBillDisplayUnitSystem(bill)
+                : (bill.displayUnitSystem || bill.unitSystem || 'package');
+            const pngScale = typeof getPngExportScale === 'function' ? getPngExportScale() : 3;
+            const itemCount = Array.isArray(bill.items) ? bill.items.length : 0;
+            const companyName = appState.companySettings?.name || '';
+            const tplVer = typeof activeBillTemplateVersion !== 'undefined' ? activeBillTemplateVersion : '';
+            return [
+                bill.__backendId || '',
+                bill.billNumber || '',
+                bill.updatedAt || '',
+                Number(bill.billTotal || 0).toFixed(2),
+                displayUnit,
+                pngScale,
+                itemCount,
+                companyName,
+                tplVer
+            ].join('|');
+        }
+
+        async function captureBillPngBlob(bill, element) {
+            await ensureHtml2Canvas();
+            if (document.fonts?.ready) {
+                try { await document.fonts.ready; } catch (_) {}
+            }
+            const filename = `invoice_${bill.billNumber}.png`;
+            const pdfOpt = buildBillPdfOptions(filename);
+            const IMAGE_BILL_WIDTH = 500;
+            const estimatedBillHeight = Math.max(700, Math.round((element.offsetHeight || 1000) * (IMAGE_BILL_WIDTH / Math.max(300, element.offsetWidth || IMAGE_BILL_WIDTH))));
+            const pngScale = getSafeCanvasScale(IMAGE_BILL_WIDTH, estimatedBillHeight, getPngExportScale());
+            const h2cOpts = {
+                ...pdfOpt.html2canvas,
+                scale: pngScale,
+                useCORS: pdfOpt.html2canvas.useCORS,
+                allowTaint: false,
+                logging: false,
+                onclone: (clonedDoc) => {
+                    const billEl = clonedDoc.getElementById('printable-bill');
+                    if (billEl) {
+                        billEl.style.setProperty('width', IMAGE_BILL_WIDTH + 'px', 'important');
+                        billEl.style.setProperty('min-width', IMAGE_BILL_WIDTH + 'px', 'important');
+                        billEl.style.setProperty('max-width', 'none', 'important');
+                        billEl.style.setProperty('margin', '0 auto', 'important');
+                        billEl.style.setProperty('padding', '32px', 'important');
+                        billEl.style.setProperty('display', 'block', 'important');
+                    }
+                    // Fix html2canvas vertical-align bug on inline-block category badges
+                    billEl?.querySelectorAll('.bill-table tbody td').forEach(td => {
+                        td.style.verticalAlign = 'middle';
+                    });
+                    billEl?.querySelectorAll('.bill-table span[style*="background-color"]').forEach(span => {
+                        span.style.display = 'inline-flex';
+                        span.style.alignItems = 'center';
+                        span.style.lineHeight = '1';
+                    });
+                    const cloneApp = clonedDoc.getElementById('app');
+                    if (cloneApp) cloneApp.classList.add('pdf-capture-mode');
+                }
+            };
+
+            let canvas;
+            try {
+                canvas = await html2canvas(element, h2cOpts);
+            } catch (canvasErr) {
+                if (isCanvasSecurityError(canvasErr)) {
+                    canvas = await withPdfSafeElement(element, async (safeEl) => {
+                        return await html2canvas(safeEl, h2cOpts);
+                    });
+                } else {
+                    throw canvasErr;
+                }
+            }
+
+            const blob = await new Promise((resolve, reject) => {
+                canvas.toBlob((b) => {
+                    if (b) resolve(b); else reject(new Error('canvas.toBlob returned null'));
+                }, 'image/png', 1.0);
+            });
+            return blob;
+        }
+
+        async function warmBillPngCache() {
+            if (appState.currentView !== 'viewBill' || !appState.currentBill) return null;
+            const bill = appState.currentBill;
+            const cacheKey = getBillPngCacheKey(bill);
+            if (!cacheKey) return null;
+            if (appState.currentBillPngCache?.key === cacheKey && appState.currentBillPngCache?.blob) {
+                return appState.currentBillPngCache.blob;
+            }
+            if (appState._billPngWarmInFlight?.key === cacheKey && appState._billPngWarmInFlight?.promise) {
+                return await appState._billPngWarmInFlight.promise;
+            }
+
+            const { element } = getBillPdfElements();
+            if (!element || !element.isConnected) return null;
+
+            const warmPromise = (async () => {
+                try {
+                    const blob = await captureBillPngBlob(bill, element);
+                    if (blob && blob.size > 0 && appState.currentView === 'viewBill' && getBillPngCacheKey(appState.currentBill) === cacheKey) {
+                        appState.currentBillPngCache = { key: cacheKey, blob };
+                        return blob;
+                    }
+                } catch (_) {
+                    // Silent background preload failure — explicit export handles errors directly
+                } finally {
+                    if (appState._billPngWarmInFlight?.key === cacheKey) {
+                        appState._billPngWarmInFlight = null;
+                    }
+                }
+                return null;
+            })();
+
+            appState._billPngWarmInFlight = { key: cacheKey, promise: warmPromise };
+            return await warmPromise;
+        }
+
+        function scheduleBillPngPreload() {
+            if (appState.currentView !== 'viewBill' || !appState.currentBill) return;
+            if (typeof ensureHtml2Canvas === 'function') ensureHtml2Canvas().catch(() => {});
+            const cacheKey = getBillPngCacheKey(appState.currentBill);
+            if (appState.currentBillPngCache?.key === cacheKey && appState.currentBillPngCache?.blob) return;
+            if (appState._billPngWarmInFlight?.key === cacheKey) return;
+            if (window._billPngPreloadTimer) clearTimeout(window._billPngPreloadTimer);
+            window._billPngPreloadTimer = setTimeout(() => {
+                window._billPngPreloadTimer = null;
+                warmBillPngCache();
+            }, 80);
+        }
+
         async function shareBillImage() {
-            console.log('[shareBillImage] started');
             if (!appState.currentBill) { showToast('لا توجد فاتورة نشطة', 'error'); return; }
-            const filename = `invoice_${appState.currentBill.billNumber}.png`;
+            const bill = appState.currentBill;
+            const filename = `invoice_${bill.billNumber}.png`;
+            const shareTitle = 'فاتورة الذهب الأبيض';
+            const shareText = `فاتورة رقم ${bill.billNumber} - الإجمالي: ${Number(bill.billTotal || 0).toFixed(2)} جنيه`;
+            const cacheKey = getBillPngCacheKey(bill);
+
+            // Fast path: cached PNG blob is ready — invoke deliverPngExport synchronously inside click gesture
+            if (appState.currentBillPngCache?.key === cacheKey && appState.currentBillPngCache?.blob) {
+                await deliverPngExport({
+                    blob: appState.currentBillPngCache.blob,
+                    filename,
+                    shareTitle,
+                    shareText,
+                    successMsg: 'تم فتح نافذة المشاركة وتنزيل الصورة'
+                });
+                return;
+            }
+
             setLoading('sharingImage', true);
             await new Promise(r => requestAnimationFrame(r));
             const { container, element } = getBillPdfElements();
-            if (!container || !element) { setLoading('sharingImage', false); showToast('تعذر العثور على محتوى الفاتورة للتصدير', 'error'); return; }
+            if (!container || !element) {
+                setLoading('sharingImage', false);
+                showToast('تعذر العثور على محتوى الفاتورة للتصدير', 'error');
+                return;
+            }
+
             try {
-                await ensureHtml2Pdf();
-                await ensureHtml2Canvas(); // html2pdf.bundle does NOT expose html2canvas as a global
-                const pdfOpt = buildBillPdfOptions(filename);
-
-                // Use html2canvas directly for a reliable PNG capture.
-                // html2pdf().output('img') goes through the PDF pipeline first and can produce
-                // an empty/invalid image (the 214B bug).  html2canvas gives us a real Canvas.
-                // Use a compact width for the shared image (similar to print/A4 layout)
-                // so columns stay close together and the bill is easy to read.
-                // The PDF onclone sets 1100px which is too wide for a share image.
-                const IMAGE_BILL_WIDTH = 500;
-                const h2cOpts = {
-                    ...pdfOpt.html2canvas,
-                    scale: 5,
-                    useCORS: pdfOpt.html2canvas.useCORS,
-                    allowTaint: false,
-                    logging: false,
-                    onclone: (clonedDoc) => {
-                        const bill = clonedDoc.getElementById('printable-bill');
-                        if (bill) {
-                            bill.style.setProperty('width', IMAGE_BILL_WIDTH + 'px', 'important');
-                            bill.style.setProperty('min-width', IMAGE_BILL_WIDTH + 'px', 'important');
-                            bill.style.setProperty('max-width', 'none', 'important');
-                            bill.style.setProperty('margin', '0 auto', 'important');
-                            bill.style.setProperty('padding', '32px', 'important');
-                            bill.style.setProperty('display', 'block', 'important');
-                        }
-                        // Fix html2canvas vertical-align bug on inline-block category badges
-                        bill?.querySelectorAll('.bill-table tbody td').forEach(td => {
-                            td.style.verticalAlign = 'middle';
-                        });
-                        bill?.querySelectorAll('.bill-table span[style*="background-color"], .bill-table span[style*="background-color"]').forEach(span => {
-                            span.style.display = 'inline-flex';
-                            span.style.alignItems = 'center';
-                            span.style.lineHeight = '1';
-                        });
-                        const cloneApp = clonedDoc.getElementById('app');
-                        if (cloneApp) cloneApp.classList.add('pdf-capture-mode');
-                    }
-                };
-
-                let canvas;
-                try {
-                    canvas = await html2canvas(element, h2cOpts);
-                } catch (canvasErr) {
-                    if (isCanvasSecurityError(canvasErr)) {
-                        canvas = await withPdfSafeElement(element, async (safeEl) => {
-                            return await html2canvas(safeEl, h2cOpts);
-                        });
-                    } else {
-                        throw canvasErr;
-                    }
+                let blob = null;
+                if (appState._billPngWarmInFlight?.key === cacheKey && appState._billPngWarmInFlight?.promise) {
+                    blob = await appState._billPngWarmInFlight.promise;
                 }
-
-                // Convert canvas to PNG blob directly (no data-URL round-trip)
-                const blob = await new Promise((resolve, reject) => {
-                    canvas.toBlob((b) => {
-                        if (b) resolve(b); else reject(new Error('canvas.toBlob returned null'));
-                    }, 'image/png', 1.0);
-                });
+                if (!blob || blob.size === 0) {
+                    blob = await captureBillPngBlob(bill, element);
+                }
 
                 if (!blob || blob.size === 0) {
                     showToast('فشل إنشاء صورة الفاتورة', 'error');
                     return;
                 }
 
-                const file = new File([blob], filename, { type: 'image/png' });
-
-                const canShareFiles = navigator.share && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
-                if (canShareFiles) {
-                    try {
-                        // Wrap navigator.share with a timeout to prevent DOM freeze
-                        // when share targets (e.g. WhatsApp Web) open a new window that hangs
-                        const sharePromise = navigator.share({ files: [file], title: 'فاتورة الذهب الأبيض' });
-                        const timeoutPromise = new Promise((_, reject) =>
-                            setTimeout(() => reject(new Error('Share timed out')), 120000)
-                        );
-                        await Promise.race([sharePromise, timeoutPromise]);
-                        showToast('تم فتح نافذة المشاركة', 'success');
-                    } catch (shareErr) {
-                        if (shareErr.name === 'AbortError') return;
-                        // If share timed out or failed, fall through to download
-                        if (shareErr.message === 'Share timed out') {
-                            showToast('انتهت مهلة المشاركة، جاري التنزيل', 'info');
-                        } else {
-                            throw shareErr;
-                        }
-                    }
-                    // If share succeeded or timed out, always download as fallback
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url; a.download = filename;
-                    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                } else if (navigator.share) {
-                    // Can share but not files — share text info and download image
-                    try {
-                        await navigator.share({ title: 'فاتورة الذهب الأبيض', text: `فاتورة رقم ${appState.currentBill.billNumber} - الإجمالي: ${appState.currentBill.billTotal.toFixed(2)} جنيه` });
-                        showToast('تمت مشاركة بيانات الفاتورة (مشاركة الصور غير مدعومة على هذا الجهاز)', 'info');
-                    } catch (textShareErr) { if (textShareErr.name === 'AbortError') return; throw textShareErr; }
-                    // Also download the image so the user has it
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a'); a.href = url; a.download = filename;
-                    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                } else {
-                    // Fallback: download the image
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url; a.download = filename;
-                    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                    showToast('تم تنزيل صورة الفاتورة', 'success');
-                }
+                appState.currentBillPngCache = { key: cacheKey, blob };
+                await deliverPngExport({
+                    blob,
+                    filename,
+                    shareTitle,
+                    shareText,
+                    successMsg: 'تم فتح نافذة المشاركة وتنزيل الصورة'
+                });
             } catch (error) {
+                if (error?.name === 'AbortError') return;
                 console.error('[shareBillImage] error:', error);
-                if (error.name === 'AbortError') return;
-                const msg = String(error.message || '');
-                if (error.name === 'NotAllowedError' || msg.includes('user gesture') || msg.includes('Must be handling') || msg.includes('NotAllowedError')) {
-                    showToast('جاري التنزيل بدلاً من المشاركة (انتهت صلاحية الإجراء)', 'info');
-                    try {
-                        const fbH2cOpts = {
-                            ...buildBillPdfOptions(filename).html2canvas,
-                            scale: 3,
-                            onclone: (clonedDoc) => {
-                                const bill = clonedDoc.getElementById('printable-bill');
-                                if (bill) {
-                                    bill.style.setProperty('width', '800px', 'important');
-                                    bill.style.setProperty('min-width', '800px', 'important');
-                                    bill.style.setProperty('max-width', 'none', 'important');
-                                    bill.style.setProperty('margin', '0 auto', 'important');
-                                    bill.style.setProperty('padding', '32px', 'important');
-                                    bill.style.setProperty('display', 'block', 'important');
-                                }
-                                // Fix html2canvas vertical-align bug on inline-block category badges
-                                bill?.querySelectorAll('.bill-table tbody td').forEach(td => {
-                                    td.style.verticalAlign = 'middle';
-                                });
-                                bill?.querySelectorAll('.bill-table span[style*="background-color"]').forEach(span => {
-                                    span.style.display = 'inline-flex';
-                                    span.style.alignItems = 'center';
-                                    span.style.lineHeight = '1';
-                                });
-                                const cloneApp = clonedDoc.getElementById('app');
-                                if (cloneApp) cloneApp.classList.add('pdf-capture-mode');
-                            }
-                        };
-                        const fbCanvas = await html2canvas(element, fbH2cOpts);
-                        const fbBlob = await new Promise((resolve, reject) => {
-                            fbCanvas.toBlob((b) => { if (b) resolve(b); else reject(new Error('toBlob null')); }, 'image/png', 1.0);
-                        });
-                        if (fbBlob && fbBlob.size > 0) {
-                            const url = URL.createObjectURL(fbBlob);
-                            const a = document.createElement('a'); a.href = url; a.download = filename;
-                            document.body.appendChild(a); a.click(); document.body.removeChild(a);
-                            URL.revokeObjectURL(url);
-                        }
-                    } catch (e2) { console.error('Image fallback download error:', e2); }
-                    return;
-                }
-                showToast('حدث خطأ أثناء مشاركة الصورة', 'error');
+                showToast('حدث خطأ أثناء تصدير الصورة', 'error');
             } finally {
                 setLoading('sharingImage', false);
-                // Ensure the DOM re-renders after a share (page may have been backgrounded)
                 requestAnimationFrame(() => render());
             }
         }
@@ -5265,6 +5633,7 @@
                             <button onclick="exportModelToExcel('${mid}');" class="px-4 py-2 rounded-xl font-semibold text-white text-sm" style="background-color:#10b981;">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/></svg>Excel
                             </button>
+                            ${renderPngQualitySelect(`vm-png-quality-${mid}`)}
                             <button onclick="exportViewModelAsImage('${mid}');" id="vm-img-btn-${mid}" class="px-4 py-2 rounded-xl font-semibold text-white text-sm flex items-center gap-1" style="background:linear-gradient(135deg,#f97316,#ea580c);">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"/><polyline points="16,6 12,2 8,6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>مشاركة صورة
                             </button>
@@ -5528,6 +5897,7 @@
                         <h1 class="text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};"><span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 24, '#f59e0b')}</span>إدارة الأسعار</h1>
                         <div class="flex flex-wrap items-center gap-3">
                             <span class="sync-badge sync-success">المزامنة: ${storageLabel}</span>
+                            ${renderPngQualitySelect('pricing-png-quality')}
                             <input type="file" id="excelFileInput" multiple accept=".xlsx, .xls" onchange="importFromExcel(event)" class="hidden">
                             <button type="button" onclick="triggerFileInput();" ${isLoading('importExcel') ? 'disabled' : ''} class="px-5 py-3 rounded-lg font-semibold text-white flex items-center gap-2 ${isLoading('importExcel') ? 'opacity-70 cursor-not-allowed' : ''}" style="background: linear-gradient(135deg, #10b981, #059669);">
                                 ${isLoading('importExcel') ? '<div class="loading-spinner"></div>' : WGIcon('dashboard', 18, 'white')}
@@ -6341,7 +6711,7 @@
             const templateToUse = activeBillTemplate?.renderViewBill ? activeBillTemplate : fallbackTemplate;
 
             if (templateToUse?.renderViewBill) {
-                return templateToUse.renderViewBill({ appState, config, defaultConfig, isLoading, escapeHtml });
+                return templateToUse.renderViewBill({ appState, config, defaultConfig, isLoading, escapeHtml, renderPngQualitySelect });
             }
 
             // Inline fallback
@@ -6355,13 +6725,15 @@
                 <div class="fade-in">
                     <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 no-print">
                         <h1 class="text-3xl md:text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};"><span class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.12), rgba(124, 58, 237, 0.08));">${WGIcon('bills', 20, '#667eea')}</span>عرض الفاتورة</h1>
-                        <div class="flex flex-wrap gap-2 md:gap-3">
+                        <div class="flex flex-wrap items-center gap-2 md:gap-3">
                             <button onclick="goBackFromBillView();" class="px-4 md:px-5 py-2.5 bg-gray-200 hover:bg-gray-300 rounded-xl font-semibold text-sm md:text-base transition-colors flex items-center gap-2">${WGIcon('back', 16, '#475569')} ${appState.viewBillReturnTo?.view === 'viewCustomer' ? 'رجوع لصفحة العميل' : 'رجوع'}</button>
                             <button onclick="editBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: linear-gradient(135deg, #f59e0b, #d97706);">${WGIcon('edit', 16, 'white')} تعديل</button>
                             <button onclick="changeBillUnitSystem();" ${isLoading('changeBillUnitSystem') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: #0f766e;">${isLoading('changeBillUnitSystem') ? '<div class="loading-spinner"></div>' : ''}${getBillDisplayUnitSystem(bill) === 'package' ? 'عرض بالقطعة' : 'عرض بالدستة'}</button>
                             <button onclick="printBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: linear-gradient(135deg, ${config.secondary_color}, #6d28d9);">${WGIcon('print', 16, 'white')} طباعة</button>
                             <button onclick="shareBill();" ${isLoading('sharing') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base" style="background: linear-gradient(135deg, #3b82f6, #2563eb);">${isLoading('sharing') ? '<div class="loading-spinner"></div>' : WGIcon('share', 16, 'white')} ${isLoading('sharing') ? 'جاري التحضير...' : 'مشاركة PDF'}</button>
                             <button onclick="downloadBillPDF();" ${isLoading('downloading') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base" style="background: linear-gradient(135deg, #10b981, #059669);">${isLoading('downloading') ? '<div class="loading-spinner"></div>' : WGIcon('download', 16, 'white')} ${isLoading('downloading') ? 'جاري التحميل...' : 'تنزيل PDF'}</button>
+                            ${renderPngQualitySelect('bill-inline-png-quality')}
+                            <button onclick="shareBillImage();" ${isLoading('sharingImage') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);">${isLoading('sharingImage') ? '<div class="loading-spinner"></div>' : WGIcon('image', 16, 'white')} ${isLoading('sharingImage') ? 'جاري التحضير...' : 'مشاركة صورة'}</button>
                         </div>
                     </div>
                     <div id="view-bill-container" class="w-full">
@@ -7958,6 +8330,8 @@
             appState.billUnitSystem = 'package';
             appState.billStep = 'clientName';
             appState.currentBillPdfBlob = null;
+            appState.currentBillPngCache = null;
+            appState._billPngWarmInFlight = null;
             render();
         }
 
