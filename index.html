@@ -1218,6 +1218,38 @@
         .accent-indigo-600 { accent-color: #4f46e5; }
         .gap-2\.5 { gap: 0.625rem; }
         .pr-1 { padding-right: 0.25rem; }
+        .bg-red-50\/70 { background-color: rgba(254, 242, 242, 0.7); }
+        .bg-amber-50\/70 { background-color: rgba(255, 251, 235, 0.7); }
+        .bg-emerald-50\/50 { background-color: rgba(236, 253, 245, 0.5); }
+        .bg-amber-100 { background-color: #fef3c7; }
+        .text-amber-800 { color: #92400e; }
+        .text-emerald-700 { color: #047857; }
+        .text-emerald-800 { color: #065f46; }
+        .text-slate-400 { color: #94a3b8; }
+        .text-slate-500 { color: #64748b; }
+        .text-slate-600 { color: #475569; }
+        .text-slate-700 { color: #334155; }
+        .text-slate-800 { color: #1e293b; }
+        .max-h-96 { max-height: 24rem; }
+        .hover\:bg-red-100:hover { background-color: #fee2e2; }
+        .hover\:bg-emerald-100:hover { background-color: #d1fae5; }
+        .border-red-300 { border-color: #fca5a5; }
+        .min-w-0 { min-width: 0px; }
+        .shrink-0 { flex-shrink: 0; }
+        .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .bg-indigo-50 { background-color: #eef2ff; }
+        .bg-red-50 { background-color: #fef2f2; }
+        .gap-1 { gap: 0.25rem; }
+        .w-4 { width: 1rem; }
+        .h-4 { height: 1rem; }
+        .w-9 { width: 2.25rem; }
+        .h-9 { height: 2.25rem; }
+        .p-3\.5 { padding: 0.875rem; }
+        .mt-1\.5 { margin-top: 0.375rem; }
+        .mb-1\.5 { margin-bottom: 0.375rem; }
+        .hover\:bg-gray-200:hover { background-color: #e5e7eb; }
+        .hover\:text-red-600:hover { color: #dc2626; }
+        .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
     </style>
     <!-- Removed: <base target="_blank"> was a tabnapping risk (missing noopener).
          Individual links now use target="_blank" rel="noopener noreferrer" where needed. -->
@@ -2292,6 +2324,12 @@
                 selectedIds: [],
                 customNames: {}
             },
+            excelImport: {
+                open: false,
+                globalUnitSystem: 'package',
+                items: []
+            },
+            _excelImportAppendMode: false,
             bills: [],
             customers: [],
             editingCustomerId: null,
@@ -5025,8 +5063,9 @@
         function renderPricing() {
             const config = window.elementSdk?.config || defaultConfig;
 
-            // Adjustment modal (rendered as overlay when open)
+            // Adjustment & multi-file Excel import modals (rendered as overlays when open)
             const adjustModalHtml = appState._adjustModalOpen ? renderAdjustModal() : '';
+            const excelImportModalHtml = appState.excelImport?.open ? renderExcelImportModal() : '';
 
             if (!Array.isArray(appState.newModelHeaders)) appState.newModelHeaders = [...appState.categories];
             const newModelFrom = Math.min(appState.newModelSizeFrom, appState.newModelSizeTo);
@@ -5124,6 +5163,7 @@
             if (appState.pricingViewMode === 'create') {
                 return `
                     ${adjustModalHtml}
+                    ${excelImportModalHtml}
                     <div class="fade-in">
                         <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-4">
                             <h1 class="text-3xl md:text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};">
@@ -5187,9 +5227,10 @@
                                 </div>
                             </form>
 
-                            <div class="flex flex-wrap gap-2 mt-4 pt-4 border-t" style="border-color: #e2e8f0;">
-                                <input type="file" id="excelFileInput" accept=".xlsx, .xls" onchange="importFromExcel(event)" class="hidden">
-                                <button type="button" onclick="triggerFileInput()" ${isLoading('importExcel') ? 'disabled' : ''} class="px-6 py-3 rounded-lg font-semibold text-white flex items-center gap-2" style="background-color: #10b981;">${isLoading('importExcel') ? '<div class="loading-spinner"></div>' : WGIcon('dashboard')}<span>استيراد من Excel (أعمدة ومقاسات من الملف)</span></button>
+                            <div class="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t" style="border-color: #e2e8f0;">
+                                <input type="file" id="excelFileInput" multiple accept=".xlsx, .xls" onchange="importFromExcel(event)" class="hidden">
+                                <button type="button" onclick="triggerFileInput()" ${isLoading('importExcel') ? 'disabled' : ''} class="px-6 py-3 rounded-lg font-semibold text-white flex items-center gap-2 ${isLoading('importExcel') ? 'opacity-70 cursor-not-allowed' : ''}" style="background-color: #10b981;">${isLoading('importExcel') ? '<div class="loading-spinner"></div>' : WGIcon('dashboard')}<span>استيراد ملف أو عدة ملفات Excel</span></button>
+                                <span class="text-xs text-slate-500">يمكنك تحديد عدة ملفات <code>.xlsx</code> أو <code>.xls</code> دفعة واحدة ومراجعة الأسماء وتعديلها قبل الحفظ.</span>
                             </div>
                         </div>
                     </div>`;
@@ -5207,11 +5248,17 @@
             return `
                 ${adjustModalHtml}
                 ${bulkModalHtml}
+                ${excelImportModalHtml}
                 <div class="fade-in">
                     <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-8 gap-4">
                         <h1 class="text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};"><span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 24, '#f59e0b')}</span>إدارة الأسعار</h1>
                         <div class="flex flex-wrap items-center gap-3">
                             <span class="sync-badge sync-success">المزامنة: ${storageLabel}</span>
+                            <input type="file" id="excelFileInput" multiple accept=".xlsx, .xls" onchange="importFromExcel(event)" class="hidden">
+                            <button type="button" onclick="triggerFileInput();" ${isLoading('importExcel') ? 'disabled' : ''} class="px-5 py-3 rounded-lg font-semibold text-white flex items-center gap-2 ${isLoading('importExcel') ? 'opacity-70 cursor-not-allowed' : ''}" style="background: linear-gradient(135deg, #10b981, #059669);">
+                                ${isLoading('importExcel') ? '<div class="loading-spinner"></div>' : WGIcon('dashboard', 18, 'white')}
+                                <span>استيراد Excel</span>
+                            </button>
                             <button onclick="openBulkAdjustModal();" ${activeModels.length === 0 ? 'disabled' : ''} class="px-5 py-3 rounded-lg font-semibold text-white flex items-center gap-2 ${activeModels.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}" style="background: linear-gradient(135deg, #f59e0b, #d97706);">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
                                 <span>تحديث أسعار جماعي</span>
@@ -5483,6 +5530,165 @@
                                 </button>
                             </div>
                         `}
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        function renderExcelImportStatusBadge(status, errorMessage = '') {
+            if (status === 'error') {
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700 border border-red-200">تعذر القراءة${errorMessage ? ': ' + escapeHtml(errorMessage) : ''}</span>`;
+            }
+            if (status === 'empty') {
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700 border border-red-200">الاسم فارغ — أدخل اسماً أو ألغِ التحديد</span>`;
+            }
+            if (status === 'duplicate-active') {
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">موجود بالفعل — أعد التسمية أو سيتم تخطيه</span>`;
+            }
+            if (status === 'duplicate-batch') {
+                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">اسم مكرر في الدفعة — أعد التسمية أو سيتم تخطيه</span>`;
+            }
+            return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">جاهز للحفظ</span>`;
+        }
+
+        function renderExcelImportModal() {
+            const config = window.elementSdk?.config || defaultConfig;
+            const ei = appState.excelImport || { items: [], globalUnitSystem: 'package' };
+            const items = ei.items || [];
+            const validation = getExcelImportValidation();
+            const isSaving = isLoading('saveExcelImport');
+            const isParsing = isLoading('importExcel');
+
+            return `
+            <div class="modal-overlay" onclick="if(event.target===this && !isLoading('saveExcelImport'))closeExcelImportModal();">
+                <div class="modal-panel" style="max-width: 900px;">
+                    <div class="modal-header">
+                        <h2 class="text-xl font-extrabold text-slate-800 flex items-center gap-2">
+                            <span class="w-9 h-9 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, #10b981, #059669); color: white;">
+                                ${WGIcon('dashboard', 18, 'white')}
+                            </span>
+                            مراجعة وتسمية نماذج Excel المستوردة
+                        </h2>
+                        <button type="button" onclick="closeExcelImportModal();" ${isSaving ? 'disabled' : ''} class="w-9 h-9 rounded-xl flex items-center justify-center bg-gray-100 hover:bg-gray-200 transition-colors">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </div>
+                    <div class="modal-body space-y-4">
+                        <!-- Summary Strip -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+                                <p class="text-xs text-emerald-700 font-semibold">جاهز للحفظ</p>
+                                <p id="excelImportSummaryReady" class="text-2xl font-extrabold text-emerald-900">${validation.readyToSave}</p>
+                            </div>
+                            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-center">
+                                <p class="text-xs text-amber-700 font-semibold">يحتاج مراجعة (مكرر / فارغ)</p>
+                                <p id="excelImportSummaryAttention" class="text-2xl font-extrabold text-amber-900">${validation.attentionCount}</p>
+                            </div>
+                            <div class="p-3 rounded-xl bg-red-50 border border-red-200 text-center">
+                                <p class="text-xs text-red-700 font-semibold">تعذر قراءته</p>
+                                <p id="excelImportSummaryFailed" class="text-2xl font-extrabold text-red-800">${validation.failed}</p>
+                            </div>
+                        </div>
+
+                        <!-- Global Unit System & Selection Controls -->
+                        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <label for="excelGlobalUnitSelect" class="text-xs font-bold text-slate-700">نظام الوحدة العام:</label>
+                                <select id="excelGlobalUnitSelect" onchange="setExcelImportGlobalUnit(this.value);" class="px-3 py-1.5 bg-white border-2 rounded-lg text-sm font-semibold" style="border-color: ${config.primary_color};">
+                                    <option value="package" ${ei.globalUnitSystem !== 'piece' ? 'selected' : ''}>نظام الدستة (12 قطعة)</option>
+                                    <option value="piece" ${ei.globalUnitSystem === 'piece' ? 'selected' : ''}>نظام القطعة مباشرة</option>
+                                </select>
+                                <button type="button" onclick="applyGlobalExcelUnit();" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100">تطبيق على الكل</button>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span id="excelImportSelectedCount" class="text-xs font-bold text-slate-600">محدد: ${validation.selectedCount} / ${validation.parsedOk}</span>
+                                <button type="button" onclick="selectAllExcelImportItems(true);" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg text-xs font-bold hover:bg-indigo-100">تحديد الكل</button>
+                                <button type="button" onclick="selectAllExcelImportItems(false);" class="px-2.5 py-1 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold hover:bg-slate-200">إلغاء الكل</button>
+                                <button type="button" onclick="triggerAddMoreExcelFiles();" ${isParsing || isSaving ? 'disabled' : ''} class="px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold hover:bg-emerald-100 flex items-center gap-1">
+                                    ${isParsing ? '<div class="loading-spinner" style="width:14px;height:14px;border-width:2px;border-top-color:#047857;"></div>' : '<span>+</span>'}
+                                    <span>إضافة ملفات أخرى</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- File Review Rows -->
+                        <div class="space-y-3 max-h-96 overflow-y-auto pr-1">
+                            ${items.length === 0 ? `
+                                <p class="text-center text-slate-400 py-8 font-semibold">لا توجد ملفات في القائمة.</p>
+                            ` : items.map(item => {
+                                const v = validation.byId[item.id] || { status: item.ok ? 'ready' : 'error' };
+                                const status = v.status;
+                                const cardClass = !item.ok
+                                    ? 'bg-red-50/70 border-red-200'
+                                    : (status === 'empty' && item.selected)
+                                        ? 'bg-red-50/70 border-red-300'
+                                        : ((status === 'duplicate-active' || status === 'duplicate-batch') && item.selected)
+                                            ? 'bg-amber-50/70 border-amber-300'
+                                            : item.selected
+                                                ? 'bg-white border-emerald-200'
+                                                : 'bg-slate-50 border-slate-200 opacity-75';
+                                const inputBorder = !item.ok
+                                    ? '#fca5a5'
+                                    : status === 'empty'
+                                        ? '#dc2626'
+                                        : (status === 'duplicate-active' || status === 'duplicate-batch')
+                                            ? '#d97706'
+                                            : config.primary_color;
+                                const sizeRangeText = item.sizes && item.sizes.length > 0
+                                    ? `${formatSizeLabel(item.sizes[0])} → ${formatSizeLabel(item.sizes[item.sizes.length - 1])}`
+                                    : '—';
+                                return `
+                                <div data-excel-card="${escapeHtml(item.id)}" class="p-3.5 rounded-xl border-2 transition-colors ${cardClass}">
+                                    <div class="flex flex-col gap-2.5">
+                                        <div class="flex items-start justify-between gap-3">
+                                            <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                                                <input type="checkbox" ${item.ok && item.selected ? 'checked' : ''} ${!item.ok ? 'disabled' : ''} onchange="toggleExcelImportItem('${escapeHtml(item.id)}', this.checked);" class="w-4 h-4 mt-1.5 accent-indigo-600 shrink-0">
+                                                <div class="min-w-0 flex-1">
+                                                    <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                                                        <span class="text-xs text-slate-500 truncate max-w-xs" title="${escapeHtml(item.fileName)}">الملف: ${escapeHtml(item.fileName)}</span>
+                                                        <span data-excel-pkg="${escapeHtml(item.id)}">${item.ok ? getPackagingBadgeHtml(item.name, true) : ''}</span>
+                                                        <span data-excel-status="${escapeHtml(item.id)}">${renderExcelImportStatusBadge(status, item.error)}</span>
+                                                    </div>
+                                                    ${item.ok ? `
+                                                        <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                                                            <input type="text" data-excel-input="${escapeHtml(item.id)}" value="${escapeHtml(item.name)}" oninput="updateExcelImportName('${escapeHtml(item.id)}', this.value);" placeholder="أدخل اسم النموذج..." class="flex-1 px-3 py-2 border-2 rounded-lg font-bold text-sm text-slate-800 bg-white" style="border-color: ${inputBorder};">
+                                                            <select onchange="updateExcelImportUnit('${escapeHtml(item.id)}', this.value);" class="px-3 py-2 border-2 rounded-lg text-xs font-bold bg-white shrink-0" style="border-color: #cbd5e1;" title="نظام الوحدة لهذا النموذج">
+                                                                <option value="package" ${item.unitSystem !== 'piece' ? 'selected' : ''}>دستة (12 قطعة)</option>
+                                                                <option value="piece" ${item.unitSystem === 'piece' ? 'selected' : ''}>قطعة مباشرة</option>
+                                                            </select>
+                                                        </div>
+                                                        <div class="flex flex-wrap items-center gap-2 mt-2 text-xs text-slate-600">
+                                                            <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-semibold">${item.categoryCount} فئات</span>
+                                                            <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-semibold">${item.sizes.length} مقاسات (${sizeRangeText})</span>
+                                                            <span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">${item.pricedCount} سعر مسجل</span>
+                                                        </div>
+                                                    ` : `
+                                                        <p class="text-xs font-semibold text-red-700 mt-1">${escapeHtml(item.error || 'تعذر قراءة هذا الملف')}</p>
+                                                    `}
+                                                </div>
+                                            </div>
+                                            <button type="button" onclick="removeExcelImportItem('${escapeHtml(item.id)}');" ${isSaving ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-100 text-slate-500 hover:bg-red-100 hover:text-red-600 flex items-center justify-center shrink-0 font-bold" title="إزالة من القائمة">×</button>
+                                        </div>
+                                    </div>
+                                </div>`;
+                            }).join('')}
+                        </div>
+
+                        <!-- Footer Actions -->
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-200">
+                            <p id="excelImportSkipHint" class="text-xs font-semibold ${validation.skippedOnSave > 0 ? 'text-amber-800' : 'text-slate-500'}">
+                                ${validation.skippedOnSave > 0
+                                    ? `ملاحظة: سيتم تخطي ${validation.skippedOnSave} ملف محدد بسبب اسم مكرر أو فارغ. يمكنك تعديل الاسم أعلاه قبل الحفظ.`
+                                    : 'يمكنك تعديل أي اسم أو نظام وحدة قبل الحفظ النهائي في دفعة واحدة.'}
+                            </p>
+                            <div class="flex items-center justify-end gap-2 shrink-0">
+                                <button type="button" onclick="closeExcelImportModal();" ${isSaving ? 'disabled' : ''} class="px-5 py-2.5 bg-gray-200 rounded-xl font-bold text-sm hover:bg-gray-300">إلغاء</button>
+                                <button type="button" id="excelImportSaveBtn" onclick="saveExcelImportBatch();" ${isSaving || validation.readyToSave === 0 ? 'disabled' : ''} class="px-6 py-2.5 rounded-xl font-bold text-white text-sm flex items-center gap-2 ${isSaving || validation.readyToSave === 0 ? 'opacity-50 cursor-not-allowed' : ''}" style="background: linear-gradient(135deg, #10b981, #059669);">
+                                    ${isSaving ? '<div class="loading-spinner"></div>' : ''}
+                                    <span>${validation.readyToSave === 1 ? 'حفظ نموذج واحد' : `حفظ ${validation.readyToSave} نماذج`}</span>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>`;
@@ -6975,21 +7181,29 @@
             ])
         };
 
-        function triggerFileInput() { document.getElementById('excelFileInput').click(); }
+        function triggerFileInput() {
+            appState._excelImportAppendMode = false;
+            const input = document.getElementById('excelFileInput');
+            if (input) input.click();
+        }
 
-        async function importFromExcel(event) {
-            const file = event.target.files[0];
-            if (!file) return;
-            setLoading('importExcel', true);
+        function triggerAddMoreExcelFiles() {
+            appState._excelImportAppendMode = true;
+            const input = document.getElementById('excelFileInput');
+            if (input) input.click();
+        }
+
+        async function parseExcelModelFile(file) {
+            const suggestedName = String(file?.name || '').replace(/\.[^/.]+$/, '').trim();
             try {
-                // IMPROVED #1: Lazy-load SheetJS on first Excel import
-                await ensureSheetJS();
                 const data = await file.arrayBuffer();
                 const workbook = XLSX.read(data, { type: 'array' });
                 const sheetName = workbook.SheetNames[0];
+                if (!sheetName) throw new Error('الملف لا يحتوي على أي أوراق عمل');
                 const sheet = workbook.Sheets[sheetName];
                 const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
                 if (rows.length < 2) throw new Error('الملف فارغ أو لا يحتوي على بيانات');
+
                 let headerRowIndex = -1, sizeColIndex = -1;
                 const categoryMap = new Map();
                 for (let i = 0; i < rows.length; i++) {
@@ -6997,7 +7211,8 @@
                     if (!row) continue;
                     const sizeIdx = row.findIndex(cell => cell && cell.toString().trim() === 'المقاس');
                     if (sizeIdx !== -1) {
-                        headerRowIndex = i; sizeColIndex = sizeIdx;
+                        headerRowIndex = i;
+                        sizeColIndex = sizeIdx;
                         for (let j = 0; j < row.length; j++) {
                             if (j === sizeIdx) continue;
                             let catName = row[j]?.toString().trim();
@@ -7012,10 +7227,7 @@
                 if (headerRowIndex === -1) throw new Error('لم يتم العثور على صف الرأس الذي يحتوي على "المقاس"');
                 if (categoryMap.size === 0) throw new Error('لم يتم العثور على أي أعمدة (فئات) في الملف');
 
-                // Collect only the sizes that really exist in the file.
-                // A size row is kept when at least one of its price cells is a
-                // number (including 0). Empty/placeholder rows are ignored so a
-                // 44–54 file never gets padded with 22–42 or 56.
+                // Collect only sizes that exist in the file with at least one numeric price.
                 const sizeRows = [];
                 const sizesWithPrices = new Set();
                 for (let i = headerRowIndex + 1; i < rows.length; i++) {
@@ -7045,6 +7257,7 @@
                     prices: importedSizes.map(size => ({ size, price: 0 }))
                 }));
 
+                let pricedCount = 0;
                 sizeRows.forEach(({ size, row }) => {
                     if (!importedSizes.includes(size)) return;
                     for (let [colIdx, catName] of categoryMap.entries()) {
@@ -7055,22 +7268,348 @@
                         const catData = modelData.find(c => c.name === catName);
                         if (catData) {
                             const priceEntry = catData.prices.find(p => p.size === size);
-                            if (priceEntry) priceEntry.price = price;
+                            if (priceEntry) {
+                                priceEntry.price = price;
+                                if (price > 0) pricedCount++;
+                            }
                         }
                     }
                 });
-                let modelName = file.name.replace(/\.[^/.]+$/, "");
-                modelName = prompt("أدخل اسم النموذج:", modelName);
-                if (!modelName || !modelName.trim()) { setLoading('importExcel', false); return; }
-                const result = await window.dataSdk.create({ type: 'pricingModel', pricingModelName: modelName.trim(), pricingModelData: serializeModelPayload(modelData, importedSizes, appState.newModelUnitSystem), createdAt: new Date().toISOString() });
-                showToast(result.isOk ? 'تم استيراد النموذج بنجاح' : 'حدث خطأ أثناء حفظ النموذج', result.isOk ? 'success' : 'error');
-                if (result.isOk) { appState.pricingViewMode = 'list'; appState.pricingTab = 'active'; }
+
+                return {
+                    ok: true,
+                    fileName: file.name,
+                    suggestedName,
+                    modelData,
+                    sizes: importedSizes,
+                    categoryCount: modelData.length,
+                    pricedCount,
+                    error: ''
+                };
+            } catch (err) {
+                return {
+                    ok: false,
+                    fileName: file?.name || 'ملف غير معروف',
+                    suggestedName,
+                    modelData: [],
+                    sizes: [],
+                    categoryCount: 0,
+                    pricedCount: 0,
+                    error: err?.message || 'تعذر قراءة الملف'
+                };
+            }
+        }
+
+        function getActivePricingModelNameSet() {
+            return new Set((appState.pricingModels || []).map(m => String(m.pricingModelName || '').trim()));
+        }
+
+        function getExcelImportValidation() {
+            const items = appState.excelImport?.items || [];
+            const activeNames = getActivePricingModelNameSet();
+            const selectedNameCounts = new Map();
+
+            items.forEach(item => {
+                if (!item.ok || !item.selected) return;
+                const trimmed = String(item.name || '').trim();
+                if (!trimmed) return;
+                selectedNameCounts.set(trimmed, (selectedNameCounts.get(trimmed) || 0) + 1);
+            });
+
+            const byId = {};
+            let parsedOk = 0;
+            let failed = 0;
+            let selectedCount = 0;
+            let readyToSave = 0;
+            let attentionCount = 0;
+            let skippedOnSave = 0;
+
+            items.forEach(item => {
+                if (!item.ok) {
+                    failed++;
+                    byId[item.id] = { status: 'error', trimmed: '' };
+                    return;
+                }
+                parsedOk++;
+                const trimmed = String(item.name || '').trim();
+                if (item.selected) selectedCount++;
+
+                let status = 'ready';
+                if (!trimmed) {
+                    status = 'empty';
+                } else if (activeNames.has(trimmed)) {
+                    status = 'duplicate-active';
+                } else if (item.selected && (selectedNameCounts.get(trimmed) || 0) > 1) {
+                    status = 'duplicate-batch';
+                }
+
+                byId[item.id] = { status, trimmed };
+
+                if (status !== 'ready') {
+                    attentionCount++;
+                    if (item.selected) skippedOnSave++;
+                } else if (item.selected) {
+                    readyToSave++;
+                }
+            });
+
+            return { total: items.length, parsedOk, failed, selectedCount, readyToSave, attentionCount, skippedOnSave, byId };
+        }
+
+        function refreshExcelImportValidationDOM() {
+            const config = window.elementSdk?.config || defaultConfig;
+            const items = appState.excelImport?.items || [];
+            const validation = getExcelImportValidation();
+
+            items.forEach(item => {
+                const v = validation.byId[item.id] || { status: item.ok ? 'ready' : 'error' };
+                const status = v.status;
+
+                const pkgEl = document.querySelector(`[data-excel-pkg="${item.id}"]`);
+                if (pkgEl && item.ok) pkgEl.innerHTML = getPackagingBadgeHtml(item.name, true);
+
+                const statusEl = document.querySelector(`[data-excel-status="${item.id}"]`);
+                if (statusEl) statusEl.innerHTML = renderExcelImportStatusBadge(status, item.error);
+
+                const cardEl = document.querySelector(`[data-excel-card="${item.id}"]`);
+                if (cardEl) {
+                    cardEl.className = 'p-3.5 rounded-xl border-2 transition-colors ' + (!item.ok
+                        ? 'bg-red-50/70 border-red-200'
+                        : (status === 'empty' && item.selected)
+                            ? 'bg-red-50/70 border-red-300'
+                            : ((status === 'duplicate-active' || status === 'duplicate-batch') && item.selected)
+                                ? 'bg-amber-50/70 border-amber-300'
+                                : item.selected
+                                    ? 'bg-white border-emerald-200'
+                                    : 'bg-slate-50 border-slate-200 opacity-75');
+                }
+
+                const inputEl = document.querySelector(`[data-excel-input="${item.id}"]`);
+                if (inputEl) {
+                    inputEl.style.borderColor = status === 'empty'
+                        ? '#dc2626'
+                        : (status === 'duplicate-active' || status === 'duplicate-batch')
+                            ? '#d97706'
+                            : config.primary_color;
+                }
+            });
+
+            const readyEl = document.getElementById('excelImportSummaryReady');
+            if (readyEl) readyEl.textContent = validation.readyToSave;
+            const attentionEl = document.getElementById('excelImportSummaryAttention');
+            if (attentionEl) attentionEl.textContent = validation.attentionCount;
+            const failedEl = document.getElementById('excelImportSummaryFailed');
+            if (failedEl) failedEl.textContent = validation.failed;
+            const selEl = document.getElementById('excelImportSelectedCount');
+            if (selEl) selEl.textContent = `محدد: ${validation.selectedCount} / ${validation.parsedOk}`;
+
+            const hintEl = document.getElementById('excelImportSkipHint');
+            if (hintEl) {
+                hintEl.className = 'text-xs font-semibold ' + (validation.skippedOnSave > 0 ? 'text-amber-800' : 'text-slate-500');
+                hintEl.textContent = validation.skippedOnSave > 0
+                    ? `ملاحظة: سيتم تخطي ${validation.skippedOnSave} ملف محدد بسبب اسم مكرر أو فارغ. يمكنك تعديل الاسم أعلاه قبل الحفظ.`
+                    : 'يمكنك تعديل أي اسم أو نظام وحدة قبل الحفظ النهائي في دفعة واحدة.';
+            }
+
+            const saveBtn = document.getElementById('excelImportSaveBtn');
+            if (saveBtn) {
+                const isSaving = isLoading('saveExcelImport');
+                saveBtn.disabled = isSaving || validation.readyToSave === 0;
+                saveBtn.className = `px-6 py-2.5 rounded-xl font-bold text-white text-sm flex items-center gap-2 ${(isSaving || validation.readyToSave === 0) ? 'opacity-50 cursor-not-allowed' : ''}`;
+                const labelSpan = saveBtn.querySelector('span');
+                if (labelSpan) labelSpan.textContent = validation.readyToSave === 1 ? 'حفظ نموذج واحد' : `حفظ ${validation.readyToSave} نماذج`;
+            }
+        }
+
+        function updateExcelImportName(itemId, value) {
+            const item = (appState.excelImport?.items || []).find(i => i.id === itemId);
+            if (!item) return;
+            item.name = value;
+            refreshExcelImportValidationDOM();
+        }
+
+        function updateExcelImportUnit(itemId, unit) {
+            const item = (appState.excelImport?.items || []).find(i => i.id === itemId);
+            if (!item) return;
+            item.unitSystem = unit === 'piece' ? 'piece' : 'package';
+        }
+
+        function setExcelImportGlobalUnit(unit) {
+            appState.excelImport.globalUnitSystem = unit === 'piece' ? 'piece' : 'package';
+        }
+
+        function applyGlobalExcelUnit() {
+            const unit = appState.excelImport.globalUnitSystem === 'piece' ? 'piece' : 'package';
+            (appState.excelImport.items || []).forEach(item => {
+                if (item.ok) item.unitSystem = unit;
+            });
+            showToast(`تم تطبيق نظام ${unit === 'piece' ? 'القطعة' : 'الدستة'} على جميع الملفات`, 'info');
+            render();
+        }
+
+        function toggleExcelImportItem(itemId, checked) {
+            const item = (appState.excelImport?.items || []).find(i => i.id === itemId);
+            if (!item || !item.ok) return;
+            item.selected = !!checked;
+            refreshExcelImportValidationDOM();
+        }
+
+        function selectAllExcelImportItems(flag) {
+            (appState.excelImport?.items || []).forEach(item => {
+                if (item.ok) item.selected = !!flag;
+            });
+            render();
+        }
+
+        function removeExcelImportItem(itemId) {
+            appState.excelImport.items = (appState.excelImport.items || []).filter(i => i.id !== itemId);
+            if (appState.excelImport.items.length === 0) {
+                appState.excelImport.open = false;
+            }
+            render();
+        }
+
+        function closeExcelImportModal() {
+            appState.excelImport.open = false;
+            appState.excelImport.items = [];
+            appState._excelImportAppendMode = false;
+            render();
+        }
+
+        async function importFromExcel(event) {
+            const files = Array.from(event?.target?.files || []);
+            const append = !!appState._excelImportAppendMode && !!appState.excelImport?.open;
+            appState._excelImportAppendMode = false;
+            if (files.length === 0) return;
+
+            setLoading('importExcel', true);
+            render();
+            try {
+                await ensureSheetJS();
+                const parsedResults = await Promise.all(files.map(file => parseExcelModelFile(file)));
+                const defaultUnit = append
+                    ? (appState.excelImport.globalUnitSystem === 'piece' ? 'piece' : 'package')
+                    : (appState.newModelUnitSystem === 'piece' ? 'piece' : 'package');
+
+                const newItems = parsedResults.map((parsed, idx) => ({
+                    id: generateUniqueId(idx + 1),
+                    fileName: parsed.fileName,
+                    name: parsed.suggestedName,
+                    unitSystem: defaultUnit,
+                    selected: parsed.ok,
+                    ok: parsed.ok,
+                    error: parsed.error,
+                    modelData: parsed.modelData,
+                    sizes: parsed.sizes,
+                    categoryCount: parsed.categoryCount,
+                    pricedCount: parsed.pricedCount
+                }));
+
+                if (append) {
+                    appState.excelImport.items = [...(appState.excelImport.items || []), ...newItems];
+                } else {
+                    appState.excelImport.globalUnitSystem = defaultUnit;
+                    appState.excelImport.items = newItems;
+                }
+                appState.excelImport.open = true;
+
+                const okCount = parsedResults.filter(r => r.ok).length;
+                const errCount = parsedResults.length - okCount;
+                if (okCount === 0) {
+                    showToast('تعذر قراءة الملفات المحددة — راجع تفاصيل الأخطاء في النافذة', 'error');
+                } else if (errCount > 0) {
+                    showToast(`تم تجهيز ${okCount} ملف وتعذر قراءة ${errCount}`, 'info');
+                }
             } catch (err) {
                 console.error(err);
-                showToast('خطأ في قراءة الملف: ' + err.message, 'error');
+                showToast('خطأ في قراءة الملفات: ' + err.message, 'error');
             } finally {
                 setLoading('importExcel', false);
-                event.target.value = '';
+                if (event?.target) event.target.value = '';
+                render();
+            }
+        }
+
+        async function saveExcelImportBatch() {
+            const validation = getExcelImportValidation();
+            const allItems = appState.excelImport?.items || [];
+            const readyItems = allItems.filter(item => item.ok && item.selected && validation.byId[item.id]?.status === 'ready');
+
+            if (readyItems.length === 0) {
+                showToast('لا توجد نماذج صالحة للحفظ — أصلح الأسماء المكررة أو الفارغة أولاً', 'error');
+                return;
+            }
+            if (isRateLimitExceeded('excel_import_batch', 'عدد كبير جداً من الطلبات. يرجى الانتظار قليلاً')) return;
+
+            setLoading('saveExcelImport', true);
+            render();
+            try {
+                const rawData = await window.dataSdk.getRawData();
+                const now = new Date().toISOString();
+
+                // Double-check currently active model names inside rawData before writing
+                const rawActiveNames = new Set();
+                rawData.forEach(record => {
+                    if (record.type === 'pricingModel' && Array.isArray(record.data)) {
+                        const hasActive = record.data.some(v => !v.isDeleted);
+                        if (hasActive) rawActiveNames.add(String(record.pricingModelName || '').trim());
+                    }
+                });
+
+                let savedCount = 0;
+                let skippedCount = validation.skippedOnSave;
+                readyItems.forEach((item, idx) => {
+                    const cleanName = String(item.name || '').trim();
+                    if (!cleanName || rawActiveNames.has(cleanName)) {
+                        skippedCount++;
+                        return;
+                    }
+                    rawActiveNames.add(cleanName);
+
+                    const versionObj = {
+                        pricingModelData: serializeModelPayload(item.modelData, item.sizes, item.unitSystem === 'piece' ? 'piece' : 'package'),
+                        createdAt: now,
+                        updatedAt: now,
+                        __backendId: generateUniqueId(idx + 1)
+                    };
+
+                    const existingGroup = rawData.find(d => d.type === 'pricingModel' && d.pricingModelName === cleanName);
+                    if (existingGroup && Array.isArray(existingGroup.data)) {
+                        existingGroup.data.push(versionObj);
+                    } else {
+                        rawData.push({
+                            type: 'pricingModel',
+                            pricingModelName: cleanName,
+                            data: [versionObj]
+                        });
+                    }
+                    savedCount++;
+                });
+
+                if (savedCount === 0) {
+                    showToast('لم يتم حفظ أي نموذج لأن الأسماء المختارة موجودة بالفعل', 'error');
+                    return;
+                }
+
+                const writeRes = await window.dataSdk.writeRawData(rawData);
+                if (writeRes?.isOk) {
+                    appState.excelImport.open = false;
+                    appState.excelImport.items = [];
+                    appState._excelImportAppendMode = false;
+                    appState.pricingViewMode = 'list';
+                    appState.pricingTab = 'active';
+                    const summaryMsg = skippedCount > 0
+                        ? `تم حفظ ${savedCount} نموذج بنجاح (تم تخطي ${skippedCount} مكرر أو غير صالح)`
+                        : `تم حفظ ${savedCount} نموذج بنجاح`;
+                    showToast(summaryMsg, 'success');
+                } else {
+                    showToast('حدث خطأ أثناء حفظ النماذج المستوردة', 'error');
+                }
+            } catch (err) {
+                console.error('Excel batch import save error:', err);
+                showToast('حدث خطأ أثناء حفظ النماذج المستوردة', 'error');
+            } finally {
+                setLoading('saveExcelImport', false);
                 render();
             }
         }
