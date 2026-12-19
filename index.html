@@ -3302,6 +3302,17 @@
             if (normalRow) normalRow.style.display = isCustom ? 'none' : 'grid';
             if (customRow) customRow.style.display = isCustom ? 'grid' : 'none';
             if (customNameRow) customNameRow.style.display = isCustom ? 'grid' : 'none';
+            onBillCustomOperationChange();
+        }
+
+        function onBillCustomOperationChange() {
+            const operation = document.getElementById('billCustomOperation')?.value;
+            const sizeContainer = document.getElementById('billCustomSizeContainer');
+            const priceInput = document.getElementById('billCustomPrice');
+            const nameInput = document.getElementById('billCustomName');
+            if (sizeContainer) sizeContainer.style.display = operation === 'discount' ? 'none' : '';
+            if (priceInput) priceInput.placeholder = operation === 'discount' ? 'قيمة الخصم لكل وحدة' : 'سعر الوحدة';
+            if (nameInput) nameInput.placeholder = operation === 'discount' ? 'اسم الخصم (مثال: خصم نقدي)' : 'اسم الفئة (مثال: بنطلون دبل ابيض)';
         }
 
         function addBillItem() {
@@ -3314,14 +3325,19 @@
             let unitPrice, displayCategory, displaySize;
 
             if (isCustom) {
+                const isDiscount = document.getElementById('billCustomOperation')?.value === 'discount';
                 const customSize = document.getElementById('billCustomSize')?.value;
                 const customPrice = sanitizeNumericInput(document.getElementById('billCustomPrice')?.value, 0);
                 const customName = sanitizeTextInput(document.getElementById('billCustomName')?.value?.trim() || '');
-                if (!customPrice || customPrice <= 0) return showToast('الرجاء إدخال سعر الوحدة', 'error');
+                if (!customPrice || customPrice <= 0) return showToast(isDiscount ? 'الرجاء إدخال قيمة الخصم' : 'الرجاء إدخال سعر الوحدة', 'error');
                 if (!customName) return showToast('الرجاء إدخال اسم الفئة', 'error');
-                unitPrice = customPrice;
-                displayCategory = customName;
-                displaySize = sanitizeTextInput(customSize || '—');
+                if (isDiscount) {
+                    const currentTotal = appState.billItems.reduce((sum, item) => sum + item.total, 0);
+                    if (customPrice * quantity > currentTotal) return showToast('لا يمكن أن يتجاوز الخصم إجمالي الفاتورة', 'error');
+                }
+                unitPrice = isDiscount ? -customPrice : customPrice;
+                displayCategory = isDiscount ? `خصم - ${customName}` : customName;
+                displaySize = isDiscount ? '—' : sanitizeTextInput(customSize || '—');
             } else {
                 const size = parseInt(document.getElementById('billSize').value);
                 if (!size) return showToast('الرجاء اختيار المقاس', 'error');
@@ -3349,7 +3365,8 @@
                 if (currentIdx >= 0 && currentIdx < modelSizes.length - 1) nextSize = modelSizes[currentIdx + 1];
             }
             const customNamePersist = isCustom ? sanitizeTextInput(document.getElementById('billCustomName')?.value?.trim() || '') : '';
-            appState.lastBillInput = { category, size: nextSize, quantity, customName: customNamePersist };
+            const customOperation = isCustom ? document.getElementById('billCustomOperation')?.value : undefined;
+            appState.lastBillInput = { category, size: nextSize, quantity, customName: customNamePersist, customOperation };
             render();
         }
 
@@ -4830,16 +4847,22 @@
                                     <input type="number" id="billQuantity" min="0.01" step="0.01" placeholder="الكمية" value="${lastInput.quantity || ''}" class="px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
                                     <button onclick="addBillItem();" class="px-8 py-3 rounded-lg font-semibold text-white text-lg" style="background-color: ${config.accent_color};">إضافة</button>
                                 </div>
-                                <div id="billCustomRow" class="grid grid-cols-1 md:grid-cols-3 gap-4 ${lastInput.category === 'مخصص' ? '' : 'hidden'}">
-                                    <select id="billCustomSize" class="px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
-                                        <option value="" ${lastInput.size === '' ? 'selected' : ''}>—</option>
-                                        ${customSizeOptions.map(s => `<option value="${s}" ${lastInput.size === s ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
+                                <div id="billCustomRow" class="grid grid-cols-1 md:grid-cols-4 gap-4 ${lastInput.category === 'مخصص' ? '' : 'hidden'}">
+                                    <select id="billCustomOperation" onchange="onBillCustomOperationChange()" class="px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                        <option value="add" ${lastInput.customOperation !== 'discount' ? 'selected' : ''}>إضافة مبلغ</option>
+                                        <option value="discount" ${lastInput.customOperation === 'discount' ? 'selected' : ''}>خصم من الإجمالي</option>
                                     </select>
+                                    <div id="billCustomSizeContainer" style="display: ${lastInput.customOperation === 'discount' ? 'none' : ''};">
+                                        <select id="billCustomSize" class="w-full px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                            <option value="" ${lastInput.size === '' ? 'selected' : ''}>—</option>
+                                            ${customSizeOptions.map(s => `<option value="${s}" ${lastInput.size === s ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
+                                        </select>
+                                    </div>
                                     <input type="number" id="billQuantityCustom" min="0.01" step="0.01" placeholder="الكمية" value="${lastInput.quantity || ''}" class="px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
-                                    <input type="number" id="billCustomPrice" min="0.01" step="0.01" placeholder="سعر الوحدة" class="px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                    <input type="number" id="billCustomPrice" min="0.01" step="0.01" placeholder="${lastInput.customOperation === 'discount' ? 'قيمة الخصم لكل وحدة' : 'سعر الوحدة'}" class="px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
                                 </div>
                                 <div id="billCustomNameRow" class="grid grid-cols-1 md:grid-cols-4 gap-4 ${lastInput.category === 'مخصص' ? '' : 'hidden'}">
-                                    <input type="text" id="billCustomName" placeholder="اسم الفئة (مثال: بنطلون دبل ابيض)" value="${escapeHtml(lastInput.customName || '')}" class="px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                    <input type="text" id="billCustomName" placeholder="${lastInput.customOperation === 'discount' ? 'اسم الخصم (مثال: خصم نقدي)' : 'اسم الفئة (مثال: بنطلون دبل ابيض)'}" value="${escapeHtml(lastInput.customName || '')}" class="px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};">
                                     <button onclick="addBillItem();" class="px-8 py-3 rounded-lg font-semibold text-white text-lg" style="background-color: ${config.accent_color};">إضافة</button>
                                 </div>
                             </div>

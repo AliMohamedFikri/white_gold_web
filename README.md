@@ -92,7 +92,7 @@ Full CRUD management for pricing matrices used in bill generation.
 Complete billing workflow from creation to delivery.
 
 - **3-step bill creation flow:** select pricing model → enter client name → add items
-- Standard items (pulled from pricing model) and custom one-off line items
+- Standard items (pulled from pricing model) and custom one-off line items, with optional custom discounts that reduce the invoice total
 - Bill archive with sortable table
 - View, edit, delete bills
 - Print via native browser print with print-optimized CSS
@@ -237,6 +237,7 @@ white_gold_web/
 ```
 
 Bill items use a compact format (`c`/`s`/`q`/`p` for standard items, `n`/`s`/`q`/`p` for custom items) to minimize Drive storage.
+Custom items with a negative unit price represent discounts; for example, `{ "n": "خصم - خصم نقدي", "s": -1, "q": 1, "p": -300 }` applies a 300 جنيه reduction.
 
 ---
 
