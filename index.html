@@ -120,19 +120,27 @@
         }
 
         .fade-in {
-            animation: fadeIn 0.5s ease-in;
+            animation: fadeIn 0.16s ease-out;
         }
 
         @keyframes fadeIn {
             from {
-                opacity: 0;
-                transform: translateY(20px);
+                opacity: 0.9;
+                transform: translateY(5px);
             }
 
             to {
                 opacity: 1;
                 transform: translateY(0);
             }
+        }
+
+        .wg-no-animate .fade-in,
+        .wg-no-animate .stagger-item {
+            animation: none !important;
+            opacity: 1 !important;
+            transform: none !important;
+            filter: none !important;
         }
 
         .loading-spinner {
@@ -546,22 +554,20 @@
 
         @keyframes staggerFadeIn {
             from {
-                opacity: 0;
-                transform: translateY(30px) scale(0.96);
-                filter: blur(4px);
+                opacity: 0.88;
+                transform: translateY(6px);
             }
 
             to {
                 opacity: 1;
-                transform: translateY(0) scale(1);
-                filter: blur(0);
+                transform: translateY(0);
             }
         }
 
         .stagger-item {
-            opacity: 0;
-            animation: staggerFadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-            animation-delay: calc(var(--stagger-index, 0) * 100ms);
+            opacity: 1;
+            animation: staggerFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+            animation-delay: calc(var(--stagger-index, 0) * 35ms);
         }
 
         .size-badge-neo {
@@ -2174,11 +2180,32 @@
                 || (appState.viewingModel?.__backendId === modelId ? appState.viewingModel : null);
         }
 
-        function refreshViewModelPreview(modelId) {
+        function getModelPreviewSig(model) {
+            if (!model) return '';
+            const meta = resolveModelExportMeta(model);
+            const theme = getModelTheme(model.pricingModelName);
+            const fontsLoaded = (typeof document !== 'undefined' && document.fonts?.status === 'loaded') ? '1' : '0';
+            return JSON.stringify({
+                id: model.__backendId,
+                u: model.updatedAt || '',
+                n: model.pricingModelName || '',
+                d: model.data,
+                s: model.sizes,
+                unit: model.unitSystem || '',
+                meta,
+                themeKey: theme?.key || '',
+                f: fontsLoaded
+            });
+        }
+
+        function refreshViewModelPreview(modelId, force = false) {
             const model = findPricingModelById(modelId);
             const canvas = document.getElementById(`vm-preview-canvas-${modelId}`);
             if (!model || !canvas) return;
+            const sig = getModelPreviewSig(model);
+            if (!force && canvas.dataset.previewSig === sig && canvas.width > 0) return;
             drawModelToCanvas(model, { canvas, dpr: 2 });
+            canvas.dataset.previewSig = sig;
             const badge = document.getElementById(`vm-layout-badge-${modelId}`);
             if (badge) {
                 const mode = canvas.dataset.layoutMode;
@@ -2231,11 +2258,310 @@
         // innerHTML rebuild, causing visible flicker.
         // ============================================================
         let _renderPending = false;
-
-        // IMPROVED #3: Guard render() until templates are ready.
-        // Previously: render() could be called before bill templates
-        // finished loading, showing broken UI for ~200ms.
         let _appReady = false;
+        let _lastShellMode = null;
+        let _lastViewRouteKey = null;
+
+        function getViewRouteKey() {
+            if (appState.currentView === 'landing') return 'landing';
+            if (!appState.isAuthenticated) return 'login';
+            const v = appState.currentView || 'dashboard';
+            if (v === 'pricing') {
+                if (appState.editingModel) return `pricing:edit:${appState.editingModel.__backendId || 'tmp'}`;
+                if (appState.pricingViewMode === 'create') return 'pricing:create';
+                return 'pricing:list';
+            }
+            if (v === 'viewModel') return `viewModel:${appState.viewingModel?.__backendId || ''}`;
+            if (v === 'newBill') return `newBill:${appState.billStep || 'clientName'}:${appState.editingBillId || 'new'}`;
+            if (v === 'viewBill') return `viewBill:${appState.currentBill?.__backendId || ''}`;
+            if (v === 'viewCustomer') return `viewCustomer:${appState.viewingCustomerId || ''}`;
+            return v;
+        }
+
+        function _getMorphNodeKey(node) {
+            if (!node || node.nodeType !== 1) return '';
+            if (node.id) return '#' + node.id;
+            const morphKey = node.getAttribute?.('data-morph-key');
+            if (morphKey) return 'k:' + morphKey;
+            if (node.classList?.contains('modal-overlay')) return 'modal-overlay';
+            return '';
+        }
+
+        function _canMorphNodes(oldNode, newNode) {
+            if (!oldNode || !newNode) return false;
+            if (oldNode.nodeType !== newNode.nodeType) return false;
+            if (oldNode.nodeType !== 1) return true;
+            if (oldNode.tagName !== newNode.tagName) return false;
+            const oldKey = _getMorphNodeKey(oldNode);
+            const newKey = _getMorphNodeKey(newNode);
+            if (oldKey || newKey) return oldKey === newKey;
+            return true;
+        }
+
+        function _syncElementAttributes(oldEl, newEl, activeEl) {
+            const isActive = oldEl === activeEl;
+            const isCanvas = oldEl.tagName === 'CANVAS';
+            const oldAttrs = oldEl.attributes;
+            for (let i = oldAttrs.length - 1; i >= 0; i--) {
+                const attrName = oldAttrs[i].name;
+                if (isCanvas && (attrName === 'width' || attrName === 'height' || attrName === 'data-preview-sig')) continue;
+                if (!newEl.hasAttribute(attrName)) {
+                    if (attrName === 'value' && isActive) continue;
+                    oldEl.removeAttribute(attrName);
+                }
+            }
+            const newAttrs = newEl.attributes;
+            for (let i = 0; i < newAttrs.length; i++) {
+                const { name, value } = newAttrs[i];
+                if (isCanvas && (name === 'width' || name === 'height' || name === 'data-preview-sig')) continue;
+                if (name === 'value' && isActive) continue;
+                if (oldEl.getAttribute(name) !== value) {
+                    oldEl.setAttribute(name, value);
+                }
+            }
+
+            if (oldEl.tagName === 'INPUT') {
+                if (!isActive) {
+                    if (oldEl.type === 'checkbox' || oldEl.type === 'radio') {
+                        const shouldCheck = newEl.hasAttribute('checked');
+                        if (oldEl.checked !== shouldCheck) oldEl.checked = shouldCheck;
+                    } else if (newEl.hasAttribute('value')) {
+                        const targetVal = newEl.getAttribute('value') ?? '';
+                        if (oldEl.value !== targetVal) oldEl.value = targetVal;
+                    }
+                }
+            } else if (oldEl.tagName === 'TEXTAREA') {
+                if (!isActive && newEl.textContent !== oldEl.defaultValue) {
+                    oldEl.defaultValue = newEl.textContent;
+                    if (oldEl.value !== newEl.textContent) oldEl.value = newEl.textContent;
+                }
+            }
+        }
+
+        function _morphNode(oldNode, newNode, activeEl) {
+            if (oldNode.nodeType !== 1) {
+                if (oldNode.nodeValue !== newNode.nodeValue) {
+                    oldNode.nodeValue = newNode.nodeValue;
+                }
+                return;
+            }
+
+            // Keep live canvas bitmaps intact during in-place morphs
+            if (oldNode.tagName === 'CANVAS' && oldNode.id && oldNode.id === newNode.id) {
+                _syncElementAttributes(oldNode, newNode, activeEl);
+                return;
+            }
+
+            _syncElementAttributes(oldNode, newNode, activeEl);
+            _morphChildNodes(oldNode, newNode, activeEl);
+
+            if (oldNode.tagName === 'SELECT' && oldNode !== activeEl) {
+                const targetVal = newNode.value;
+                if (oldNode.value !== targetVal) oldNode.value = targetVal;
+            }
+        }
+
+        function _morphChildNodes(targetParent, sourceParent, activeEl) {
+            const nextNodes = Array.from(sourceParent.childNodes);
+            for (let i = 0; i < nextNodes.length; i++) {
+                const newChild = nextNodes[i];
+                let oldChild = targetParent.childNodes[i];
+
+                if (!oldChild) {
+                    targetParent.appendChild(newChild.cloneNode(true));
+                    continue;
+                }
+
+                if (_canMorphNodes(oldChild, newChild)) {
+                    _morphNode(oldChild, newChild, activeEl);
+                    continue;
+                }
+
+                // Look ahead in existing nodes for a matching node to move/reuse
+                let foundOldIdx = -1;
+                const newKey = _getMorphNodeKey(newChild);
+                if (newKey) {
+                    for (let j = i + 1; j < targetParent.childNodes.length; j++) {
+                        if (_canMorphNodes(targetParent.childNodes[j], newChild)) {
+                            foundOldIdx = j;
+                            break;
+                        }
+                    }
+                }
+
+                if (foundOldIdx >= 0) {
+                    const matchedOld = targetParent.childNodes[foundOldIdx];
+                    targetParent.insertBefore(matchedOld, oldChild);
+                    _morphNode(matchedOld, newChild, activeEl);
+                    continue;
+                }
+
+                // Check if oldChild belongs to a later new sibling (e.g., modal inserted before page)
+                let oldNeededLater = false;
+                for (let k = i + 1; k < nextNodes.length; k++) {
+                    if (_canMorphNodes(oldChild, nextNodes[k])) {
+                        oldNeededLater = true;
+                        break;
+                    }
+                }
+
+                if (oldNeededLater) {
+                    targetParent.insertBefore(newChild.cloneNode(true), oldChild);
+                } else {
+                    const oldKey = _getMorphNodeKey(oldChild);
+                    const isStaleWhitespace = oldChild.nodeType === 3 && !(oldChild.nodeValue || '').trim()
+                        && newChild.nodeType === 1 && targetParent.childNodes.length > nextNodes.length;
+                    if (oldKey || isStaleWhitespace) {
+                        targetParent.removeChild(oldChild);
+                        i--;
+                        continue;
+                    }
+                    const replacement = newChild.cloneNode(true);
+                    targetParent.replaceChild(replacement, oldChild);
+                }
+            }
+
+            while (targetParent.childNodes.length > nextNodes.length) {
+                targetParent.removeChild(targetParent.lastChild);
+            }
+        }
+
+        function morphHtmlInto(targetParent, html, options = {}) {
+            if (!targetParent) return;
+            const parserEl = document.createElement(targetParent.tagName === 'BODY' ? 'div' : targetParent.tagName);
+            parserEl.innerHTML = html;
+
+            const savedMainScrollTop = targetParent.scrollTop;
+            const savedMainScrollLeft = targetParent.scrollLeft;
+
+            const modalPanels = [];
+            targetParent.querySelectorAll('.modal-panel').forEach((panel, idx) => {
+                modalPanels.push({ idx, top: panel.scrollTop, left: panel.scrollLeft });
+            });
+            const horizTables = [];
+            targetParent.querySelectorAll('.overflow-x-auto').forEach((el, idx) => {
+                if (el.scrollLeft !== 0) horizTables.push({ idx, left: el.scrollLeft });
+            });
+
+            const activeEl = document.activeElement && targetParent.contains(document.activeElement)
+                ? document.activeElement
+                : null;
+            let selStart = null, selEnd = null;
+            if (activeEl && typeof activeEl.selectionStart === 'number') {
+                try { selStart = activeEl.selectionStart; selEnd = activeEl.selectionEnd; } catch (_) {}
+            }
+
+            _morphChildNodes(targetParent, parserEl, activeEl);
+
+            if (options.preserveScroll !== false) {
+                if (targetParent.scrollTop !== savedMainScrollTop) targetParent.scrollTop = savedMainScrollTop;
+                if (targetParent.scrollLeft !== savedMainScrollLeft) targetParent.scrollLeft = savedMainScrollLeft;
+
+                const nextPanels = targetParent.querySelectorAll('.modal-panel');
+                modalPanels.forEach(({ idx, top, left }) => {
+                    if (nextPanels[idx]) {
+                        nextPanels[idx].scrollTop = top;
+                        nextPanels[idx].scrollLeft = left;
+                    }
+                });
+                const nextHoriz = targetParent.querySelectorAll('.overflow-x-auto');
+                horizTables.forEach(({ idx, left }) => {
+                    if (nextHoriz[idx]) nextHoriz[idx].scrollLeft = left;
+                });
+            }
+
+            if (activeEl && activeEl.isConnected) {
+                if (document.activeElement !== activeEl) {
+                    try { activeEl.focus({ preventScroll: true }); } catch (_) {}
+                }
+                if (selStart !== null && typeof activeEl.setSelectionRange === 'function') {
+                    try { activeEl.setSelectionRange(selStart, selEnd ?? selStart); } catch (_) {}
+                }
+            }
+        }
+
+        function syncReauthBannerDom() {
+            const slot = document.getElementById('wg-reauth-slot');
+            if (!slot) return;
+            const nextState = _driveAuthExpired ? 'true' : 'false';
+            if (slot.dataset.authExpired === nextState) return;
+            slot.dataset.authExpired = nextState;
+            slot.innerHTML = _driveAuthExpired ? `
+                <div class="reauth-banner no-print mx-4 md:mx-8 mt-4">
+                    <div style="font-size:14px; color: #92400e;">
+                        <strong>انتهت صلاحية جلسة Google Drive.</strong>
+                        البيانات الجديدة تُحفظ محلياً فقط حتى تسجيل الدخول مجدداً.
+                    </div>
+                    <button onclick="signInWithGoogle();" class="shrink-0 px-4 py-2 rounded-lg font-bold text-white text-sm" style="background: #d97706;">
+                        تسجيل الدخول مجدداً
+                    </button>
+                </div>` : '';
+        }
+
+        function syncDashboardShell() {
+            const shell = document.getElementById('wg-dashboard-shell');
+            if (!shell) return;
+            const config = window.elementSdk?.config || defaultConfig;
+            if (shell.style.backgroundColor !== config.background_color) {
+                shell.style.backgroundColor = config.background_color;
+            }
+
+            const sidebar = document.getElementById('wg-sidebar');
+            if (sidebar) {
+                if (appState.isSidebarOpen) {
+                    sidebar.classList.add('translate-x-0');
+                    sidebar.classList.remove('translate-x-full', 'md:translate-x-0');
+                } else {
+                    sidebar.classList.remove('translate-x-0');
+                    sidebar.classList.add('translate-x-full', 'md:translate-x-0');
+                }
+            }
+
+            const backdrop = document.getElementById('wg-sidebar-backdrop');
+            if (backdrop) {
+                backdrop.classList.toggle('hidden', !appState.isSidebarOpen);
+            }
+
+            const toggleBtn = document.getElementById('wg-mobile-sidebar-toggle');
+            const openFlag = appState.isSidebarOpen ? 'true' : 'false';
+            if (toggleBtn && toggleBtn.dataset.open !== openFlag) {
+                toggleBtn.dataset.open = openFlag;
+                toggleBtn.innerHTML = appState.isSidebarOpen ? WGIcon('close') : WGIcon('menu');
+            }
+
+            const companyName = appState.companySettings?.name || '';
+            const mobileNameEl = document.getElementById('wg-mobile-company-name');
+            if (mobileNameEl && mobileNameEl.textContent !== companyName) mobileNameEl.textContent = companyName;
+            const sidebarNameEl = document.getElementById('wg-sidebar-company-name');
+            if (sidebarNameEl && sidebarNameEl.textContent !== companyName) sidebarNameEl.textContent = companyName;
+
+            const logoSrc = getLogoSource();
+            ['wg-mobile-logo', 'wg-sidebar-logo'].forEach(id => {
+                const img = document.getElementById(id);
+                if (img && img.getAttribute('src') !== logoSrc) img.setAttribute('src', logoSrc);
+            });
+
+            if (typeof DASHBOARD_NAV_ITEMS !== 'undefined') {
+                DASHBOARD_NAV_ITEMS.forEach(item => {
+                    const btn = shell.querySelector(`button[data-nav-view="${item.view}"]`);
+                    if (!btn) return;
+                    const isActive = isDashboardNavItemActive(item.view);
+                    const activeStr = isActive ? 'true' : 'false';
+                    if (btn.dataset.active === activeStr) return;
+                    btn.dataset.active = activeStr;
+                    btn.className = `w-full text-right px-4 py-3 rounded-xl font-semibold transition-all flex items-center gap-3 ${isActive ? 'bg-white shadow-lg' : 'text-white hover:bg-white/15'}`;
+                    btn.style.cssText = isActive ? `color: ${item.color}; background: white; box-shadow: 0 4px 16px rgba(0,0,0,0.1)` : '';
+                    const iconSpan = btn.querySelector('[data-nav-icon]');
+                    if (iconSpan) {
+                        iconSpan.className = `inline-flex items-center justify-center w-7 h-7 rounded-lg ${isActive ? '' : 'bg-white/10'}`;
+                        iconSpan.style.background = isActive ? `${item.color}15` : '';
+                        iconSpan.innerHTML = WGIcon(item.icon, 18, isActive ? item.color : 'white');
+                    }
+                });
+            }
+
+            syncReauthBannerDom();
+        }
 
         function render() {
             if (_renderPending) return; // already queued
@@ -2247,27 +2573,64 @@
             });
         }
 
-        // The actual render logic, extracted so it can be called
-        // directly once during init (after _appReady = true).
+        // Persistent-shell + DOM-morphing render pipeline:
+        // preserves scroll position, sidebar/layout continuity, and editor focus.
         function _doRender() {
             const app = document.getElementById('app');
             if (!app) return;
 
-            if (appState.currentView === 'landing') {
-                app.innerHTML = renderLanding();
+            const targetShellMode = appState.currentView === 'landing'
+                ? 'landing'
+                : (!appState.isAuthenticated ? 'login' : 'dashboard');
+            const routeKey = getViewRouteKey();
+
+            if (targetShellMode === 'landing' || targetShellMode === 'login') {
+                const nextHtml = targetShellMode === 'landing' ? renderLanding() : renderLogin();
+                if (_lastShellMode === targetShellMode && app.firstElementChild) {
+                    app.classList.add('wg-no-animate');
+                    morphHtmlInto(app, nextHtml, { preserveScroll: true });
+                } else {
+                    app.classList.remove('wg-no-animate');
+                    app.innerHTML = nextHtml;
+                    _lastShellMode = targetShellMode;
+                    _lastViewRouteKey = routeKey;
+                }
                 return;
             }
 
-            if (!appState.isAuthenticated) {
-                app.innerHTML = renderLogin();
-            } else {
-                app.innerHTML = renderDashboardLayout();
+            const existingShell = document.getElementById('wg-dashboard-shell');
+            const existingScroll = document.getElementById('wg-main-scroll');
+
+            if (_lastShellMode !== 'dashboard' || !existingShell || !existingScroll) {
+                app.classList.remove('wg-no-animate');
+                app.innerHTML = renderDashboardLayout(renderCurrentView());
+                _lastShellMode = 'dashboard';
+                _lastViewRouteKey = routeKey;
                 attachEventListeners();
-                if (appState.currentView === 'viewBill' && appState.currentBill && typeof scheduleBillPngPreload === 'function') {
-                    scheduleBillPngPreload();
+            } else {
+                syncDashboardShell();
+                const nextViewHtml = renderCurrentView();
+                const isViewTransition = routeKey !== _lastViewRouteKey;
+                if (isViewTransition) {
+                    existingScroll.classList.remove('wg-no-animate');
+                    existingScroll.innerHTML = nextViewHtml;
+                    existingScroll.scrollTop = 0;
+                    existingScroll.scrollLeft = 0;
+                    _lastViewRouteKey = routeKey;
+                } else {
+                    existingScroll.classList.add('wg-no-animate');
+                    morphHtmlInto(existingScroll, nextViewHtml, { preserveScroll: true });
+                    if (appState.currentView === 'bills') {
+                        const billSearchEl = document.getElementById('billSearch');
+                        if (billSearchEl && billSearchEl.value) filterBills();
+                    }
                 }
+                attachEventListeners();
             }
 
+            if (appState.currentView === 'viewBill' && appState.currentBill && typeof scheduleBillPngPreload === 'function') {
+                scheduleBillPngPreload();
+            }
         }
 
         function setupImageFallback(imgElement, productName) {
@@ -2518,8 +2881,13 @@
         let _driveAuthExpired = false;
 
         function handleDriveAuthError() {
+            if (_driveAuthExpired) return;
             _driveAuthExpired = true;
-            render(); // banner will appear in dashboard layout
+            if (document.getElementById('wg-reauth-slot')) {
+                syncReauthBannerDom(); // insert banner in-place without resetting active view
+            } else {
+                render();
+            }
         }
 
         async function findOrCreateDriveFile() {
@@ -4424,7 +4792,6 @@
                 showToast('حدث خطأ: ' + err.message, 'error');
             } finally {
                 if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
-                requestAnimationFrame(() => refreshViewModelPreview(modelId));
             }
         }
 
@@ -4946,8 +5313,6 @@
                 showToast('حدث خطأ أثناء المشاركة: ' + msg, 'error');
             } finally {
                 setLoading('sharing', false);
-                // Ensure the DOM re-renders after a share (page may have been backgrounded)
-                requestAnimationFrame(() => render());
             }
         }
 
@@ -5140,7 +5505,6 @@
                 showToast('حدث خطأ أثناء تصدير الصورة', 'error');
             } finally {
                 setLoading('sharingImage', false);
-                requestAnimationFrame(() => render());
             }
         }
 
@@ -5221,8 +5585,10 @@
         }
 
         function setLoading(key, isLoading) {
-            appState.loadingStates[key] = isLoading;
-            render(); // Now debounced — multiple rapid calls collapse into one frame update
+            const nextState = Boolean(isLoading);
+            if (Boolean(appState.loadingStates[key]) === nextState) return;
+            appState.loadingStates[key] = nextState;
+            render();
         }
 
         function isLoading(key) { return appState.loadingStates[key] || false; }
@@ -5235,7 +5601,14 @@
             setTimeout(() => { toast.style.opacity = '0'; toast.style.transition = 'opacity 0.3s ease'; setTimeout(() => toast.remove(), 300); }, 3000);
         }
 
-        function toggleSidebar() { appState.isSidebarOpen = !appState.isSidebarOpen; render(); }
+        function toggleSidebar() {
+            appState.isSidebarOpen = !appState.isSidebarOpen;
+            if (document.getElementById('wg-dashboard-shell')) {
+                syncDashboardShell();
+            } else {
+                render();
+            }
+        }
         function toggleMobileMenu() { appState.isMobileMenuOpen = !appState.isMobileMenuOpen; render(); }
 
         // ============================================================
@@ -5451,11 +5824,24 @@
                 </div>`;
         }
 
-        function renderDashboardLayout() {
+        const DASHBOARD_NAV_ITEMS = [
+            { view: 'landing', icon: 'home', label: 'الصفحة الرئيسية', color: '#10b981' },
+            { view: 'dashboard', icon: 'dashboard', label: 'لوحة التحكم', color: '#667eea' },
+            { view: 'pricing', icon: 'pricing', label: 'إدارة الأسعار', color: '#f59e0b' },
+            { view: 'bills', icon: 'bills', label: 'الفواتير', color: '#7c3aed' },
+            { view: 'customers', icon: 'user', label: 'العملاء', color: '#0ea5e9' },
+            { view: 'storage', icon: 'storage', label: 'التخزين', color: '#3b82f6' },
+            { view: 'settings', icon: 'settings', label: 'الإعدادات', color: '#64748b' }
+        ];
+
+        function isDashboardNavItemActive(itemView) {
+            return appState.currentView === itemView || (itemView === 'customers' && appState.currentView === 'viewCustomer');
+        }
+
+        function renderDashboardLayout(initialViewHtml = null) {
             const config = window.elementSdk?.config || defaultConfig;
             const sidebarClasses = appState.isSidebarOpen ? "translate-x-0" : "translate-x-full md:translate-x-0";
 
-            // IMPROVED #4: Re-auth banner rendered inside layout when Drive token expired
             const reauthBanner = _driveAuthExpired ? `
                 <div class="reauth-banner no-print mx-4 md:mx-8 mt-4">
                     <div style="font-size:14px; color: #92400e;">
@@ -5468,41 +5854,41 @@
                 </div>` : '';
 
             return `
-                <div class="h-full w-full flex flex-col md:flex-row relative overflow-hidden" style="background-color: ${config.background_color};">
-                    <div class="md:hidden w-full p-4 flex justify-between items-center shadow-md z-30 relative no-print" style="background: linear-gradient(135deg, ${config.primary_color} 0%, #7c3aed 50%, ${config.secondary_color} 100%);">
-                        <button onclick="toggleSidebar()" class="text-white text-2xl">${appState.isSidebarOpen ? WGIcon('close') : WGIcon('menu')}</button>
+                <div id="wg-dashboard-shell" data-shell-mode="dashboard" class="h-full w-full flex flex-col md:flex-row relative overflow-hidden" style="background-color: ${config.background_color};">
+                    <div id="wg-mobile-header" class="md:hidden w-full p-4 flex justify-between items-center shadow-md z-30 relative no-print" style="background: linear-gradient(135deg, ${config.primary_color} 0%, #7c3aed 50%, ${config.secondary_color} 100%);">
+                        <button id="wg-mobile-sidebar-toggle" data-open="${appState.isSidebarOpen ? 'true' : 'false'}" onclick="toggleSidebar()" class="text-white text-2xl">${appState.isSidebarOpen ? WGIcon('close') : WGIcon('menu')}</button>
                         <div class="flex items-center gap-2">
                             <div class="h-8 flex items-center justify-center p-[2px] bg-white rounded cursor-pointer hover:shadow-md transition-all" onclick="appState.currentView = 'landing'; render();" title="الصفحة الرئيسية">
-                                <img src="${getLogoSource()}" alt="Logo" class="h-full w-auto object-contain" />
+                                <img id="wg-mobile-logo" src="${getLogoSource()}" alt="Logo" class="h-full w-auto object-contain" />
                             </div>
-                            <span class="text-white font-bold text-lg">${escapeHtml(appState.companySettings.name)}</span>
+                            <span id="wg-mobile-company-name" class="text-white font-bold text-lg">${escapeHtml(appState.companySettings.name)}</span>
                         </div>
                     </div>
 
-                    ${appState.isSidebarOpen ? `<div class="fixed inset-0 bg-black bg-opacity-50 z-40 md:hidden" onclick="toggleSidebar()"></div>` : ''}
+                    <div id="wg-sidebar-backdrop" class="fixed inset-0 bg-black bg-opacity-50 z-40 md:hidden ${appState.isSidebarOpen ? '' : 'hidden'}" onclick="toggleSidebar()"></div>
 
-                    <div class="fixed inset-y-0 right-0 z-50 w-64 h-full shadow-2xl no-print transition-transform duration-300 ease-in-out md:relative md:block ${sidebarClasses} glass-sidebar">
+                    <div id="wg-sidebar" class="fixed inset-y-0 right-0 z-50 w-64 h-full shadow-2xl no-print transition-transform duration-300 ease-in-out md:relative md:block ${sidebarClasses} glass-sidebar">
                         <div class="p-6 h-full overflow-y-auto flex flex-col">
                             <div class="flex items-center justify-between gap-3 mb-8">
                                 <div class="flex items-center gap-3">
                                     <div class="h-12 flex items-center justify-center p-1 bg-white rounded cursor-pointer hover:shadow-md transition-all" onclick="appState.currentView = 'landing'; render();" title="الصفحة الرئيسية">
-                                        <img src="${getLogoSource()}" alt="Logo" class="h-full w-auto object-contain" />
+                                        <img id="wg-sidebar-logo" src="${getLogoSource()}" alt="Logo" class="h-full w-auto object-contain" />
                                     </div>
                                     <div class="text-white">
                                         <h2 class="font-bold text-lg">لوحة الإدارة</h2>
-                                        <p class="text-sm opacity-90">${escapeHtml(appState.companySettings.name)}</p>
+                                        <p id="wg-sidebar-company-name" class="text-sm opacity-90">${escapeHtml(appState.companySettings.name)}</p>
                                     </div>
                                 </div>
                                 <button onclick="toggleSidebar()" class="md:hidden text-white text-xl">${WGIcon('close')}</button>
                             </div>
                             <nav class="space-y-1.5 flex-1">
-                                ${[{view:'landing', icon:'home', label:'الصفحة الرئيسية', color:'#10b981'}, {view:'dashboard', icon:'dashboard', label:'لوحة التحكم', color:'#667eea'}, {view:'pricing', icon:'pricing', label:'إدارة الأسعار', color:'#f59e0b'}, {view:'bills', icon:'bills', label:'الفواتير', color:'#7c3aed'}, {view:'customers', icon:'user', label:'العملاء', color:'#0ea5e9'}, {view:'storage', icon:'storage', label:'التخزين', color:'#3b82f6'}, {view:'settings', icon:'settings', label:'الإعدادات', color:'#64748b'}].map(item => {
-                                    const isActive = appState.currentView === item.view || (item.view === 'customers' && appState.currentView === 'viewCustomer');
+                                ${DASHBOARD_NAV_ITEMS.map(item => {
+                                    const isActive = isDashboardNavItemActive(item.view);
                                     return `
-                                    <button onclick="appState.currentView = '${item.view}'; appState.isSidebarOpen = false; render();"
+                                    <button data-nav-view="${item.view}" data-active="${isActive ? 'true' : 'false'}" onclick="appState.currentView = '${item.view}'; appState.isSidebarOpen = false; render();"
                                         class="w-full text-right px-4 py-3 rounded-xl font-semibold transition-all flex items-center gap-3 ${isActive ? 'bg-white shadow-lg' : 'text-white hover:bg-white/15'}"
                                         style="${isActive ? `color: ${item.color}; background: white; box-shadow: 0 4px 16px rgba(0,0,0,0.1)` : ''}">
-                                        <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg ${isActive ? '' : 'bg-white/10'}" style="${isActive ? `background: ${item.color}15;` : ''}">${WGIcon(item.icon, 18, isActive ? item.color : 'white')}</span>
+                                        <span data-nav-icon class="inline-flex items-center justify-center w-7 h-7 rounded-lg ${isActive ? '' : 'bg-white/10'}" style="${isActive ? `background: ${item.color}15;` : ''}">${WGIcon(item.icon, 18, isActive ? item.color : 'white')}</span>
                                         <span>${item.label}</span>
                                     </button>`;
                                 }).join('')}
@@ -5522,9 +5908,9 @@
                             <div class="mesh-blob mesh-blob-2"></div>
                             <div class="mesh-blob mesh-blob-3"></div>
                         </div>
-                        ${reauthBanner}
-                        <div class="flex-1 overflow-auto p-4 md:p-8 relative z-10">
-                            ${renderCurrentView()}
+                        <div id="wg-reauth-slot" data-auth-expired="${_driveAuthExpired ? 'true' : 'false'}">${reauthBanner}</div>
+                        <div id="wg-main-scroll" class="flex-1 overflow-auto p-4 md:p-8 relative z-10">
+                            ${initialViewHtml !== null ? initialViewHtml : renderCurrentView()}
                         </div>
                     </div>
                 </div>`;
@@ -5542,7 +5928,7 @@
             const storageLabel = appState.storageMode === 'drive' ? 'مزامنة Google Drive' : 'مزامنة محلية';
 
             const analysisHtml = appState.analysisMode ? `
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8 fade-in">
+                <div id="dashboard-analysis-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8 fade-in">
                     ${Object.entries(monthlyStats).map(([month, data]) => `
                         <div class="analysis-card p-5 rounded-2xl shadow-sm bg-white">
                             <h4 class="font-extrabold text-slate-800 mb-3 border-b pb-2">${escapeHtml(month)}</h4>
@@ -5615,7 +6001,7 @@
 
             requestAnimationFrame(() => {
                 refreshViewModelPreview(model.__backendId);
-                if (document.fonts?.ready) {
+                if (document.fonts?.ready && document.fonts.status !== 'loaded') {
                     document.fonts.ready.then(() => refreshViewModelPreview(model.__backendId));
                 }
             });
