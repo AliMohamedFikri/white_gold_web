@@ -16,27 +16,55 @@
 .bill-table tfoot td { padding: 14px 12px; }
 .bill-total-box {
     position: relative;
-    overflow: hidden;
-    background: #ffffff;
-    border: 1px solid #d1d5db;
-    border-radius: 18px;
-    padding: 20px 24px;
-    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+    background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%);
+    border: 1.5px solid #c7d2fe;
+    border-radius: 14px;
+    padding: 16px 20px;
 }
-.bill-total-box::after {
-    content: '';
-    position: absolute;
-    inset-inline-end: -32px;
-    inset-block-start: -32px;
-    width: 120px;
-    height: 120px;
-    border-radius: 9999px;
-    background: transparent;
-    pointer-events: none;
+.bill-total-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
 }
-.bill-total-label { font-size: clamp(1.25rem, 5.6vw, 2rem); font-weight: 800; color: #000000; margin-top: 2px; }
-.bill-total-value { font-size: clamp(2rem, 5.6vw, 3.6rem); line-height: 1; font-weight: 900; color: #000000; text-shadow: none; }
-.bill-total-currency { font-size: 0.82rem; font-weight: 700; color: #000000; margin-top: 6px; }
+.bill-total-label {
+    font-size: 1.3rem;
+    line-height: 1.35;
+    font-weight: 800;
+    color: #1e293b;
+    margin: 0;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.bill-total-amount-group {
+    text-align: left;
+    min-width: 0;
+}
+.bill-total-value {
+    font-size: 2.6rem;
+    line-height: 1.08;
+    font-weight: 800;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    direction: ltr;
+    display: inline-block;
+    margin: 0;
+}
+.bill-total-currency {
+    font-size: 0.9rem;
+    line-height: 1.3;
+    font-weight: 700;
+    color: #475569;
+    margin: 6px 0 0;
+}
+@media (max-width: 400px) {
+    .bill-total-box { padding: 14px 16px; }
+    .bill-total-row { gap: 12px; }
+    .bill-total-label { font-size: 1.15rem; }
+    .bill-total-value { font-size: 2.15rem; }
+    .bill-total-currency { font-size: 0.85rem; }
+}
 .bill-footer-line { border-top: 2px dashed #e2e8f0; }
 .bill-watermark { position: absolute; top: 20%; left: 20%; transform: translate(10%, 100px) rotate(-30deg); font-size: 4rem; opacity: 0.05; pointer-events: none; font-weight: 999; }
 
@@ -70,6 +98,10 @@
 }
 .pdf-capture-mode .bill-header { grid-template-columns: auto 1fr auto !important; gap: 1rem !important; align-items: center !important; }
 .pdf-capture-mode .bill-watermark { display: none; }
+.pdf-capture-mode .bill-total-box { padding: 18px 22px !important; box-shadow: none !important; }
+.pdf-capture-mode .bill-total-label { font-size: 1.35rem !important; }
+.pdf-capture-mode .bill-total-value { font-size: 2.75rem !important; line-height: 1.08 !important; }
+.pdf-capture-mode .bill-total-currency { font-size: 0.95rem !important; margin-top: 8px !important; }
 `;
 
     // Logo resolution: settings logo → preloaded logoDataUri → centralized global → resolved file path → inline fallback
@@ -216,11 +248,11 @@
                             </div>
 
                             <div class="bill-total-box">
-                                <div class="flex justify-between items-center">
+                                <div class="bill-total-row">
                                     <div class="relative z-10">
                                         <h3 class="bill-total-label">الإجمالي الكلي</h3>
                                     </div>
-                                    <div class="text-left relative z-10">
+                                    <div class="bill-total-amount-group relative z-10">
                                         <p class="bill-total-value">${formatBillNumber(bill.billTotal)}</p>
                                         <p class="bill-total-currency">جنيه مصري</p>
                                     </div>

@@ -10,11 +10,9 @@
 
 ## Overview
 
-The **White Gold Factory Management System** is a comprehensive single-page Arabic web application for clothing factory operations. Built with pure HTML, CSS, and JavaScript (no frameworks), it runs as a static site on GitHub Pages with Google Drive as the primary cloud storage layer and `localStorage` as a seamless offline fallback.
+The **White Gold Factory Management System** is a comprehensive single-page Arabic web application for clothing factory operations. Built with HTML, CSS, and vanilla JavaScript (no frontend framework), it can run as a static site (e.g., GitHub Pages) or via the bundled lightweight Express server (`server.js`), with Google Drive as the primary cloud storage layer and `localStorage` as an automatic offline fallback.
 
-The entire interface is fully RTL (right-to-left) and runs directly from `index.html` with zero backend infrastructure. It combines a public-facing landing page, an authenticated management dashboard, professional billing and invoicing, and extensive company branding options.
-
-**Zero-cost architecture:** GitHub Pages for hosting (free) + Google Drive API for storage (free tier) = no monthly fees.
+The entire interface is fully RTL (right-to-left) and runs from `index.html` with zero required database infrastructure. It combines a public-facing landing page, an authenticated management dashboard, pricing matrix tooling with cumulative adjustments, professional billing with PNG/PDF sharing and printing, customer management, and company branding options.
 
 ---
 
@@ -22,14 +20,17 @@ The entire interface is fully RTL (right-to-left) and runs directly from `index.
 
 | Layer | Technology |
 |-------|-----------|
-| Frontend | HTML5, CSS3, Vanilla JavaScript |
-| Styling | Tailwind CSS (CDN), Custom CSS (Glassmorphism, Mesh gradients, Animations) |
-| Hosting | GitHub Pages (static) |
+| Frontend | HTML5, CSS3, Vanilla JavaScript (`index.html`) |
+| Styling | Precompiled Tailwind CSS (`assets/css/tailwind.css`), Custom CSS (Glassmorphism, Mesh gradients, Animations) |
+| Icons | Centralized inline SVG icon library (`assets/icons.js` — `WGIcon`) |
+| Server / Static Host | Express static server (`server.js` on port `3000`) or GitHub Pages (static) |
 | Cloud Storage | Google Drive API v3 |
-| Local Storage | `localStorage` (automatic fallback) |
+| Local Storage | `localStorage` (automatic fallback + user preferences) |
 | Auth | Google Identity Services (GIS) — OAuth 2.0 token flow |
-| PDF Export | html2pdf.js (lazy-loaded) |
-| Excel Import | SheetJS / xlsx (lazy-loaded) |
+| Model PNG Export | Direct HTML5 `<canvas>` Renderer (`drawModelToCanvas`) |
+| Bill PNG Export | `html2canvas` (lazy-loaded + preloaded in background on Bill View) |
+| Bill PDF Export | `html2pdf.js` (lazy-loaded) |
+| Excel Import / Export | SheetJS / `xlsx` (lazy-loaded) |
 | Font | Cairo (Google Fonts, Arabic-optimized) |
 
 ---
@@ -42,17 +43,18 @@ The landing page is the first thing visitors see. It is fully public — no logi
 
 - **Hero section** with animated orbs, grid overlay, and gradient backgrounds
 - **Company branding** (logo, name, tagline)
-- **Responsive navigation** with mobile hamburger menu
+- **Responsive navigation** with mobile hamburger menu (updated in-place without flashing)
 - **Products showcase** displaying factory categories with image icons from `assets/png/`
 - **About Us (من نحن)** — Bento grid layout with company statistics and feature cards
 - **Contact section (تواصل معنا)** — phone number, address, and WhatsApp link
 - **Admin entry button** — triggers session restore attempt before navigating to dashboard
 
-### 2. Authentication
+### 2. Authentication & Session Recovery
 
 - **Google Sign-In** via Google Identity Services OAuth 2.0 token flow
 - **Session persistence** — Drive file ID stored in `localStorage`; access token is **never** stored (it lives only in memory)
 - **Silent session restore** — when a returning admin clicks the admin button, the app silently requests a fresh token from Google before showing the dashboard. No popup appears if the Google session is still active
+- **Non-disruptive expiry handling** — when a Drive token expires mid-session, `handleDriveAuthError()` inserts an in-place re-authentication banner into `#wg-reauth-slot` without discarding unsaved editor state or clearing active views
 - **Graceful fallback** — if silent restore fails (token expired, Google session ended), the login page is shown
 - **Logout** with full in-memory token cleanup and session clear
 - **Inactivity timeout** — 30-minute timer dispatches a `CustomEvent` that triggers clean logout via the main app's `logout()` function
@@ -68,9 +70,10 @@ The landing page is the first thing visitors see. It is fully public — no logi
 
 ### 4. Pricing Models (إدارة الأسعار)
 
-Full CRUD management for pricing matrices used in bill generation.
+Full CRUD and archive lifecycle for pricing matrices used in bill generation.
 
-- Create, view, edit, and delete pricing models
+- Create, view, edit, archive, restore, duplicate, and permanently delete pricing models
+- Active vs. Archived tab (`pricingTab`) to keep historical models hidden without losing invoice references
 - Each model stores its own size range (created via from/to, or imported from Excel), so a 44–54 model is never padded with 22–42 or 56
 - Price-model size labels show the standard tag before the numeric size: S 42, M 44, L 46, XL 48, XXL 50, 3XL 52, 4XL 54, 5XL 56
 - Edit existing model names directly, with duplicate-name validation
@@ -79,32 +82,36 @@ Full CRUD management for pricing matrices used in bill generation.
 - Model themes are selected by the first letter of the model name and support configurable accent, header, row, number, and size-tag colors
 - Size tags share the model theme and divide their cell space evenly between the numeric size and its standard tag
 - Model size-tag text colors are applied consistently in model views, editing and adjustment previews, settings previews, and shared model images; legacy light badge colors are migrated to readable theme colors
-- Price matrix editor with inline number inputs
-- Bulk operations: fill all prices, clear all prices
-- Duplicate model functionality
-- Read-only view mode
-- Category icons rendered from `assets/png/`
-- **Excel import** from `.xlsx` files via SheetJS for rapid pricing data entry
-- Model selection dropdown when creating bills
+- Price matrix editor with inline number inputs and copy-per-category / copy-all helpers
+- **Cumulative Advanced Price Adjustment (`تعديل الأسعار المتقدم`)**:
+  - Stack multiple sequential adjustment steps (global percentage increase/decrease and category-specific or all-category size-range adjustments by fixed amount or percentage)
+  - Preview combined cumulative price diffs before saving, remove/recompute individual steps without clearing previous steps, and save the result as a new model while keeping the original unchanged
+- **Bulk Price Adjustment (`تحديث أسعار جماعي`)**: adjust multiple active pricing models in one workflow
+- **Multi-file Excel import**: import one or multiple `.xlsx`/`.xls` files at once via SheetJS, review/edit names and unit systems in the import modal, and save together
+- **Global PNG Export Quality (`جودة PNG`)**: choose between **Standard (`2x`)**, **High (`3x`, default)**, and **Ultra (`5x`)** — stored globally in `localStorage` (`wg_export_png_quality`) and synchronized across Pricing, Model View, and Bill View (applies to PNG exports only; Bill PDF keeps its default settings)
+- **Direct Canvas PNG Export & Share**: renders pixel-perfect RTL tables via HTML5 `<canvas>` (clamped safely via `getSafeCanvasScale`) and uses the unified Share + Download pipeline (`deliverPngExport`)
 - Each pricing model stores its reference count system: package of 12 (default) or single piece
 
 ### 5. Bills & Invoicing (الفواتير)
 
 Complete billing workflow from creation to delivery.
 
-- **4-step bill creation flow:** select pricing model → select package/piece count system → enter client name → add items
+- **4-step bill creation flow:** select pricing model → select package/piece count system → enter/select client → add items
 - Model prices are automatically converted when the invoice count system differs from the model's reference system; invoices show the selected quantity and price units
 - Piece-unit prices display to one decimal place
 - Existing invoices can switch the displayed unit labels without changing line values, totals, or custom adjustments
 - Standard items (pulled from pricing model) and custom one-off line items, with optional custom discounts that reduce the invoice total
-- Bill archive with sortable table
+- Bill archive with real-time client/number search (`#billSearch`) and sortable table
 - View, edit, delete bills
 - Print via native browser print with print-optimized CSS
-- Download PDF via html2pdf.js
-- Share PDF via Web Share API (mobile) or clipboard/download fallback
+- Download & Share PDF via `html2pdf.js` and Web Share API / download fallback
+- **PNG Image Export & Share (`مشاركة صورة`)**:
+  - Captures the bill view via `html2canvas` at the selected global PNG quality (`2x` / `3x` / `5x`), keeping Bill PDF defaults untouched
+  - Simultaneously invokes Web Share API and triggers automatic `.png` download (`deliverPngExport`) with a `240s` (`240000ms`) share timeout
+  - **Gesture-safe one-tap retry bar (`#wg-share-retry-bar`)**: if a slower High/Ultra export expires the browser's user-gesture window (`NotAllowedError`), the PNG still downloads automatically and a floating **"مشاركة الآن"** button opens the share sheet immediately on tap
+  - Background preload (`scheduleBillPngPreload`) loads `html2canvas` and warms the rendered PNG blob on Bill View so exports complete rapidly inside the gesture window
 - Invoice size tags retain their invoice-specific text styling without a background or border; model theme colors do not alter invoice rendering or sharing structure
-- Auto-generated bill numbers and date tracking
-- Sync status badges per bill
+- Auto-generated bill numbers, date tracking, and sync status badges per bill
 
 ### 6. Bill Template System
 
@@ -112,74 +119,58 @@ Complete billing workflow from creation to delivery.
 - **v7 template** (default) — modern design with accent bar, watermark, glassmorphism total box, rounded corners, print/PDF-optimized layout
 - **Fallback template** — simpler design for maximum compatibility
 - Dynamic style injection via `upsertBillTemplateStyles()`
-- Asset preloading in v7 — logo SVG fetched and converted to base64 on init for reliable PDF capture
+- Asset preloading in v7 — logo SVG fetched and converted to base64 on init for reliable PDF/PNG capture
 - Template switching via `BILL_TEMPLATE_VERSION` constant
 
-### 7. Company Settings (الإعدادات)
+### 7. Customers & Storage Management (العملاء والتخزين)
+
+- **Customer directory (`العملاء`)**: create, edit, delete customers, assign a default pricing model per customer, and open customer detail pages (`viewCustomer`) showing linked billing history
+- **Storage manager (`التخزين`)**: inspect saved records by entity type, export/import backups, restore deleted entries, and manage storage footprint
+
+### 8. Company Settings (الإعدادات) & Centralized Logo System
 
 - Company name, phone number, address, footer text
 - Logo management — upload custom logo (SVG, PNG, JPG), live preview, remove to revert to default
 - Settings logo overrides the default on all pages and invoices
-
-### 8. Centralized Logo System
-
-A unified logo resolution chain ensures consistent branding everywhere.
-
 - **Single source of truth:** `logo_data_uri.js` sets `window.__WHITE_GOLD_LOGO_DATA_URI__`
 - **Priority chain** in `getLogoSource()`:
   1. `appState.companySettings.logo` (user-uploaded via Settings)
-  2. `appState.logoDataUri` (preloaded by template_v7 for PDF reliability)
+  2. `appState.logoDataUri` (preloaded by `template_v7` for PDF/PNG reliability)
   3. `window.__WHITE_GOLD_LOGO_DATA_URI__` (centralized default)
-  4. `FALLBACK_LOGO_DATA_URI` (inline SVG with "WG" text, absolute last resort)
+  4. `FALLBACK_LOGO_DATA_URI` (inline SVG fallback)
 - `onerror` fallback on all logo `<img>` tags hides broken images gracefully
-- Favicon set to the same logo file
 
 ### 9. Data Storage & Sync
 
-Dual-mode persistence architecture.
-
 - **Google Drive mode** — full cloud sync via Drive API v3 with file ID tracking
 - **`localStorage` mode** — automatic fallback when Drive is unavailable
-- **Migration** — old flat pricing model format is automatically converted to grouped format on first load
+- **Migration** — legacy flat pricing model payloads are automatically normalized to grouped format on load
 - Sync badges show Drive vs. local status per bill
 
 ### 10. Security Layer
 
-Security has been hardened across three rounds of work. See `SECURITY.md` for the full audit trail. Current controls:
+Security has been hardened across multiple rounds of work (see `SECURITY.md` for full details):
 
-- **Content Security Policy (CSP)** — strict `<meta>` tag with `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, and explicit allowlists for every resource type
-- **Subresource Integrity (SRI)** — `integrity` + `crossorigin` hashes on all CDN-loaded scripts (html2pdf, SheetJS)
-- **XSS prevention** — all dynamic user-controlled outputs wrapped in `escapeHtml()` across all render functions
-- **Input sanitization** — `sanitizeTextInput()`, `sanitizeClientNameInput()`, `sanitizeNumericInput()` helpers
-- **OAuth token security** — access token stored in memory only, never in `localStorage` or `sessionStorage`
-- **Session restore** — triggered only when the user explicitly requests admin access via `handleAdminAccess()`, not on every page load
-- **Inactivity timeout** — 30-minute timer with clean logout; dispatches `CustomEvent` to avoid silent data loss
-- **Rate limiting** — action throttling to prevent Drive API quota abuse
-- **Tabnapping prevention** — `<base target="_blank">` removed; external links use `rel="noopener noreferrer"`
-- **Permissions-Policy** — camera, microphone, geolocation, payment APIs disabled
-- **Motion accessibility** — `prefers-reduced-motion` media query disables all animations
-- **Optional security module** — `Security guide/security-module.js` provides audit logging and inactivity monitoring
+- **Content Security Policy (CSP)** — strict `<meta>` tag with `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, no `'unsafe-eval'`, and explicit resource allowlists
+- **Subresource Integrity (SRI)** — `integrity` + `crossorigin="anonymous"` hashes on `html2pdf.js` and `SheetJS`
+- **XSS prevention & safe DOM helpers** — dynamic template outputs escaped with `escapeHtml()`, safe DOM construction (`textContent`) on dynamic floating controls (`#wg-share-retry-bar`), and input sanitization helpers
+- **OAuth token security** — access token kept in memory only, never persisted to `localStorage` or `sessionStorage`, with `oauth_nonce` CSRF protection
+- **Lazy session restore** — triggered only when clicking admin access (`handleAdminAccess()`), never on public landing loads
+- **Inactivity timeout** — 30-minute timer dispatches `securitySessionTimeout` for clean logout
+- **Express static server hygiene** — `server.js` ignores dotfiles and returns `404` for missing `/_sdk/*` or file extensions instead of serving HTML fallbacks as scripts
+- **Permissions-Policy, Referrer-Policy, `X-Content-Type-Options`**, rate limiting, and `prefers-reduced-motion` support
 
-### 11. UI/UX Design
+### 11. UI/UX, Rendering Pipeline & Performance Optimizations
 
-- **Glassmorphism** sidebar with blur backdrop and gradient overlay
-- **Mesh gradient** animated background with three floating color blobs
-- Glass cards with hover lift effects and border glow transitions
-- Stagger fade-in animations for dashboard content
-- Neumorphic size badges with press states
-- Fully responsive — mobile, tablet, and desktop
-- RTL-first Arabic layout throughout
-- `prefers-reduced-motion` support
-
-### 12. Performance Optimizations
-
-- **Lazy-loaded heavy libraries** — html2pdf (~800 KB) and SheetJS (~550 KB) load only on first use
-- **Deferred invoice rendering** — PDF generation starts only when the user requests download or sharing, while generated invoice blobs remain cached for subsequent actions
-- **Render-side caching** — model metadata and theme configuration are cached during the session, and pricing payloads are parsed once per data update
-- **Debounced rendering** — all `render()` calls batched into a single DOM update per animation frame
-- **Guard on `render()`** — skipped until all bill templates are fully loaded (`_appReady` flag)
-- **Resource hints** — `dns-prefetch` for CDNs, `preconnect` for Google Fonts
-- **Optimized font loading** — reduced Google Fonts weights from 5 to 3
+- **Persistent Dashboard Shell & Key-Aware DOM Morphing (`_doRender` / `morphHtmlInto` / `syncDashboardShell`)**:
+  - `#wg-dashboard-shell`, `#wg-sidebar`, `#wg-reauth-slot`, and `#wg-main-scroll` remain mounted across dashboard navigation instead of tearing down `#app.innerHTML`
+  - Same-view updates (`setLoading`, `onDataChanged`, modal previews/closes, auth banners) morph only changed DOM nodes with `.wg-no-animate`, preserving scroll offsets, active input focus/caret selection, uncontrolled search inputs, and live `<canvas>` bitmaps
+  - Keyed lookahead prevents modal overlays (`.modal-overlay`) from destroying underlying view roots on open/close
+  - `setLoading()` short-circuits redundant renders when loading state hasn't changed, and `toggleSidebar()` / `handleDriveAuthError()` update the shell in place
+- **Canvas Preview Memoization (`getModelPreviewSig`)**: skips redrawing unchanged pricing model preview canvases during unrelated updates
+- **Precompiled Tailwind CSS**: built locally into `assets/css/tailwind.css` via `tailwind.config.js` and `tailwind.input.css` (eliminating runtime Tailwind Play CDN overhead)
+- **Lazy-loaded heavy libraries**: `html2pdf`, `html2canvas`, and `SheetJS` load only when needed; Bill View preloads `html2canvas` and warms the PNG blob cache in the background
+- **Resource hints & font optimization**: `dns-prefetch`, `preconnect`, and streamlined Cairo font weights
 
 ---
 
@@ -187,16 +178,25 @@ Security has been hardened across three rounds of work. See `SECURITY.md` for th
 
 ```
 white_gold_web/
-├── index.html                              # Main SPA entry point (all app logic)
-├── README.md                               # This file
-├── SECURITY.md                             # Security audit trail (all three rounds)
+├── index.html                              # Main SPA entry point (UI + application logic)
+├── server.js                               # Lightweight Express static server (port 3000)
+├── package.json                            # Dependencies and npm scripts (start, dev, build, lint)
+├── tailwind.config.js                      # Tailwind CSS build configuration
+├── tailwind.input.css                      # Tailwind CSS entry file
+├── README.md                               # Project documentation
+├── SECURITY.md                             # Security audit and hardening report
 ├── assets/
 │   ├── Logo white gold-Final-2.svg         # Default company logo
-│   └── png/                                # Category icons (سليب.JPEG, نصفكم.JPEG, etc.)
+│   ├── og-preview.png                      # Open Graph share image
+│   ├── icons.js                            # SVG icon helper library (WGIcon)
+│   ├── css/
+│   │   └── tailwind.css                    # Precompiled Tailwind utility styles
+│   ├── png/                                # Category icons (.JPEG)
+│   └── pricing_models/                     # Sample Excel pricing spreadsheets (A–E.xlsx)
 ├── bill_templates/
-│   ├── logo_data_uri.js                    # Centralized default logo path (single source of truth)
+│   ├── logo_data_uri.js                    # Centralized default logo URI
 │   ├── template_v7.js                      # v7 bill template (default, modern design)
-│   └── template_fallback.js               # Fallback bill template (simple design)
+│   └── template_fallback.js                # Fallback bill template (simple design)
 └── Security guide/
     ├── security-module.js                  # Audit logging, inactivity monitoring
     ├── SECURITY_IMPROVEMENTS.md
@@ -252,20 +252,24 @@ Custom items with a negative unit price represent discounts; for example, `{ "n"
 ### Requirements
 - A modern browser (Chrome, Edge, Firefox, Safari)
 - A Google account (for Drive-backed persistence)
-- No backend server required
+- Optional: Node.js `>=18` when running via the bundled Express server (`server.js`)
 
-### Run Locally
-1. Clone the repository
-2. Open `index.html` in a browser
-3. The landing page loads immediately — no login required
-4. Click **"دخول الإدارة"** to access the admin dashboard
-5. Sign in with Google for Drive-backed persistence, or data will be stored in `localStorage` automatically
+### Run Locally (with Node / Express)
+1. Install dependencies: `npm install`
+2. Start the server: `npm start` (or `npm run dev`)
+3. Open `http://localhost:3000`
+4. Click **"دخول الإدارة"** to sign in with Google Drive or use `localStorage` fallback
+
+### Run Statically
+1. Clone the repository and open `index.html` in a browser (in `localStorage` mode) or serve with any static file host
+2. Click **"دخول الإدارة"** to access the admin dashboard
 
 ### First-Time Setup
 1. Click **"دخول الإدارة"** and sign in with Google
 2. Go to **"الإعدادات"** to set company name, phone, address, logo
-3. Go to **"إدارة الأسعار"** to create or import a pricing model
-4. Go to **"الفواتير"** to start creating invoices
+3. Go to **"إدارة الأسعار"** to create or import a pricing model (single or multi-file Excel)
+4. Go to **"العملاء"** to add customers and optionally link default pricing models
+5. Go to **"الفواتير"** to start creating, exporting, and sharing invoices
 
 ### Changing the Default Logo
 1. Replace `assets/Logo white gold-Final-2.svg` with your logo file
@@ -283,12 +287,15 @@ Custom items with a negative unit price represent discounts; for example, `{ "n"
 
 ## Technology Stack
 
-| Library | Purpose | Loading |
+| Library / Tool | Purpose | Loading |
 |---------|---------|---------|
-| Tailwind CSS | Utility-first styling | CDN (sync) |
-| html2pdf.js | Invoice PDF generation | CDN (lazy) |
-| SheetJS (xlsx) | Excel file import | CDN (lazy) |
-| Google Identity Services | Authentication | CDN (async defer) |
+| Tailwind CSS (compiled) | Utility-first styling (`assets/css/tailwind.css`) | Local static stylesheet |
+| `WGIcon` (`assets/icons.js`) | Crisp SVG UI icons | Local static script |
+| Express (`server.js`) | Optional Node.js static host (port 3000) | Node server |
+| `html2pdf.js` | Invoice PDF generation | CDN (lazy + SRI) |
+| `html2canvas` | Invoice PNG capture | CDN (lazy + preloaded on Bill View) |
+| SheetJS (`xlsx`) | Excel import/export | CDN (lazy + SRI) |
+| Google Identity Services | OAuth 2.0 authentication | CDN (`async defer`) |
 | Google Drive API v3 | Cloud storage | Fetched directly |
 | Cairo Font | Arabic typography | Google Fonts |
 
@@ -298,9 +305,9 @@ Custom items with a negative unit price represent discounts; for example, `{ "n"
 
 - Pricing models must exist before bills can be generated
 - Bill items can be standard catalog items or custom one-off lines
-- PDF generation uses the v7 template by default and falls back automatically
+- PNG Export Quality (`2x`, `3x`, `5x`) is saved globally in `localStorage` and applies to both Pricing Model and Bill PNG exports while leaving Bill PDF defaults untouched
+- PDF generation uses the `v7` template by default and falls back automatically
 - Clearing browser data removes `localStorage` records; Drive data is unaffected
-- The app works on the `file://` protocol in `localStorage` mode for offline use
 - Drive API quota: 100 requests/hour enforced client-side; Google's own quota is much higher
 
 ---
