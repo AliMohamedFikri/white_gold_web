@@ -3827,11 +3827,21 @@
                 const result = await window.dataSdk.init(dataHandler);
 
                 if (result.isOk) {
+                    if (window.wgUi) window.wgUi.isPreviewMode = false;
+                    const cachedProfile = window.WGEngine?.SessionManager?.getProfile?.();
                     appState.isAuthenticated = true;
-                    appState.currentUser = { name: 'مدير النظام', email: '' };
+                    appState.currentUser = {
+                        name: cachedProfile?.name || 'حساب Google',
+                        email: cachedProfile?.email || '',
+                        photoUrl: cachedProfile?.photoUrl || '',
+                        source: 'drive'
+                    };
                     appState.currentView = 'dashboard';
                     // FIX: only driveFileId is saved — no token in localStorage
                     authManager.saveSession(driveFileId);
+                    window.WGEngine?.SessionManager?.ensureStartedIfMissing?.();
+                    window.AuthManager?.setUser?.(appState.currentUser);
+                    fetchGoogleDriveProfile({ showFeedback: false });
                     if (!isSilent) showToast('تم تسجيل الدخول بنجاح', 'success');
                     if (resolveRestore) resolveRestore(true);
                 } else {
@@ -3847,6 +3857,61 @@
                 hideLoadingScreen();
             }
         }
+
+        async function fetchGoogleDriveProfile(options = {}) {
+            const { showFeedback = false } = options;
+            if (!googleAccessToken) {
+                if (showFeedback) showToast('يرجى الاتصال بـ Google Drive أولاً', 'info');
+                return null;
+            }
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+            try {
+                const res = await fetch(
+                    'https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,photoLink)',
+                    {
+                        headers: { Authorization: 'Bearer ' + googleAccessToken },
+                        ...(controller ? { signal: controller.signal } : {})
+                    }
+                );
+                if (!res.ok) {
+                    console.warn('[fetchGoogleDriveProfile] HTTP', res.status);
+                    if (showFeedback) showToast('تعذر تحديث بيانات الحساب من Google Drive', 'error');
+                    return null;
+                }
+                const data = await res.json();
+                const u = data && data.user;
+                if (!u) {
+                    if (showFeedback) showToast('لم تُرجع خدمة Google Drive تفاصيل الحساب', 'info');
+                    return null;
+                }
+                const profile = {
+                    name: String(u.displayName || '').trim(),
+                    email: String(u.emailAddress || '').trim(),
+                    photoUrl: String(u.photoLink || '').trim()
+                };
+                if (profile.name || profile.email || profile.photoUrl) {
+                    appState.currentUser = {
+                        name: profile.name || appState.currentUser?.name || 'حساب Google',
+                        email: profile.email || '',
+                        photoUrl: profile.photoUrl || '',
+                        source: 'drive'
+                    };
+                    window.WGEngine?.SessionManager?.setProfile?.(profile);
+                    window.AuthManager?.setUser?.(appState.currentUser);
+                    if (showFeedback) showToast('تم تحديث بيانات الحساب', 'success');
+                    if (typeof render === 'function') render();
+                    return appState.currentUser;
+                }
+            } catch (err) {
+                console.warn('[fetchGoogleDriveProfile] failed:', err);
+                if (showFeedback) showToast('تعذر الاتصال بـ Google Drive لتحديث الحساب', 'error');
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
+            return null;
+        }
+        window.fetchGoogleDriveProfile = fetchGoogleDriveProfile;
         /* await loadScriptOnce('https://accounts.google.com/gsi/client'); */
         async function signInWithGoogle() {
             await loadScriptOnce('https://accounts.google.com/gsi/client');

@@ -170,7 +170,7 @@
         wgUi._autoHomeFxTried = false;
         appState.isAuthenticated = true;
         appState.storageMode = 'local';
-        appState.currentUser = { email: 'preview@whitegold.local', name: 'معاينة محلية' };
+        appState.currentUser = { email: 'preview@whitegold.local', name: 'معاينة محلية', photoUrl: '', source: 'preview' };
         appState.currentView = 'dashboard';
         // Load isolated sample data into state without overwriting user's Drive backup
         const sample = E().buildSampleWorkspaceData();
@@ -1919,13 +1919,62 @@
         render();
     }
 
+    function resolveAccountDisplay() {
+        const isPreview = !!wgUi.isPreviewMode || appState.currentUser?.source === 'preview';
+        const isDrive = !isPreview && appState.storageMode === 'drive';
+        const rawEmail = String(appState.currentUser?.email || '').trim();
+        const cachedProfile = !isPreview ? E().SessionManager.getProfile?.() : null;
+        const email = isPreview
+            ? 'preview@whitegold.local'
+            : ((rawEmail && rawEmail !== 'preview@whitegold.local' ? rawEmail : '') || cachedProfile?.email || '');
+        const rawName = String(appState.currentUser?.name || '').trim();
+        const name = isPreview
+            ? 'معاينة محلية'
+            : ((rawName && rawName !== 'مدير النظام' && rawName !== 'معاينة محلية' ? rawName : '') || cachedProfile?.name || (isDrive ? 'حساب Google' : 'حساب محلي'));
+        const rawPhoto = isPreview
+            ? ''
+            : (String(appState.currentUser?.photoUrl || '').trim() || cachedProfile?.photoUrl || '');
+        const photoUrl = /^https?:\/\//i.test(rawPhoto) ? rawPhoto : '';
+
+        const initialsSource = (name && name !== 'حساب Google' && name !== 'حساب محلي' ? name : email) || 'WG';
+        const parts = initialsSource.replace(/[@._-]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+        const initials = parts.length >= 2
+            ? (Array.from(parts[0])[0] + Array.from(parts[1])[0]).toUpperCase()
+            : Array.from(initialsSource).slice(0, 2).join('').toUpperCase();
+
+        const driveExpired = isDrive && typeof _driveAuthExpired !== 'undefined' && !!_driveAuthExpired;
+        let statusLabel = 'تخزين محلي';
+        let statusBadgeClass = 'wg-badge-neutral';
+        let statusIcon = 'cloudOff';
+        if (isPreview) {
+            statusLabel = 'وضع المعاينة المحلي';
+            statusBadgeClass = 'wg-badge-gold';
+            statusIcon = 'shield';
+        } else if (driveExpired) {
+            statusLabel = 'انتهت جلسة Google Drive';
+            statusBadgeClass = 'wg-badge-gold';
+            statusIcon = 'cloudOff';
+        } else if (isDrive) {
+            statusLabel = 'متصل بـ Google Drive';
+            statusBadgeClass = 'wg-badge-success';
+            statusIcon = 'cloud';
+        }
+
+        const hubSubtitle = isPreview
+            ? 'معاينة محلية (بيانات مؤقتة)'
+            : (email || (isDrive ? 'متصل بـ Google Drive' : 'حساب محلي (غير متصل)'));
+
+        return { isPreview, isDrive, driveExpired, email, name, photoUrl, initials, statusLabel, statusBadgeClass, statusIcon, hubSubtitle };
+    }
+
     /* ── Settings Hub + Unified Costing & Production Profiles + Timelines + Wizards ── */
     window.renderSettings = function () {
         const sec = wgUi.settingsSection || 'HUB';
         const { fabric, sewing, fabList, sewList } = getActiveProfiles();
 
         if (sec === 'HUB') {
-            const email = appState.currentUser?.email || 'حساب محلي';
+            const acct = resolveAccountDisplay();
+            const email = acct.hubSubtitle;
             const modeLabel = E().ThemeManager.getMode() === 'dark' ? 'داكن' : E().ThemeManager.getMode() === 'light' ? 'فاتح' : 'تلقائي';
             const qLabel = PNG_EXPORT_QUALITIES[getPngExportQuality()]?.label || 'عالية (3x)';
 
@@ -2204,17 +2253,40 @@
         }
 
         if (sec === 'ACCOUNT') {
+            const acct = resolveAccountDisplay();
             const sess = E().SessionManager.get();
             const remDays = E().SessionManager.remainingDays();
             const remPct = Math.round(E().SessionManager.remainingFraction() * 100);
+            const emailHtml = acct.email
+                ? `<div class="wg-ltr-block wg-account-email truncate">${esc(acct.email)}</div>`
+                : `<div class="wg-account-email">${acct.isDrive ? 'لم يتم جلب البريد الإلكتروني بعد' : 'غير متصل بحساب Google'}</div>`;
+            const avatarHtml = acct.photoUrl
+                ? `<img src="${esc(acct.photoUrl)}" alt="${esc(acct.name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';" /><span class="wg-account-avatar-initials" style="display:none;">${esc(acct.initials)}</span>`
+                : `<span class="wg-account-avatar-initials">${esc(acct.initials)}</span>`;
+            const secondaryActionHtml = acct.isDrive && !acct.driveExpired
+                ? `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="window.fetchGoogleDriveProfile && window.fetchGoogleDriveProfile({ showFeedback: true });">${ic('refresh', 16)}<span>تحديث بيانات الحساب</span></button>`
+                : (!acct.isPreview
+                    ? `<button type="button" class="wg-btn wg-btn-emerald wg-btn-sm" onclick="signInWithGoogle();">${ic('cloud', 16)}<span>${acct.driveExpired ? 'إعادة الربط بـ Google Drive' : 'ربط Google Drive'}</span></button>`
+                    : '');
             return `
                 <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
                     ${renderTopHeader('الحساب والجلسة', { showBack: true, onBack: 'wgViews.goBackSettings();' })}
-                    <div class="wg-card" style="padding:16px; display:flex; flex-direction:column; gap:12px;">
-                        <div>
-                            <div style="font-size:12px; color:var(--wg-text-secondary);">البريد الإلكتروني</div>
-                            <div class="wg-ltr-block font-extrabold" style="font-size:15px;">${esc(appState.currentUser?.email || 'preview@whitegold.local')}</div>
+                    <div class="wg-card" style="padding:16px; display:flex; flex-direction:column; gap:14px;">
+                        <div class="wg-account-header">
+                            <div class="wg-account-avatar">${avatarHtml}</div>
+                            <div class="wg-account-meta">
+                                <div class="wg-account-name truncate">${esc(acct.name)}</div>
+                                ${emailHtml}
+                                <div style="margin-top:4px; display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                                    <span class="wg-badge ${acct.statusBadgeClass}" style="gap:5px;">
+                                        ${ic(acct.statusIcon, 14)}
+                                        <span>${esc(acct.statusLabel)}</span>
+                                    </span>
+                                </div>
+                            </div>
                         </div>
+
+                        ${secondaryActionHtml ? `<div style="display:flex; flex-wrap:wrap; gap:8px;">${secondaryActionHtml}</div>` : ''}
 
                         <div class="wg-card-nested" style="padding:12px;">
                             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
@@ -2234,9 +2306,9 @@
                             <input type="checkbox" ${sess.keepSignedIn90d ? 'checked' : ''} onchange="WGEngine.SessionManager.setKeepSignedIn(this.checked); render();" style="width:20px; height:20px; accent-color:var(--wg-btn-primary-bg);" />
                         </div>
 
-                        <button type="button" class="wg-btn wg-btn-danger" onclick="${wgUi.isPreviewMode ? 'wgViews.exitPreviewMode();' : 'logout();'}">
+                        <button type="button" class="wg-btn wg-btn-danger" onclick="${acct.isPreview ? 'wgViews.exitPreviewMode();' : 'logout();'}">
                             ${ic('logout', 18)}
-                            <span>${wgUi.isPreviewMode ? 'الخروج من وضع المعاينة' : 'تسجيل الخروج'}</span>
+                            <span>${acct.isPreview ? 'الخروج من وضع المعاينة' : 'تسجيل الخروج'}</span>
                         </button>
                     </div>
                 </div>`;

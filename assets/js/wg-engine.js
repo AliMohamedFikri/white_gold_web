@@ -216,11 +216,39 @@
             return lsJson(SESSION_KEY, {
                 keepSignedIn90d: true,
                 sessionStartedMillis: 0,
-                lastActiveMillis: 0
+                lastActiveMillis: 0,
+                profile: null
             });
         },
         save(state) {
             lsSet(SESSION_KEY, JSON.stringify(state));
+        },
+        getProfile() {
+            const p = this.get().profile;
+            if (!p || typeof p !== 'object') return null;
+            const email = String(p.email || '').trim();
+            if (email === 'preview@whitegold.local') return null;
+            return {
+                name: String(p.name || '').trim(),
+                email,
+                photoUrl: String(p.photoUrl || '').trim()
+            };
+        },
+        setProfile(profile) {
+            const s = this.get();
+            if (!profile || typeof profile !== 'object') {
+                s.profile = null;
+                this.save(s);
+                return;
+            }
+            const email = String(profile.email || '').trim();
+            if (email === 'preview@whitegold.local') return;
+            s.profile = {
+                name: String(profile.name || '').trim(),
+                email,
+                photoUrl: String(profile.photoUrl || '').trim()
+            };
+            this.save(s);
         },
         setKeepSignedIn(enabled) {
             const s = this.get();
@@ -264,7 +292,7 @@
         },
         clear() {
             const keep = this.get().keepSignedIn90d;
-            this.save({ keepSignedIn90d: keep, sessionStartedMillis: 0, lastActiveMillis: 0 });
+            this.save({ keepSignedIn90d: keep, sessionStartedMillis: 0, lastActiveMillis: 0, profile: null });
         }
     };
 
