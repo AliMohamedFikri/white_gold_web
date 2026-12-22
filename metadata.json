@@ -1,0 +1,7 @@
+{
+  "name": "White Gold Factory Management System",
+  "description": "نظام متكامل لإدارة مصانع الملابس، فواتير محترفة، تسعير دقيق، وإدارة مخزون شاملة. مصنع الذهب الأبيض للملابس الجاهزة.",
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,18 +1,19 @@
 (function () {
     const styles = `
-.bill-wrapper { background: #ffffff; position: relative; }
+.bill-wrapper { background: #ffffff; color: #1b1b1d; position: relative; }
 .bill-accent-bar { height: 6px; width: 100%; border-radius: 3px 3px 0 0; }
 .bill-header { display: grid; grid-template-columns: 1fr; gap: 1.5rem; align-items: start; }
 @media (min-width: 270px) { .bill-header { grid-template-columns: auto 1fr auto; gap: 1rem; align-items: center; } }
 .bill-logo-frame { display: inline-flex; align-items: center; justify-content: center; }
 .bill-logo-image { display: block; width: 100%; height: 100%; object-fit: contain; }
-.bill-table { width: 100%; border-collapse: collapse; }
-.bill-table thead th { background: #f8fafc; font-weight: 700; font-size: 0.8rem; letter-spacing: 0; padding: 10px 12px; border-bottom: 2px solid #e2e8f0; }
-.bill-table tbody td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; font-size: 0.9rem; }
+.bill-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.bill-table thead th { background: #f8fafc; font-weight: 700; font-size: 0.8rem; letter-spacing: 0; padding: 10px 8px; border-bottom: 2px solid #e2e8f0; vertical-align: middle; }
+.bill-table tbody td { padding: 10px 8px; border-bottom: 1px solid #f1f5f9; font-size: 0.9rem; vertical-align: middle; }
 .bill-table tbody tr.bill-row-even { background: #ffffff; }
 .bill-table tbody tr.bill-row-odd { background: #eef2ff; }
 .bill-table tbody tr.bill-row-even:hover { background: #f8fafc; }
 .bill-table tbody tr.bill-row-odd:hover { background: #e0e7ff; }
+.bill-ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; white-space: nowrap; }
 .bill-table tfoot td { padding: 14px 12px; }
 .bill-total-box {
     position: relative;
@@ -71,7 +72,7 @@
 @media print {
     .no-print { display: none !important; }
     .print-only { display: block !important; }
-    #printable-bill { display: block !important; height: auto !important; overflow: visible !important; position: static !important; background: white !important; box-shadow: none !important; max-width: 100% !important; margin: 0 8rem; !important; padding: 0 !important; }
+    #printable-bill { display: block !important; height: auto !important; overflow: visible !important; position: static !important; background: white !important; color: #1b1b1d !important; box-shadow: none !important; max-width: 100% !important; margin: 0 8rem !important; padding: 0 !important; }
     body { background: white; }
     html, body, #app, .h-full, .min-h-screen { height: auto !important; overflow: visible !important; position: static !important; }
     .flex-1, .overflow-auto, .overflow-hidden { overflow: visible !important; height: auto !important; display: block !important; }
@@ -153,11 +154,13 @@
         }
 
         const clientName = bill.billClientName || '';
-        const formattedDate = new Date(bill.billDate).toLocaleDateString('ar-SA', {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric'
-        });
+        const formattedDate = window.WGEngine?.UiFormatters?.formatBillExportDate
+            ? window.WGEngine.UiFormatters.formatBillExportDate(bill.billDate)
+            : new Date(bill.billDate).toLocaleDateString('ar-EG-u-ca-gregory-nu-arab', {
+                month: 'long',
+                day: 'numeric'
+            });
+        const billNumberHtml = escapeHtml(String(bill.billNumber || '').trim());
         const logoSrc = getLogoSource(appState);
 
         const qualitySelectHtml = typeof context.renderPngQualitySelect === 'function'
@@ -166,21 +169,32 @@
 
         return `
             <div class="fade-in">
-                <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 no-print">
-                    <h1 class="text-3xl md:text-4xl font-bold" style="color: ${config.text_color};">عرض الفاتورة</h1>
-                    <div class="flex flex-wrap items-center gap-2 md:gap-3">
-                        <button onclick="typeof goBackFromBillView === 'function' ? goBackFromBillView() : (appState.currentView = 'bills', render());" class="px-4 md:px-5 py-2.5 bg-gray-200 hover:bg-gray-300 rounded-xl font-semibold text-sm md:text-base transition-colors">${appState.viewBillReturnTo?.view === 'viewCustomer' ? 'رجوع لصفحة العميل' : 'رجوع'}</button>
-                        <button onclick="editBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background-color: #f59e0b;">${WGIcon('edit')} تعديل</button>
-                        <button onclick="changeBillUnitSystem();" ${isLoading('changeBillUnitSystem') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background-color: #0f766e;">${isLoading('changeBillUnitSystem') ? '<div class="loading-spinner"></div>' : ''}${getBillDisplayUnitSystem(bill) === 'package' ? 'عرض بالقطعة' : 'عرض بالدستة'}</button>
-                        <button onclick="printBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background-color: ${config.secondary_color};">${WGIcon('print')} طباعة</button>
-                        <button onclick="shareBill();" ${isLoading('sharing') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 bg-blue-500 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base">${isLoading('sharing') ? '<div class="loading-spinner"></div>' : WGIcon('share')} ${isLoading('sharing') ? 'جاري التحضير...' : 'مشاركة PDF'}</button>
-                        <button onclick="downloadBillPDF();" ${isLoading('downloading') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 bg-green-600 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base">${isLoading('downloading') ? '<div class="loading-spinner"></div>' : WGIcon('download')} ${isLoading('downloading') ? 'جاري التحميل...' : 'تنزيل PDF'}</button>
-                        ${qualitySelectHtml}
-                        <button onclick="shareBillImage();" ${isLoading('sharingImage') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);">${isLoading('sharingImage') ? '<div class="loading-spinner"></div>' : WGIcon('image')} ${isLoading('sharingImage') ? 'جاري التحضير...' : 'مشاركة صورة'}</button>
+                <div class="wg-page-header no-print">
+                    <div class="wg-page-header-right">
+                        <button type="button" onclick="typeof goBackFromBillView === 'function' ? goBackFromBillView() : (appState.currentView = 'bills', render());" class="wg-btn wg-btn-outlined wg-btn-sm">
+                            ${WGIcon('back', 16, 'currentColor')}
+                            <span>${appState.viewBillReturnTo?.view === 'viewCustomer' ? 'رجوع للعميل' : 'رجوع'}</span>
+                        </button>
+                        <h1 class="wg-screen-title" style="margin:0;">عرض الفاتورة</h1>
+                    </div>
+                    <div class="wg-page-actions">
+                        <button type="button" onclick="printBill();" class="wg-btn wg-btn-outlined wg-btn-sm">${WGIcon('print', 16, 'currentColor')} <span>طباعة</span></button>
+                        <button type="button" onclick="downloadBillPDF();" ${isLoading('downloading') ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm">${isLoading('downloading') ? '<div class="loading-spinner"></div>' : WGIcon('download', 16, 'currentColor')} <span>${isLoading('downloading') ? 'جاري التحميل...' : 'تنزيل PDF'}</span></button>
+                        <button type="button" onclick="shareBillImage();" ${isLoading('sharingImage') ? 'disabled' : ''} class="wg-btn wg-btn-primary wg-btn-sm">${isLoading('sharingImage') ? '<div class="loading-spinner"></div>' : WGIcon('image', 16, 'currentColor')} <span>${isLoading('sharingImage') ? 'جاري التحضير...' : 'مشاركة صورة'}</span></button>
+                        <details class="wg-more-menu">
+                            <summary class="wg-btn wg-btn-outlined wg-btn-sm">${WGIcon('moreVertical', 16, 'currentColor')} <span>المزيد</span></summary>
+                            <div class="wg-more-panel">
+                                <button type="button" onclick="editBill();" class="wg-btn wg-btn-amber wg-btn-sm" style="width:100%; justify-content:flex-start;">${WGIcon('edit', 15, 'currentColor')} <span>تعديل الفاتورة</span></button>
+                                <button type="button" onclick="changeBillUnitSystem();" ${isLoading('changeBillUnitSystem') ? 'disabled' : ''} class="wg-btn wg-btn-outlined wg-btn-sm" style="width:100%; justify-content:flex-start;">${isLoading('changeBillUnitSystem') ? '<div class="loading-spinner"></div>' : WGIcon('swap', 15, 'currentColor')} <span>${getBillDisplayUnitSystem(bill) === 'package' ? 'عرض بالقطعة' : 'عرض بالدستة'}</span></button>
+                                <button type="button" onclick="shareBill();" ${isLoading('sharing') ? 'disabled' : ''} class="wg-btn wg-btn-outlined wg-btn-sm" style="width:100%; justify-content:flex-start;">${isLoading('sharing') ? '<div class="loading-spinner"></div>' : WGIcon('share', 15, 'currentColor')} <span>${isLoading('sharing') ? 'جاري التحضير...' : 'مشاركة PDF'}</span></button>
+                                <div class="wg-more-divider"></div>
+                                ${qualitySelectHtml}
+                            </div>
+                        </details>
                     </div>
                 </div>
 
-                <div id="view-bill-container" class="w-full">
+                <div id="view-bill-container" class="w-full wg-export-isolated" style="padding:16px; border-radius:16px;">
                     <div id="printable-bill" class="bill-wrapper card-shadow rounded-2xl overflow-hidden max-w-md mx-auto">
                         <div class="bill-accent-bar" style="background: linear-gradient(135deg, ${config.primary_color} 0%, ${config.secondary_color} 100%);"></div>
 
@@ -196,18 +210,18 @@
                                     <h2 class="text-sm md:text-sm font-extrabold leading-tight" style="color: ${config.text_color};">${escapeHtml(appState.companySettings.name)}</h2>
                                     <!-- Change 'flex-wrap' to 'flex-col' -->
                                     <div class="flex flex-col gap-y-1 mt-3 text-xs md:text-sm" style="color: #64748b;">
-                                        <span>${WGIcon('phone')} ${escapeHtml(appState.companySettings.phone)}</span>
+                                        <span>${WGIcon('phone')} <span class="bill-ltr">${escapeHtml(appState.companySettings.phone)}</span></span>
                                         <span>${WGIcon('location')} ${escapeHtml(appState.companySettings.address)}</span>
                                     </div>
                                 </div>
 
-                                <div class="text-left bg-gray-50 rounded-xl p-4 md:p-5 border" style="border-color: #e2e8f0;">
+                                <div class="text-left bg-gray-50 rounded-xl p-4 md:p-5 border" style="border-color: #e2e8f0; background:#f8fafc;">
                                     <div class="mb-3">
-                                        <p class="text-[10px] md:text-xs font-semibold mb-1" style="color: #94a3b8;">رقم الفاتورة</p>
-                                        <p class="text-xs md:text-md font-extrabold" style="color: ${config.primary_color};">${bill.billNumber}</p>
+                                        <p class="text-[10px] md:text-xs font-semibold mb-1" style="color: #64748b;">رقم الفاتورة</p>
+                                        <p dir="ltr" class="text-xs md:text-md font-extrabold bill-ltr" style="color: ${config.primary_color}; line-height: 1.3; text-align: left; white-space: nowrap; unicode-bidi: isolate;">${billNumberHtml}</p>
                                     </div>
                                     <div>
-                                        <p class="text-[10px] md:text-xs font-semibold mb-1" style="color: #94a3b8;">التاريخ: ${formattedDate}</p>
+                                        <p class="text-[10px] md:text-xs font-semibold mb-1" style="color: #64748b;">التاريخ: ${escapeHtml(formattedDate)}</p>
                                     </div>
                                 </div>
                             </div>
@@ -224,23 +238,23 @@
                                 <table class="bill-table min-w-[250px]">
                                     <thead>
                                         <tr>
-                                            <th class="text-center" style="color: ${config.text_color};">الإجمالي</th>
-                                            <th class="text-center" style="color: ${config.text_color};">الكمية (${getBillUnitLabel(getBillDisplayUnitSystem(bill))})</th>
-                                            <th class="text-center" style="color: ${config.text_color};">${getBillUnitPriceLabel(getBillDisplayUnitSystem(bill))}</th>
-                                            <th class="text-center" style="color: ${config.text_color};">الفئة</th>
-                                            <th class="text-center" style="color: ${config.text_color};">المقاس</th>
+                                            <th class="text-center" style="width: 20%; color: ${config.text_color};">الإجمالي</th>
+                                            <th class="text-center" style="width: 16%; color: ${config.text_color};">الكمية</th>
+                                            <th class="text-center" style="width: 20%; color: ${config.text_color};">${getBillUnitPriceLabel(getBillDisplayUnitSystem(bill))}</th>
+                                            <th class="text-center" style="width: 24%; color: ${config.text_color};">الفئة</th>
+                                            <th class="text-center" style="width: 20%; color: ${config.text_color};">المقاس</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         ${bill.items.map((item, index) => `
                                             <tr class="${index % 2 === 0 ? 'bill-row-even' : 'bill-row-odd'}">
-                                                <td class="text-center font-bold" style="color: ${config.accent_color};">${formatBillNumber(item.total)}</td>
-                                                <td class="text-center font-bold">${formatBillNumber(item.quantity)}</td>
-                                                <td class="text-center font-bold">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</td>
+                                                <td class="text-center font-bold" style="color: ${config.accent_color}; font-variant-numeric: tabular-nums;">${formatBillNumber(item.total)}</td>
+                                                <td class="text-center font-bold" style="font-variant-numeric: tabular-nums;">${formatBillNumber(item.quantity)}</td>
+                                                <td class="text-center font-bold" style="font-variant-numeric: tabular-nums;">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</td>
                                                 <td class="text-center">
                                                     <span class="inline-block px-1 rounded-md text-base font-bold" style="color: ${config.primary_color};">${escapeHtml(item.category)}</span>
                                                 </td>
-                                                <td class="text-center font-bold">${formatSizeBadge(item.size)}</td>
+                                                <td class="text-center font-bold" style="vertical-align: middle;">${formatSizeBadge(item.size)}</td>
                                             </tr>
                                         `).join('')}
                                     </tbody>

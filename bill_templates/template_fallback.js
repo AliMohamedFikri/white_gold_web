@@ -15,6 +15,13 @@
         }
 
         const clientName = bill.billClientName || '';
+        const formattedDate = window.WGEngine?.UiFormatters?.formatBillExportDate
+            ? window.WGEngine.UiFormatters.formatBillExportDate(bill.billDate)
+            : new Date(bill.billDate).toLocaleDateString('ar-EG-u-ca-gregory-nu-arab', {
+                month: 'long',
+                day: 'numeric'
+            });
+        const billNumberHtml = escapeHtml(String(bill.billNumber || '').trim());
         const logoSrc = getLogoSource(appState);
 
         const qualitySelectHtml = typeof context.renderPngQualitySelect === 'function'
@@ -23,22 +30,33 @@
 
         return `
             <div class="fade-in">
-                <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 no-print">
-                    <h1 class="text-3xl md:text-4xl font-bold" style="color: ${config.text_color};">عرض الفاتورة</h1>
-                    <div class="flex flex-wrap items-center gap-2 md:gap-3">
-                        <button onclick="typeof goBackFromBillView === 'function' ? goBackFromBillView() : (appState.currentView = 'bills', render());" class="px-4 md:px-6 py-2 md:py-3 bg-gray-300 rounded-lg font-semibold text-sm md:text-base">${appState.viewBillReturnTo?.view === 'viewCustomer' ? 'رجوع لصفحة العميل' : 'رجوع'}</button>
-                        <button onclick="editBill();" class="px-4 md:px-6 py-2 md:py-3 rounded-lg font-semibold text-white flex items-center gap-2 text-sm md:text-base" style="background-color: ${config.accent_color};">${WGIcon('edit')} تعديل</button>
-                        <button onclick="changeBillUnitSystem();" ${isLoading('changeBillUnitSystem') ? 'disabled' : ''} class="px-4 md:px-6 py-2 md:py-3 rounded-lg font-semibold text-white flex items-center gap-2 text-sm md:text-base" style="background-color: #0f766e;">${isLoading('changeBillUnitSystem') ? '<div class="loading-spinner"></div>' : ''}${getBillDisplayUnitSystem(bill) === 'package' ? 'عرض بالقطعة' : 'عرض بالدستة'}</button>
-                        <button onclick="printBill();" class="px-4 md:px-6 py-2 md:py-3 rounded-lg font-semibold text-white flex items-center gap-2 text-sm md:text-base" style="background-color: ${config.primary_color};">${WGIcon('print')} طباعة</button>
-                        <button onclick="shareBill();" ${isLoading('sharing') ? 'disabled' : ''} class="px-4 md:px-6 py-2 md:py-3 bg-blue-500 rounded-lg font-semibold text-white flex items-center gap-2 text-sm md:text-base">${isLoading('sharing') ? '<div class="loading-spinner"></div>' : WGIcon('share')} ${isLoading('sharing') ? 'جاري التحضير...' : 'مشاركة PDF'}</button>
-                        <button onclick="downloadBillPDF();" ${isLoading('downloading') ? 'disabled' : ''} class="px-4 md:px-6 py-2 md:py-3 bg-green-600 rounded-lg font-semibold text-white flex items-center gap-2 text-sm md:text-base">${isLoading('downloading') ? '<div class="loading-spinner"></div>' : WGIcon('download')} ${isLoading('downloading') ? 'جاري التحميل...' : 'تنزيل PDF'}</button>
-                        ${qualitySelectHtml}
-                        <button onclick="shareBillImage();" ${isLoading('sharingImage') ? 'disabled' : ''} class="px-4 md:px-6 py-2 md:py-3 rounded-lg font-semibold text-white flex items-center gap-2 text-sm md:text-base" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);">${isLoading('sharingImage') ? '<div class="loading-spinner"></div>' : WGIcon('image')} ${isLoading('sharingImage') ? 'جاري التحضير...' : 'مشاركة صورة'}</button>
+                <div class="wg-page-header no-print">
+                    <div class="wg-page-header-right">
+                        <button type="button" onclick="typeof goBackFromBillView === 'function' ? goBackFromBillView() : (appState.currentView = 'bills', render());" class="wg-btn wg-btn-outlined wg-btn-sm">
+                            ${WGIcon('back', 16, 'currentColor')}
+                            <span>${appState.viewBillReturnTo?.view === 'viewCustomer' ? 'رجوع للعميل' : 'رجوع'}</span>
+                        </button>
+                        <h1 class="wg-screen-title" style="margin:0;">عرض الفاتورة</h1>
+                    </div>
+                    <div class="wg-page-actions">
+                        <button type="button" onclick="printBill();" class="wg-btn wg-btn-outlined wg-btn-sm">${WGIcon('print', 16, 'currentColor')} <span>طباعة</span></button>
+                        <button type="button" onclick="downloadBillPDF();" ${isLoading('downloading') ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm">${isLoading('downloading') ? '<div class="loading-spinner"></div>' : WGIcon('download', 16, 'currentColor')} <span>${isLoading('downloading') ? 'جاري التحميل...' : 'تنزيل PDF'}</span></button>
+                        <button type="button" onclick="shareBillImage();" ${isLoading('sharingImage') ? 'disabled' : ''} class="wg-btn wg-btn-primary wg-btn-sm">${isLoading('sharingImage') ? '<div class="loading-spinner"></div>' : WGIcon('image', 16, 'currentColor')} <span>${isLoading('sharingImage') ? 'جاري التحضير...' : 'مشاركة صورة'}</span></button>
+                        <details class="wg-more-menu">
+                            <summary class="wg-btn wg-btn-outlined wg-btn-sm">${WGIcon('moreVertical', 16, 'currentColor')} <span>المزيد</span></summary>
+                            <div class="wg-more-panel">
+                                <button type="button" onclick="editBill();" class="wg-btn wg-btn-amber wg-btn-sm" style="width:100%; justify-content:flex-start;">${WGIcon('edit', 15, 'currentColor')} <span>تعديل الفاتورة</span></button>
+                                <button type="button" onclick="changeBillUnitSystem();" ${isLoading('changeBillUnitSystem') ? 'disabled' : ''} class="wg-btn wg-btn-outlined wg-btn-sm" style="width:100%; justify-content:flex-start;">${isLoading('changeBillUnitSystem') ? '<div class="loading-spinner"></div>' : WGIcon('swap', 15, 'currentColor')} <span>${getBillDisplayUnitSystem(bill) === 'package' ? 'عرض بالقطعة' : 'عرض بالدستة'}</span></button>
+                                <button type="button" onclick="shareBill();" ${isLoading('sharing') ? 'disabled' : ''} class="wg-btn wg-btn-outlined wg-btn-sm" style="width:100%; justify-content:flex-start;">${isLoading('sharing') ? '<div class="loading-spinner"></div>' : WGIcon('share', 15, 'currentColor')} <span>${isLoading('sharing') ? 'جاري التحضير...' : 'مشاركة PDF'}</span></button>
+                                <div class="wg-more-divider"></div>
+                                ${qualitySelectHtml}
+                            </div>
+                        </details>
                     </div>
                 </div>
 
-                <div id="view-bill-container" class="w-full">
-                    <div id="printable-bill" class="card-shadow rounded-xl p-4 md:p-8 bg-white max-w-4xl mx-auto">
+                <div id="view-bill-container" class="w-full wg-export-isolated" style="padding:16px; border-radius:16px;">
+                    <div id="printable-bill" class="card-shadow rounded-xl p-4 md:p-8 bg-white max-w-4xl mx-auto" style="background:#ffffff; color:#1b1b1d;">
                         <div class="border-b-2 pb-6 mb-6" style="border-color: ${config.primary_color};">
                             <div class="print-header-grid">
                                 <div class="print-company text-right">
@@ -52,7 +70,7 @@
                                         </div>
                                     </div>
                                     <div class="space-y-1 text-sm md:text-base mt-2">
-                                        <p>${WGIcon('phone')} ${escapeHtml(appState.companySettings.phone)}</p>
+                                        <p>${WGIcon('phone')} <span style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${escapeHtml(appState.companySettings.phone)}</span></p>
                                         <p>${WGIcon('location')} ${escapeHtml(appState.companySettings.address)}</p>
                                     </div>
                                     ${clientName ? `
@@ -65,35 +83,35 @@
                                 <div class="print-invoice text-left">
                                     <div class="mb-4">
                                         <p class="text-xs md:text-sm opacity-75 mb-1">رقم الفاتورة</p>
-                                        <p class="text-2xl md:text-3xl font-bold" style="color: ${config.primary_color};">${bill.billNumber}</p>
+                                        <p dir="ltr" class="text-2xl md:text-3xl font-bold" style="color: ${config.primary_color}; direction:ltr; unicode-bidi:isolate; display:inline-block; text-align:left; line-height:1.25; white-space:nowrap;">${billNumberHtml}</p>
                                     </div>
                                     <div>
                                         <p class="text-xs md:text-sm opacity-75 mb-1">التاريخ</p>
-                                        <p class="text-base md:text-lg font-semibold">${new Date(bill.billDate).toLocaleDateString('ar-SA', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                                        <p class="text-base md:text-lg font-semibold">${escapeHtml(formattedDate)}</p>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
                         <div class="mb-8 overflow-x-auto">
-                            <table class="mt-8 w-full min-w-[250px]">
+                            <table class="mt-8 w-full min-w-[250px]" style="table-layout:fixed;">
                                 <thead>
                                     <tr class="border-b-2" style="border-color: ${config.primary_color};">
-                                        <th class="text-center py-2 px-2 font-bold">الإجمالي</th>
-                                        <th class="text-center py-2 px-2 font-bold">الكمية (${getBillUnitLabel(getBillDisplayUnitSystem(bill))})</th>
-                                        <th class="text-center py-2 px-2 font-bold">${getBillUnitPriceLabel(getBillDisplayUnitSystem(bill))}</th>
-                                        <th class="text-center py-2 px-2 font-bold">الفئة</th>
-                                        <th class="text-center py-2 px-2 font-bold">المقاس</th>
+                                        <th class="text-center py-2 px-2 font-bold" style="width:20%;">الإجمالي</th>
+                                        <th class="text-center py-2 px-2 font-bold" style="width:16%;">الكمية</th>
+                                        <th class="text-center py-2 px-2 font-bold" style="width:20%;">${getBillUnitPriceLabel(getBillDisplayUnitSystem(bill))}</th>
+                                        <th class="text-center py-2 px-2 font-bold" style="width:24%;">الفئة</th>
+                                        <th class="text-center py-2 px-2 font-bold" style="width:20%;">المقاس</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     ${bill.items.map((item, index) => `
                                         <tr class="border-b" style="background: ${index % 2 === 0 ? '#ffffff' : '#eef2ff'};">
-                                            <td class="py-2 px-2 text-center font-semibold">${formatBillNumber(item.total)}</td>
-                                            <td class="py-2 px-2 text-center">${formatBillNumber(item.quantity)}</td>
-                                            <td class="py-2 px-2 text-center">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</td>
-                                            <td class="py-2 px-2 text-center">${escapeHtml(item.category)}</td>
-                                            <td class="py-2 px-2 text-center">${formatSizeBadge(item.size)}</td>
+                                            <td class="py-2 px-2 text-center font-semibold" style="vertical-align:middle; font-variant-numeric:tabular-nums;">${formatBillNumber(item.total)}</td>
+                                            <td class="py-2 px-2 text-center" style="vertical-align:middle; font-variant-numeric:tabular-nums;">${formatBillNumber(item.quantity)}</td>
+                                            <td class="py-2 px-2 text-center" style="vertical-align:middle; font-variant-numeric:tabular-nums;">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</td>
+                                            <td class="py-2 px-2 text-center" style="vertical-align:middle;">${escapeHtml(item.category)}</td>
+                                            <td class="py-2 px-2 text-center" style="vertical-align:middle;">${formatSizeBadge(item.size)}</td>
                                         </tr>
                                     `).join('')}
                                 </tbody>

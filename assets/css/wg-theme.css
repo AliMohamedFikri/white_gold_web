@@ -1,0 +1,1248 @@
+/* ============================================================================
+ * White Gold (الذهب الأبيض) — Official Brand Design System (DESIGN.md)
+ * Strictly UI-only: Light / Dark / System tokens NEVER affect exports/prints.
+ * ============================================================================ */
+
+:root,
+[data-wg-theme="light"] {
+    /* Brand Core */
+    --wg-crimson: #A6181E;
+    --wg-crimson-bright: #C81E25;
+    --wg-crimson-deep: #760003;
+    --wg-crimson-soft: #FDECEC;
+    --wg-crimson-border: #E8A4A7;
+    --wg-btn-primary-bg: #A6181E;
+
+    --wg-gold-bright: #FFD700;
+    --wg-gold: #D9A300;
+    --wg-gold-soft: #FFF8DB;
+    --wg-gold-border: #E6C547;
+    --wg-gold-text: #6B4700;
+
+    --wg-ink: #1B1B1D;
+    --wg-ink-surface: #2B2425;
+
+    /* Warm Cotton Neutrals & Crisp Stone Borders */
+    --wg-bg: #F3EEE8;
+    --wg-surface: #FFFFFF;
+    --wg-surface-variant: #EEE7DF;
+    --wg-input-fill: #F8F4EF;
+    --wg-outline: #B8ACA2;
+    --wg-outline-strong: #8D8076;
+    --wg-outline-variant: #CBBFB4;
+    --wg-text-primary: #1B1B1D;
+    --wg-text-secondary: #5D5250;
+
+    /* Semantic */
+    --wg-emerald: #15803D;
+    --wg-btn-emerald-bg: #15803D;
+    --wg-success-bg: #DCFCE7;
+    --wg-success-border: #86EFAC;
+    --wg-success-text: #166534;
+
+    --wg-amber: #B45309;
+    --wg-btn-amber-bg: #B45309;
+
+    --wg-danger: #DC2626;
+    --wg-btn-danger-bg: #DC2626;
+    --wg-danger-soft: #FEF2F2;
+    --wg-danger-border: #F5A9A9;
+
+    /* Elevation */
+    --wg-card-shadow: 0 2px 6px rgba(27, 27, 29, 0.06), 0 1px 2px rgba(27, 27, 29, 0.04);
+    --wg-card-shadow-lg: 0 12px 32px rgba(27, 27, 29, 0.14);
+    --wg-overlay-bg: rgba(27, 27, 29, 0.48);
+
+    /* Editor-Only Bill Section Box Palette (Light) */
+    --wg-sec-0-bg: #FFFBF8; --wg-sec-0-head: #FDECEC; --wg-sec-0-border: #DF8B8E; --wg-sec-0-accent: #A6181E;
+    --wg-sec-1-bg: #F5FAF7; --wg-sec-1-head: #E1F3E8; --wg-sec-1-border: #6AB389; --wg-sec-1-accent: #15803D;
+    --wg-sec-2-bg: #F4F8FE; --wg-sec-2-head: #DDEAFE; --wg-sec-2-border: #6DA0E1; --wg-sec-2-accent: #1D4ED8;
+    --wg-sec-3-bg: #FFFCF0; --wg-sec-3-head: #FEF0BF; --wg-sec-3-border: #E0B43E; --wg-sec-3-accent: #925E00;
+    --wg-sec-4-bg: #FAF5FF; --wg-sec-4-head: #EDE0FC; --wg-sec-4-border: #A782D6; --wg-sec-4-accent: #6D28D9;
+}
+
+[data-wg-theme="dark"] {
+    /* Brand Core */
+    --wg-crimson: #E04F55;
+    --wg-crimson-bright: #EC656A;
+    --wg-crimson-deep: #8F1B20;
+    --wg-crimson-soft: #3B1A1D;
+    --wg-crimson-border: #7A2B30;
+    --wg-btn-primary-bg: #C62828;
+
+    --wg-gold-bright: #FFD700;
+    --wg-gold: #FFD700;
+    --wg-gold-soft: #332912;
+    --wg-gold-border: #7A5E14;
+    --wg-gold-text: #FFE47A;
+
+    --wg-ink: #F5F0EB;
+    --wg-ink-surface: #342C28;
+
+    /* Warm Espresso-Charcoal Neutrals */
+    --wg-bg: #141211;
+    --wg-surface: #211E1C;
+    --wg-surface-variant: #2C2825;
+    --wg-input-fill: #26221F;
+    --wg-outline: rgba(255, 255, 255, 0.08);
+    --wg-outline-strong: rgba(255, 255, 255, 0.14);
+    --wg-outline-variant: rgba(255, 255, 255, 0.07);
+    --wg-text-primary: #F5F0EB;
+    --wg-text-secondary: #B8ADA5;
+
+    /* Semantic (bright accents for text/icons/borders only; solid buttons stay deep!) */
+    --wg-emerald: #4ADE80;
+    --wg-btn-emerald-bg: #15803D;
+    --wg-success-bg: #122B1B;
+    --wg-success-border: #1F5C36;
+    --wg-success-text: #86EFAC;
+
+    --wg-amber: #FBBF24;
+    --wg-btn-amber-bg: #B45309;
+
+    --wg-danger: #F87171;
+    --wg-btn-danger-bg: #B91C1C;
+    --wg-danger-soft: #351818;
+    --wg-danger-border: #7F2929;
+
+    /* Elevation */
+    --wg-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    --wg-card-shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.55);
+    --wg-overlay-bg: rgba(0, 0, 0, 0.68);
+
+    /* Editor-Only Bill Section Box Palette (Dark) */
+    --wg-sec-0-bg: #261A1B; --wg-sec-0-head: #3B1F22; --wg-sec-0-border: #8B3B40; --wg-sec-0-accent: #C62828;
+    --wg-sec-1-bg: #17241D; --wg-sec-1-head: #1C3527; --wg-sec-1-border: #2F6F49; --wg-sec-1-accent: #15803D;
+    --wg-sec-2-bg: #172030; --wg-sec-2-head: #1E2E48; --wg-sec-2-border: #3B609A; --wg-sec-2-accent: #1D4ED8;
+    --wg-sec-3-bg: #272114; --wg-sec-3-head: #3A3016; --wg-sec-3-border: #86681B; --wg-sec-3-accent: #B45309;
+    --wg-sec-4-bg: #231A2D; --wg-sec-4-head: #322444; --wg-sec-4-border: #6D4C97; --wg-sec-4-accent: #6D28D9;
+}
+
+/* Global Typography & Direction */
+html, body {
+    background-color: var(--wg-bg);
+    color: var(--wg-text-primary);
+    font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+    direction: rtl;
+}
+
+.wg-tabular {
+    font-variant-numeric: tabular-nums;
+}
+
+.wg-ltr {
+    direction: ltr;
+    unicode-bidi: isolate;
+    display: inline-block;
+}
+
+.wg-ltr-block {
+    direction: ltr;
+    unicode-bidi: isolate;
+    text-align: left;
+}
+
+/* App Shell — Adaptive NavigationRail (>= 840px) & Bottom NavigationBar (< 840px) */
+.wg-shell {
+    display: flex;
+    flex-direction: row;
+    height: 100vh;
+    height: 100dvh;
+    width: 100%;
+    background-color: var(--wg-bg);
+    color: var(--wg-text-primary);
+    overflow: hidden;
+    position: relative;
+}
+
+.wg-rail {
+    display: none;
+    width: 96px;
+    flex-shrink: 0;
+    background-color: var(--wg-surface);
+    border-left: 1px solid var(--wg-outline);
+    flex-direction: column;
+    align-items: center;
+    padding: 14px 8px;
+    gap: 6px;
+    z-index: 30;
+}
+
+@media (min-width: 840px) {
+    .wg-rail { display: flex; }
+    .wg-bottom-nav { display: none !important; }
+    .wg-main-scroll { padding-bottom: 32px !important; }
+    .wg-fab { bottom: 28px !important; left: 28px !important; }
+}
+
+.wg-rail-logo {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    background: #FFFFFF;
+    border: 1.5px solid rgba(255, 215, 0, 0.65);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    margin-bottom: 10px;
+    cursor: pointer;
+    box-shadow: var(--wg-card-shadow);
+}
+
+.wg-rail-logo img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.wg-rail-btn {
+    width: 100%;
+    min-height: 56px;
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px 4px;
+    color: var(--wg-text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.wg-rail-btn:hover {
+    background-color: var(--wg-surface-variant);
+    color: var(--wg-text-primary);
+}
+
+.wg-rail-btn.active {
+    background-color: var(--wg-crimson-soft);
+    color: var(--wg-crimson);
+    font-weight: 700;
+}
+
+.wg-rail-spacer { flex: 1; }
+
+.wg-main-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+}
+
+.wg-preview-banner {
+    background-color: var(--wg-gold-soft);
+    border-bottom: 1px solid var(--wg-gold-border);
+    color: var(--wg-gold-text);
+    padding: 7px 16px;
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    z-index: 25;
+}
+
+.wg-main-scroll {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 16px 16px 112px;
+}
+
+.wg-content-wrap {
+    max-width: 900px;
+    margin: 0 auto;
+    width: 100%;
+}
+
+/* Bottom Navigation Bar (5 Tabs) */
+.wg-bottom-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 70px;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background-color: var(--wg-surface);
+    border-top: 1px solid var(--wg-outline);
+    display: flex;
+    align-items: stretch;
+    justify-content: space-around;
+    z-index: 40;
+}
+
+.wg-bnav-btn {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--wg-text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 6px 2px;
+}
+
+.wg-bnav-pill {
+    width: 52px;
+    height: 30px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.wg-bnav-btn.active {
+    color: var(--wg-crimson);
+    font-weight: 700;
+}
+
+.wg-bnav-btn.active .wg-bnav-pill {
+    background-color: var(--wg-crimson-soft);
+}
+
+/* Top Header */
+.wg-top-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.wg-top-header-titles {
+    min-width: 0;
+    flex: 1;
+}
+
+.wg-screen-title {
+    font-size: 24px;
+    line-height: 1.25;
+    font-weight: 800;
+    color: var(--wg-text-primary);
+    margin: 0;
+}
+
+.wg-sync-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 3px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--wg-text-secondary);
+}
+
+.wg-sync-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background-color: var(--wg-emerald);
+    flex-shrink: 0;
+}
+
+.wg-sync-dot.amber { background-color: var(--wg-amber); }
+.wg-sync-dot.muted { background-color: var(--wg-text-secondary); }
+
+.wg-icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    border: 1px solid var(--wg-outline);
+    background-color: var(--wg-surface);
+    color: var(--wg-text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.wg-icon-btn:hover {
+    background-color: var(--wg-surface-variant);
+    border-color: var(--wg-outline-strong);
+}
+
+.wg-icon-btn.ghost {
+    border-color: transparent;
+    background-color: transparent;
+}
+
+.wg-icon-btn.ghost:hover {
+    background-color: var(--wg-surface-variant);
+}
+
+/* Surfaces & Cards */
+.wg-card {
+    background-color: var(--wg-surface);
+    border: 1px solid var(--wg-outline);
+    border-radius: 18px;
+    box-shadow: var(--wg-card-shadow);
+    color: var(--wg-text-primary);
+}
+
+.wg-card-compact {
+    background-color: var(--wg-surface);
+    border: 1px solid var(--wg-outline);
+    border-radius: 16px;
+    box-shadow: var(--wg-card-shadow);
+    padding: 12px 14px;
+    color: var(--wg-text-primary);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.wg-card-compact.clickable {
+    cursor: pointer;
+}
+
+.wg-card-compact.clickable:hover {
+    border-color: var(--wg-crimson-border);
+}
+
+.wg-card-nested {
+    background-color: var(--wg-surface-variant);
+    border: 1px solid var(--wg-outline);
+    border-radius: 14px;
+}
+
+/* Hero & KPI Cards */
+.wg-hero-rate {
+    background: linear-gradient(135deg, var(--wg-crimson-bright) 0%, #A6181E 55%, var(--wg-crimson-deep) 100%);
+    color: #FFFFFF;
+    border-radius: 22px;
+    padding: 18px;
+    box-shadow: 0 10px 26px rgba(166, 24, 30, 0.24);
+    position: relative;
+    overflow: hidden;
+    cursor: pointer;
+    border: 1px solid rgba(255, 215, 0, 0.35);
+}
+
+.wg-kpi-crimson {
+    background: linear-gradient(135deg, var(--wg-crimson-bright) 0%, var(--wg-crimson-deep) 100%);
+    color: #FFFFFF;
+    border-radius: 18px;
+    padding: 16px;
+    box-shadow: 0 6px 18px rgba(166, 24, 30, 0.2);
+}
+
+.wg-kpi-ink {
+    background: linear-gradient(135deg, #342C28 0%, #1B1918 100%);
+    color: #FFFFFF;
+    border-radius: 18px;
+    padding: 16px;
+    box-shadow: 0 6px 18px rgba(27, 25, 24, 0.25);
+}
+
+.wg-kpi-icon-pill {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.14);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFD700;
+    flex-shrink: 0;
+}
+
+/* Buttons (Dark-mode WCAG contrast preserved!) */
+.wg-btn {
+    min-height: 46px;
+    border-radius: 14px;
+    padding: 8px 16px;
+    font-size: 14px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: opacity 0.15s ease, transform 0.1s ease, background-color 0.15s ease;
+    text-align: center;
+    line-height: 1.25;
+}
+
+.wg-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+}
+
+.wg-btn:active:not(:disabled) {
+    transform: scale(0.985);
+}
+
+.wg-btn-primary {
+    background-color: var(--wg-btn-primary-bg);
+    color: #FFFFFF;
+}
+
+.wg-btn-emerald {
+    background-color: var(--wg-btn-emerald-bg);
+    color: #FFFFFF;
+}
+
+.wg-btn-amber {
+    background-color: var(--wg-btn-amber-bg);
+    color: #FFFFFF;
+}
+
+.wg-btn-danger {
+    background-color: var(--wg-btn-danger-bg);
+    color: #FFFFFF;
+}
+
+.wg-btn-ink {
+    background-color: var(--wg-ink-surface);
+    color: #FFFFFF;
+}
+
+.wg-btn-outlined {
+    background-color: var(--wg-surface);
+    border-color: var(--wg-outline-strong);
+    color: var(--wg-text-primary);
+}
+
+.wg-btn-outlined-crimson {
+    background-color: var(--wg-surface);
+    border-color: var(--wg-crimson-border);
+    color: var(--wg-crimson);
+}
+
+.wg-btn-soft-crimson {
+    background-color: var(--wg-crimson-soft);
+    border-color: var(--wg-crimson-border);
+    color: var(--wg-crimson);
+}
+
+.wg-btn-sm {
+    min-height: 38px;
+    padding: 6px 12px;
+    font-size: 12px;
+    border-radius: 10px;
+}
+
+/* Badges & Pills — Global Single-Line Rule */
+.wg-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.3;
+    border: 1px solid transparent;
+}
+
+.wg-badge-crimson {
+    background-color: var(--wg-crimson-soft);
+    color: var(--wg-crimson);
+    border-color: var(--wg-crimson-border);
+}
+
+.wg-badge-gold {
+    background-color: var(--wg-gold-soft);
+    color: var(--wg-gold-text);
+    border-color: var(--wg-gold-border);
+}
+
+.wg-badge-success {
+    background-color: var(--wg-success-bg);
+    color: var(--wg-success-text);
+    border-color: var(--wg-success-border);
+}
+
+.wg-badge-danger {
+    background-color: var(--wg-danger-soft);
+    color: var(--wg-danger);
+    border-color: var(--wg-danger-border);
+}
+
+.wg-badge-neutral {
+    background-color: var(--wg-surface-variant);
+    color: var(--wg-text-secondary);
+    border-color: var(--wg-outline);
+}
+
+/* Inputs & Selects */
+.wg-input,
+.wg-select,
+.wg-textarea {
+    width: 100%;
+    min-height: 46px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    background-color: var(--wg-input-fill);
+    border: 1.5px solid var(--wg-outline-strong);
+    color: var(--wg-text-primary);
+    font-size: 14px;
+    font-weight: 600;
+    outline: none;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+    font-family: 'Cairo', sans-serif;
+}
+
+.wg-input:focus,
+.wg-select:focus,
+.wg-textarea:focus {
+    background-color: var(--wg-surface);
+    border-color: var(--wg-crimson);
+}
+
+[data-wg-theme="dark"] .wg-input:focus,
+[data-wg-theme="dark"] .wg-select:focus,
+[data-wg-theme="dark"] .wg-textarea:focus {
+    background-color: var(--wg-surface-variant);
+}
+
+.wg-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--wg-text-secondary);
+    margin-bottom: 5px;
+}
+
+/* Chips & Segmented Tabs */
+.wg-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.wg-chip {
+    min-height: 40px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--wg-outline);
+    background-color: var(--wg-surface);
+    color: var(--wg-text-primary);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+}
+
+.wg-chip.active-gold {
+    background-color: var(--wg-gold-soft);
+    border-color: var(--wg-gold-border);
+    color: var(--wg-gold-text);
+}
+
+.wg-chip.active-crimson {
+    background-color: var(--wg-crimson-soft);
+    border-color: var(--wg-crimson-border);
+    color: var(--wg-crimson);
+}
+
+.wg-segmented {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    background-color: var(--wg-surface-variant);
+    border: 1px solid var(--wg-outline);
+    border-radius: 14px;
+    padding: 4px;
+    gap: 4px;
+}
+
+.wg-seg-btn {
+    min-height: 42px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: var(--wg-text-secondary);
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.wg-seg-btn.active {
+    background-color: var(--wg-surface);
+    color: var(--wg-crimson);
+    box-shadow: var(--wg-card-shadow);
+}
+
+/* Data Tables (Tables-only UI — zero charts!) */
+.wg-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.wg-table thead th {
+    background-color: var(--wg-surface-variant);
+    color: var(--wg-text-secondary);
+    font-weight: 700;
+    font-size: 12px;
+    padding: 10px 8px;
+    border-bottom: 1.5px solid var(--wg-outline);
+    white-space: nowrap;
+    text-align: center;
+}
+
+.wg-table thead th:first-child { text-align: right; }
+
+.wg-table tbody td {
+    padding: 11px 8px;
+    border-bottom: 1px solid var(--wg-outline-variant);
+    color: var(--wg-text-primary);
+    text-align: center;
+    vertical-align: middle;
+}
+
+.wg-table tbody td:first-child { text-align: right; }
+
+.wg-table tbody tr.clickable { cursor: pointer; }
+.wg-table tbody tr.clickable:hover { background-color: var(--wg-surface-variant); }
+.wg-table tbody tr:last-child td { border-bottom: none; }
+
+.wg-sort-th {
+    cursor: pointer;
+    user-select: none;
+    min-height: 44px;
+}
+
+.wg-sort-th:hover {
+    color: var(--wg-crimson);
+}
+
+/* Bottom-Left Floating Action Button (RTL) */
+.wg-fab {
+    position: fixed;
+    bottom: 86px;
+    left: 16px;
+    z-index: 35;
+    min-height: 52px;
+    padding: 0 20px;
+    border-radius: 16px;
+    background-color: var(--wg-btn-primary-bg);
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid rgba(255, 215, 0, 0.35);
+    box-shadow: 0 8px 22px rgba(166, 24, 30, 0.35);
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.wg-fab:hover {
+    transform: translateY(-2px);
+}
+
+/* Overflow Menu Dropdown */
+.wg-menu-wrap {
+    position: relative;
+    display: inline-flex;
+}
+
+.wg-menu-dropdown {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    min-width: 175px;
+    background-color: var(--wg-surface);
+    border: 1px solid var(--wg-outline-strong);
+    border-radius: 14px;
+    box-shadow: var(--wg-card-shadow-lg);
+    padding: 6px;
+    z-index: 60;
+}
+
+.wg-menu-item {
+    width: 100%;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: var(--wg-text-primary);
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    text-align: right;
+}
+
+.wg-menu-item:hover { background-color: var(--wg-surface-variant); }
+.wg-menu-item.danger { color: var(--wg-danger); }
+.wg-menu-item.emerald { color: var(--wg-emerald); }
+
+/* Modals / Sheets */
+.wg-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background-color: var(--wg-overlay-bg);
+    backdrop-filter: blur(3px);
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.wg-modal-card {
+    background-color: var(--wg-surface);
+    border: 1px solid var(--wg-outline);
+    border-radius: 24px;
+    box-shadow: var(--wg-card-shadow-lg);
+    color: var(--wg-text-primary);
+    width: 100%;
+    max-width: 540px;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 20px;
+}
+
+/* Auth Screen (Brand Crimson Gradient) */
+.wg-auth-bg {
+    min-height: 100vh;
+    min-height: 100dvh;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: radial-gradient(circle at top right, #C81E25 0%, #9E1418 52%, #760003 100%);
+}
+
+.wg-auth-card {
+    background-color: var(--wg-surface);
+    border-radius: 26px;
+    width: 100%;
+    max-width: 430px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    border: 1px solid var(--wg-outline);
+}
+
+.wg-auth-gold-bar {
+    height: 6px;
+    background: linear-gradient(90deg, #D9A300, #FFD700, #D9A300);
+}
+
+/* Bill Section Boxes (Editor-only!) */
+.wg-section-box {
+    border-radius: 18px;
+    border: 1.5px solid var(--wg-outline);
+    overflow: hidden;
+    margin-bottom: 14px;
+}
+
+.wg-section-box.sec-0 { background: var(--wg-sec-0-bg); border-color: var(--wg-sec-0-border); }
+.wg-section-box.sec-0 .wg-sec-head { background: var(--wg-sec-0-head); border-bottom: 1px solid var(--wg-sec-0-border); }
+.wg-section-box.sec-0 .wg-sec-badge { background: var(--wg-sec-0-accent); color: #FFFFFF; }
+
+.wg-section-box.sec-1 { background: var(--wg-sec-1-bg); border-color: var(--wg-sec-1-border); }
+.wg-section-box.sec-1 .wg-sec-head { background: var(--wg-sec-1-head); border-bottom: 1px solid var(--wg-sec-1-border); }
+.wg-section-box.sec-1 .wg-sec-badge { background: var(--wg-sec-1-accent); color: #FFFFFF; }
+
+.wg-section-box.sec-2 { background: var(--wg-sec-2-bg); border-color: var(--wg-sec-2-border); }
+.wg-section-box.sec-2 .wg-sec-head { background: var(--wg-sec-2-head); border-bottom: 1px solid var(--wg-sec-2-border); }
+.wg-section-box.sec-2 .wg-sec-badge { background: var(--wg-sec-2-accent); color: #FFFFFF; }
+
+.wg-section-box.sec-3 { background: var(--wg-sec-3-bg); border-color: var(--wg-sec-3-border); }
+.wg-section-box.sec-3 .wg-sec-head { background: var(--wg-sec-3-head); border-bottom: 1px solid var(--wg-sec-3-border); }
+.wg-section-box.sec-3 .wg-sec-badge { background: var(--wg-sec-3-accent); color: #FFFFFF; }
+
+.wg-section-box.sec-4 { background: var(--wg-sec-4-bg); border-color: var(--wg-sec-4-border); }
+.wg-section-box.sec-4 .wg-sec-head { background: var(--wg-sec-4-head); border-bottom: 1px solid var(--wg-sec-4-border); }
+.wg-section-box.sec-4 .wg-sec-badge { background: var(--wg-sec-4-accent); color: #FFFFFF; }
+
+.wg-sec-head {
+    padding: 10px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.wg-sec-badge {
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+/* Horizontal Auto-Centering Size Bar */
+.wg-size-strip {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 4px 2px 8px;
+    scroll-behavior: smooth;
+    scrollbar-width: thin;
+}
+
+.wg-size-chip {
+    min-width: 64px;
+    min-height: 44px;
+    padding: 6px 12px;
+    border-radius: 12px;
+    border: 1.5px solid var(--wg-outline);
+    background-color: var(--wg-surface);
+    color: var(--wg-text-primary);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.wg-size-chip.active {
+    background-color: var(--wg-crimson-soft);
+    border-color: var(--wg-crimson);
+    color: var(--wg-crimson);
+    font-weight: 800;
+}
+
+/* Timeline Vertical Connector */
+.wg-timeline-item {
+    display: flex;
+    gap: 12px;
+    position: relative;
+}
+
+.wg-timeline-rail {
+    width: 22px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.wg-timeline-line {
+    width: 2px;
+    flex: 1;
+    background-color: var(--wg-outline-strong);
+    min-height: 10px;
+}
+
+.wg-timeline-line.hidden-seg {
+    background-color: transparent;
+}
+
+.wg-timeline-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background-color: var(--wg-outline-strong);
+    border: 2px solid var(--wg-surface);
+    flex-shrink: 0;
+}
+
+.wg-timeline-dot.active {
+    width: 15px;
+    height: 15px;
+    background-color: var(--wg-crimson);
+    box-shadow: 0 0 0 4px var(--wg-crimson-soft);
+}
+
+/* Drag-and-Drop Column Manager Row */
+.wg-col-mgr-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background-color: var(--wg-surface-variant);
+    border: 1px solid var(--wg-outline);
+    cursor: grab;
+    user-select: none;
+}
+
+.wg-col-mgr-row.dragging {
+    opacity: 0.55;
+    border-color: var(--wg-crimson);
+}
+
+.wg-col-mgr-row.pinned {
+    background-color: var(--wg-gold-soft);
+    border-color: var(--wg-gold-border);
+    color: var(--wg-gold-text);
+    cursor: default;
+}
+
+/* Settings Hub Row */
+.wg-hub-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 16px;
+    background-color: var(--wg-surface);
+    border: 1px solid var(--wg-outline);
+    box-shadow: var(--wg-card-shadow);
+    cursor: pointer;
+    width: 100%;
+    text-align: right;
+    transition: border-color 0.15s ease;
+}
+
+.wg-hub-row:hover { border-color: var(--wg-crimson-border); }
+
+.wg-hub-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+/* Action Toolbars & Overflow Dropdown (Single-row aligned UX) */
+.wg-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.wg-page-header-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.wg-page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.wg-more-menu {
+    position: relative;
+    display: inline-flex;
+}
+
+.wg-more-menu > summary {
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+}
+
+.wg-more-menu > summary::-webkit-details-marker {
+    display: none;
+}
+
+.wg-more-menu[open] > summary {
+    border-color: var(--wg-crimson);
+    background-color: var(--wg-crimson-soft);
+    color: var(--wg-crimson);
+}
+
+.wg-more-panel {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 6px);
+    min-width: 220px;
+    background-color: var(--wg-surface);
+    border: 1px solid var(--wg-outline-strong);
+    border-radius: 16px;
+    box-shadow: var(--wg-card-shadow-lg);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 65;
+}
+
+.wg-more-divider {
+    height: 1px;
+    background-color: var(--wg-outline);
+    margin: 2px 4px;
+}
+
+.wg-quality-control {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background-color: var(--wg-input-fill);
+    border: 1.5px solid var(--wg-outline-strong);
+    color: var(--wg-text-primary);
+}
+
+.wg-quality-control label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--wg-text-secondary);
+    white-space: nowrap;
+}
+
+.wg-quality-control select {
+    background-color: transparent;
+    color: var(--wg-text-primary);
+    font-size: 12px;
+    font-weight: 700;
+    font-family: 'Cairo', sans-serif;
+    border: none;
+    outline: none;
+    cursor: pointer;
+}
+
+.wg-quality-control select option {
+    background-color: var(--wg-surface);
+    color: var(--wg-text-primary);
+}
+
+/* Native form option contrast */
+[data-wg-theme="dark"] {
+    color-scheme: dark;
+}
+
+[data-wg-theme="light"] {
+    color-scheme: light;
+}
+
+[data-wg-theme="dark"] :is(input, select, textarea):not(.wg-export-isolated *):not(#printable-bill *):not([type="color"]):not([type="checkbox"]):not([type="radio"]) {
+    color: var(--wg-text-primary);
+    background-color: var(--wg-input-fill);
+    border-color: var(--wg-outline-strong);
+}
+
+[data-wg-theme="dark"] :is(input, textarea):not(.wg-export-isolated *):not(#printable-bill *)::placeholder {
+    color: #9A8F87;
+}
+
+[data-wg-theme="dark"] select:not(.wg-export-isolated *):not(#printable-bill *) option {
+    background-color: var(--wg-surface);
+    color: var(--wg-text-primary);
+}
+
+/* Global Dark-Mode Safeguards for legacy Tailwind utility classes */
+[data-wg-theme="dark"] .bg-white:not(.wg-export-isolated):not(.wg-export-isolated *):not(#printable-bill):not(#printable-bill *):not(.bill-logo-frame) {
+    background-color: var(--wg-surface) !important;
+    color: var(--wg-text-primary);
+    border-color: var(--wg-outline);
+}
+
+[data-wg-theme="dark"] :is(.bg-gray-50, .bg-slate-50):not(.wg-export-isolated):not(.wg-export-isolated *):not(#printable-bill):not(#printable-bill *) {
+    background-color: var(--wg-surface-variant) !important;
+    color: var(--wg-text-primary);
+    border-color: var(--wg-outline);
+}
+
+[data-wg-theme="dark"] :is(.bg-gray-100, .bg-slate-100, .bg-gray-200, .bg-slate-200, .bg-gray-300):not(.wg-export-isolated):not(.wg-export-isolated *):not(#printable-bill):not(#printable-bill *) {
+    background-color: #322D2A !important;
+    color: var(--wg-text-primary) !important;
+    border-color: var(--wg-outline-strong) !important;
+}
+
+[data-wg-theme="dark"] :is(.hover\:bg-gray-200, .hover\:bg-gray-300, .hover\:bg-gray-400, .hover\:bg-slate-50, .hover\:bg-slate-200):not(.wg-export-isolated *):not(#printable-bill *):hover {
+    background-color: #3F3935 !important;
+}
+
+[data-wg-theme="dark"] :is(.text-slate-900, .text-slate-800, .text-slate-700, .text-gray-900, .text-gray-800, .text-gray-700):not(.wg-export-isolated):not(.wg-export-isolated *):not(#printable-bill):not(#printable-bill *) {
+    color: var(--wg-text-primary) !important;
+}
+
+[data-wg-theme="dark"] :is(.text-slate-600, .text-slate-500, .text-slate-400, .text-gray-600, .text-gray-500, .text-gray-400):not(.wg-export-isolated):not(.wg-export-isolated *):not(#printable-bill):not(#printable-bill *) {
+    color: var(--wg-text-secondary) !important;
+}
+
+[data-wg-theme="dark"] :is(.border-slate-200, .border-slate-300, .border-gray-200, .border-gray-300):not(.wg-export-isolated):not(.wg-export-isolated *):not(#printable-bill):not(#printable-bill *) {
+    border-color: var(--wg-outline-strong) !important;
+}
+
+/* Soft tinted status pills in Dark Mode */
+[data-wg-theme="dark"] .bg-indigo-50:not(.wg-export-isolated *):not(#printable-bill *) {
+    background-color: #1E2540 !important;
+    color: #C7D2FE !important;
+    border-color: #3D4E8A !important;
+}
+[data-wg-theme="dark"] .text-indigo-700:not(.wg-export-isolated *):not(#printable-bill *) {
+    color: #C7D2FE !important;
+}
+[data-wg-theme="dark"] .bg-emerald-50:not(.wg-export-isolated *):not(#printable-bill *) {
+    background-color: var(--wg-success-bg) !important;
+    color: var(--wg-success-text) !important;
+    border-color: var(--wg-success-border) !important;
+}
+[data-wg-theme="dark"] .text-emerald-700:not(.wg-export-isolated *):not(#printable-bill *) {
+    color: #86EFAC !important;
+}
+[data-wg-theme="dark"] .bg-amber-100:not(.wg-export-isolated *):not(#printable-bill *) {
+    background-color: var(--wg-gold-soft) !important;
+    color: var(--wg-gold-text) !important;
+    border-color: var(--wg-gold-border) !important;
+}
+[data-wg-theme="dark"] .text-amber-800:not(.wg-export-isolated *):not(#printable-bill *) {
+    color: #FFE47A !important;
+}
+[data-wg-theme="dark"] .bg-red-50:not(.wg-export-isolated *):not(#printable-bill *) {
+    background-color: var(--wg-danger-soft) !important;
+    color: #FCA5A5 !important;
+    border-color: var(--wg-danger-border) !important;
+}
+[data-wg-theme="dark"] .text-red-800:not(.wg-export-isolated *):not(#printable-bill *),
+[data-wg-theme="dark"] .text-red-700:not(.wg-export-isolated *):not(#printable-bill *) {
+    color: #FCA5A5 !important;
+}
+
+/* Force crisp high-contrast on light export-isolated containers */
+.wg-export-isolated,
+#printable-bill,
+#printable-bill .bill-wrapper,
+#view-bill-container .bill-wrapper {
+    background-color: #FFFFFF !important;
+    color: #1B1B1D !important;
+    color-scheme: light !important;
+}
+
+/* Keep exported bill table readable regardless of app theme */
+#printable-bill .bill-table thead th {
+    color: #1B1B1D !important;
+}
+#printable-bill .bill-table tbody td {
+    color: #1B1B1D !important;
+}
+
+/* Hide legacy decorative blobs */
+.mesh-bg-container { display: none !important; }

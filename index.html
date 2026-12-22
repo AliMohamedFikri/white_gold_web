@@ -10,7 +10,7 @@
     <!-- Security Headers (HARDENED) -->
     <!-- Tailwind is precompiled locally for production performance, so the page no longer needs the runtime CDN compiler. -->
     <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://accounts.google.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https: blob:; connect-src 'self' https://cdnjs.cloudflare.com https://accounts.google.com https://www.googleapis.com https://drive.google.com https://unpkg.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self';">
+        content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://accounts.google.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https: blob:; connect-src 'self' https://cdnjs.cloudflare.com https://accounts.google.com https://www.googleapis.com https://drive.google.com https://unpkg.com https://open.er-api.com https://api.frankfurter.dev https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://*.currency-api.pages.dev; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self';">
     <meta http-equiv="X-Content-Type-Options" content="nosniff">
     <!-- X-Frame-Options removed: cannot be set via <meta> tag, only via HTTP response header. -->
     <!-- Add this header on your server: X-Frame-Options: DENY -->
@@ -35,7 +35,7 @@
     <meta property="og:locale" content="ar_SA">
 
     <!-- Mobile & PWA -->
-    <meta name="theme-color" content="#667eea">
+    <meta name="theme-color" content="#A6181E">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -48,7 +48,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <!-- PERF: Reduced font weights from 5 to 3 — 300 is rarely used, 600/700 overlap -->
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 
     <!-- PERF: Preconnect/DNS-prefetch for faster resource discovery -->
     <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
@@ -56,6 +56,7 @@
 
     <!-- Precompiled Tailwind utilities -->
     <link rel="stylesheet" href="assets/css/tailwind.css">
+    <link rel="stylesheet" href="assets/css/wg-theme.css">
     <!-- NOTE: SRI removed from Google GSI — accounts.google.com does not serve CORS headers,
         so integrity+crossorigin attributes block loading entirely.
     <script src="https://accounts.google.com/gsi/client" async defer></script> -->
@@ -63,6 +64,7 @@
         Loaded gracefully — if missing, the app falls back to SVG asset. -->
     <script src="bill_templates/logo_data_uri.js" onerror="void(0)"></script>
     <script src="assets/icons.js" onerror="void(0)"></script>
+    <script src="assets/js/wg-engine.js"></script>
     <script src="Security%20guide/security-module.js" onerror="void(0)"></script>
 
     <style>
@@ -1453,7 +1455,10 @@
             const baseColFontSize = Math.round(25 * userScale);
             const cellH = Math.round(62 * userScale);
             const padCellX = Math.round(20 * userScale);
-            const modelSizes = getModelSizes(model);
+            const rawModelSizes = getModelSizes(model);
+            const modelSizes = (window.WGEngine?.PricingUtils?.getNonEmptySizes)
+                ? window.WGEngine.PricingUtils.getNonEmptySizes(model, rawModelSizes)
+                : rawModelSizes;
 
             // 1. Measure size column width (header + number + optional size tag like "5XL")
             ctx.font = `800 ${baseColFontSize}px ${FONT}`;
@@ -1703,9 +1708,9 @@
         function renderPngQualitySelect(selectId = 'png-quality-select') {
             const current = getPngExportQuality();
             return `
-                <div class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 shadow-sm no-print">
-                    <label for="${escapeHtml(selectId)}" class="text-xs font-bold text-slate-600 whitespace-nowrap">جودة PNG:</label>
-                    <select id="${escapeHtml(selectId)}" data-png-quality-select="1" aria-label="جودة تصدير PNG" onchange="setPngExportQuality(this.value);" class="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer" style="font-family:'Cairo',sans-serif;">
+                <div class="wg-quality-control no-print">
+                    <label for="${escapeHtml(selectId)}">جودة PNG:</label>
+                    <select id="${escapeHtml(selectId)}" data-png-quality-select="1" aria-label="جودة تصدير PNG" onchange="setPngExportQuality(this.value);">
                         <option value="standard" ${current === 'standard' ? 'selected' : ''}>قياسية (2x)</option>
                         <option value="high" ${current === 'high' ? 'selected' : ''}>عالية (3x)</option>
                         <option value="ultra" ${current === 'ultra' ? 'selected' : ''}>فائقة (5x)</option>
@@ -2502,7 +2507,7 @@
             const shell = document.getElementById('wg-dashboard-shell');
             if (!shell) return;
             const config = window.elementSdk?.config || defaultConfig;
-            if (shell.style.backgroundColor !== config.background_color) {
+            if (!document.getElementById('wg-content-wrap') && shell.style.backgroundColor !== config.background_color) {
                 shell.style.backgroundColor = config.background_color;
             }
 
@@ -2609,17 +2614,18 @@
                 attachEventListeners();
             } else {
                 syncDashboardShell();
+                const contentTarget = document.getElementById('wg-content-wrap') || existingScroll;
                 const nextViewHtml = renderCurrentView();
                 const isViewTransition = routeKey !== _lastViewRouteKey;
                 if (isViewTransition) {
                     existingScroll.classList.remove('wg-no-animate');
-                    existingScroll.innerHTML = nextViewHtml;
+                    contentTarget.innerHTML = nextViewHtml;
                     existingScroll.scrollTop = 0;
                     existingScroll.scrollLeft = 0;
                     _lastViewRouteKey = routeKey;
                 } else {
                     existingScroll.classList.add('wg-no-animate');
-                    morphHtmlInto(existingScroll, nextViewHtml, { preserveScroll: true });
+                    morphHtmlInto(contentTarget, nextViewHtml, { preserveScroll: true });
                     if (appState.currentView === 'bills') {
                         const billSearchEl = document.getElementById('billSearch');
                         if (billSearchEl && billSearchEl.value) filterBills();
@@ -2891,16 +2897,25 @@
         }
 
         async function findOrCreateDriveFile() {
+            const drivePrefs = window.WGEngine?.DrivePrefsManager?.get?.() || {};
+            if (drivePrefs.customFileId) {
+                return drivePrefs.customFileId;
+            }
             if (isRateLimitExceeded('google_drive_search', 'تم تجاوز الحد الأقصى للطلبات. يرجى المحاولة لاحقاً')) {
                 throw new Error('Rate limit exceeded: google_drive_search');
             }
+            const folderClause = drivePrefs.customFolderId ? ` and '${drivePrefs.customFolderId}' in parents` : '';
+            const searchQuery = encodeURIComponent(`name='${DRIVE_FILE_NAME}' and trashed=false${folderClause}`);
             const searchRes = await fetch(
-                `https://www.googleapis.com/drive/v3/files?q=name='${DRIVE_FILE_NAME}' and trashed=false&spaces=drive`,
+                `https://www.googleapis.com/drive/v3/files?q=${searchQuery}&spaces=drive`,
                 { headers: { Authorization: `Bearer ${googleAccessToken}` } }
             );
             const searchData = await searchRes.json();
             if (searchData.files && searchData.files.length > 0) return searchData.files[0].id;
             const metadata = { name: DRIVE_FILE_NAME, mimeType: 'application/json' };
+            if (drivePrefs.customFolderId) {
+                metadata.parents = [drivePrefs.customFolderId];
+            }
             const form = new FormData();
             form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
             form.append('file', new Blob(['[]'], { type: 'application/json' }));
@@ -3053,7 +3068,14 @@
                             const vIdx = group.data.findIndex(v => v.__backendId === item.__backendId);
                             if (vIdx >= 0) {
                                 const updatedVersion = { ...group.data[vIdx], pricingModelData: item.pricingModelData, updatedAt: now };
-                                if (typeof item.isDeleted === 'boolean') updatedVersion.isDeleted = item.isDeleted;
+                                if (typeof item.isDeleted === 'boolean') {
+                                    updatedVersion.isDeleted = item.isDeleted;
+                                    updatedVersion.archived = item.isDeleted;
+                                }
+                                if (typeof item.archived === 'boolean') {
+                                    updatedVersion.archived = item.archived;
+                                    updatedVersion.isDeleted = item.archived;
+                                }
                                 group.data[vIdx] = updatedVersion;
                                 if (item.pricingModelName !== previousName) {
                                     group.pricingModelName = item.pricingModelName;
@@ -3160,7 +3182,14 @@
                             const vIdx = group.data.findIndex(v => v.__backendId === item.__backendId);
                             if (vIdx >= 0) {
                                 const updatedVersion = { ...group.data[vIdx], pricingModelData: item.pricingModelData, updatedAt: now };
-                                if (typeof item.isDeleted === 'boolean') updatedVersion.isDeleted = item.isDeleted;
+                                if (typeof item.isDeleted === 'boolean') {
+                                    updatedVersion.isDeleted = item.isDeleted;
+                                    updatedVersion.archived = item.isDeleted;
+                                }
+                                if (typeof item.archived === 'boolean') {
+                                    updatedVersion.archived = item.archived;
+                                    updatedVersion.isDeleted = item.archived;
+                                }
                                 group.data[vIdx] = updatedVersion;
                                 if (item.pricingModelName !== previousName) {
                                     group.pricingModelName = item.pricingModelName;
@@ -3226,11 +3255,11 @@
             hero_title: "تصنيع ملابس داخلية بجودة ثابتة",
             hero_subtitle: "نوفر منتجات موثوقة بخامات مختارة ومقاسات دقيقة تناسب السوق وتجار الجملة",
             cta_button: "ابدأ شراكتك معنا",
-            primary_color: "#667eea",
-            secondary_color: "#764ba2",
-            accent_color: "#48bb78",
-            background_color: "#f7fafc",
-            text_color: "#2d3748",
+            primary_color: "#A6181E",
+            secondary_color: "#760003",
+            accent_color: "#15803D",
+            background_color: "#F3EEE8",
+            text_color: "#1B1B1D",
             font_family: "Cairo",
             font_size: 16
         };
@@ -3266,6 +3295,9 @@
             pricingModels: [],
             archivedPricingModels: [],
             allPricingModels: [],
+            fabricProfiles: [],
+            sewingProfiles: [],
+            costingEntries: [],
             pricingViewMode: 'list', // 'list' | 'create'
             pricingTab: 'active',    // 'active' | 'archived'
             bulkAdjust: {
@@ -3290,7 +3322,7 @@
             viewingCustomerId: null,
             viewModelReturnTo: null,
             viewBillReturnTo: null,
-            categories: ["حماله", "نصف كم", "كم", "كلسون", "شورت", "سليب"],
+            categories: ["سليب", "شورت", "كلسون", "كم", "نصف كم", "حماله"],
             selectedModel: null,
             editingModel: null,
             viewingModel: null,
@@ -3595,10 +3627,16 @@
                     });
                 });
 
-                appState.allPricingModels = allPricingModels;
-                appState.pricingModels = allPricingModels.filter(version => !version.isDeleted);
-                appState.archivedPricingModels = allPricingModels.filter(version => !!version.isDeleted);
+                appState.allPricingModels = allPricingModels.map(version => {
+                    const isArchived = Boolean(version.archived || version.isDeleted);
+                    return { ...version, archived: isArchived, isDeleted: isArchived };
+                });
+                appState.pricingModels = appState.allPricingModels.filter(version => !version.archived);
+                appState.archivedPricingModels = appState.allPricingModels.filter(version => !!version.archived);
 
+                appState.fabricProfiles = data.filter(d => d.type === 'fabricProfile');
+                appState.sewingProfiles = data.filter(d => d.type === 'sewingProfile');
+                appState.costingEntries = data.filter(d => d.type === 'costingEntry');
                 appState.customers = data.filter(d => d.type === 'customer' && !d.isDeleted);
 
                 appState.bills = data.filter(d => d.type === 'bill').map(b => {
@@ -3834,6 +3872,8 @@
             appState.currentUser = null;
             appState.currentView = 'landing';
             authManager.clearSession();
+            window.WGEngine?.SessionManager?.clear?.();
+            if (window.wgUi) window.wgUi.isPreviewMode = false;
             window.AuthManager?.clearUser?.();
             window.dataSdk = null;
             render();
@@ -4880,8 +4920,10 @@
             appState.currentBillPngCache = null;
             appState._billPngWarmInFlight = null;
             appState.currentView = 'newBill';
-            const modelName = bill.billModelName || '';
-            const model = (appState.allPricingModels || appState.pricingModels).find(m => m.__backendId === bill.billModelId)
+            const modelName = bill.sourceModelName || bill.billModelName || '';
+            const modelId = bill.sourceModelId || bill.billModelId || '';
+            const model = (appState.allPricingModels || appState.pricingModels).find(m => m.__backendId === modelId)
+                || (appState.allPricingModels || appState.pricingModels).find(m => m.__backendId === bill.billModelId)
                 || (modelName ? appState.pricingModels.find(m => m.pricingModelName === modelName) : null);
             if (model) appState.selectedModel = model;
             appState.billUnitSystem = bill.unitSystem || getModelUnitSystem(model);
@@ -6008,83 +6050,103 @@
             });
 
             return `
-                <div class="fade-in">
-                    <!-- toolbar -->
-                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-4">
-                        <div class="flex items-center gap-3 flex-wrap"><h1 class="text-3xl font-bold" style="color:${config.text_color};">عرض: ${escapeHtml(model.pricingModelName)}</h1>${getPackagingBadgeHtml(model.pricingModelName)}<span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-sm font-semibold">${getBillUnitLabel(getModelUnitSystem(model))}</span>${model.isDeleted ? `<span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-sm font-bold border border-amber-300">مؤرشف</span>` : ''}</div>
-                        <div class="flex flex-wrap gap-2">
-                            <button onclick="goBackFromModelView();" class="px-4 py-2 bg-gray-200 rounded-xl font-semibold hover:bg-gray-300 text-sm">${appState.viewModelReturnTo?.view === 'viewCustomer' ? 'رجوع لصفحة العميل' : 'رجوع'}</button>
-                            ${model.isDeleted ? `<button onclick="restorePricingModel('${mid}');" ${isLoading(`restore-${mid}`) ? 'disabled' : ''} class="px-4 py-2 rounded-xl font-semibold text-white text-sm" style="background-color:#10b981;">استعادة للنشيط</button>` : `<button onclick="openAdjustModal('${mid}');" class="px-4 py-2 rounded-xl font-semibold text-white text-sm" style="background:linear-gradient(135deg,#f59e0b,#d97706);">
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="inline ml-1"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>تعديل متقدم
+                <div class="fade-in" style="display:flex; flex-direction:column; gap:14px;">
+                    <!-- Top Header: Back button anchored top-right (RTL start), primary actions aligned in one row -->
+                    <div class="wg-page-header" style="margin-bottom:4px;">
+                        <div class="wg-page-header-right">
+                            <button type="button" onclick="goBackFromModelView();" class="wg-btn wg-btn-outlined wg-btn-sm">
+                                ${WGIcon('back', 16, 'currentColor')}
+                                <span>${appState.viewModelReturnTo?.view === 'viewCustomer' ? 'رجوع للعميل' : 'رجوع'}</span>
+                            </button>
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0;">
+                                <h1 class="wg-screen-title" style="margin:0; color:var(--wg-text-primary);">عرض: ${escapeHtml(model.pricingModelName)}</h1>
+                                ${getPackagingBadgeHtml(model.pricingModelName)}
+                                <span class="wg-badge wg-badge-neutral">${getBillUnitLabel(getModelUnitSystem(model))}</span>
+                                ${model.isDeleted ? `<span class="wg-badge wg-badge-gold">مؤرشف</span>` : ''}
+                            </div>
+                        </div>
+                        <div class="wg-page-actions">
+                            ${model.isDeleted ? `<button type="button" onclick="restorePricingModel('${mid}');" ${isLoading(`restore-${mid}`) ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm">استعادة للنشيط</button>` : `<button type="button" onclick="openAdjustModal('${mid}');" class="wg-btn wg-btn-amber wg-btn-sm">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+                                <span>تعديل متقدم</span>
                             </button>`}
-                            <button onclick="exportModelToExcel('${mid}');" class="px-4 py-2 rounded-xl font-semibold text-white text-sm" style="background-color:#10b981;">
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/></svg>Excel
+                            <button type="button" onclick="exportModelToExcel('${mid}');" class="wg-btn wg-btn-emerald wg-btn-sm">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/></svg>
+                                <span>Excel</span>
                             </button>
-                            ${renderPngQualitySelect(`vm-png-quality-${mid}`)}
-                            <button onclick="exportViewModelAsImage('${mid}');" id="vm-img-btn-${mid}" class="px-4 py-2 rounded-xl font-semibold text-white text-sm flex items-center gap-1" style="background:linear-gradient(135deg,#f97316,#ea580c);">
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"/><polyline points="16,6 12,2 8,6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>مشاركة صورة
+                            <button type="button" onclick="exportViewModelAsImage('${mid}');" id="vm-img-btn-${mid}" class="wg-btn wg-btn-primary wg-btn-sm">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"/><polyline points="16,6 12,2 8,6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+                                <span>مشاركة صورة</span>
                             </button>
-                            <button onclick="copyAllModelPrices('${mid}');" class="px-4 py-2 rounded-xl font-semibold text-sm border-2" style="border-color:${config.primary_color};color:${config.primary_color};">
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>نسخ الكل
-                            </button>
+                            <details class="wg-more-menu">
+                                <summary class="wg-btn wg-btn-outlined wg-btn-sm">${WGIcon('moreVertical', 16, 'currentColor')} <span>المزيد</span></summary>
+                                <div class="wg-more-panel">
+                                    <button type="button" onclick="copyAllModelPrices('${mid}');" class="wg-btn wg-btn-outlined-crimson wg-btn-sm" style="width:100%; justify-content:flex-start;">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                                        <span>نسخ الكل</span>
+                                    </button>
+                                    <div class="wg-more-divider"></div>
+                                    ${renderPngQualitySelect(`vm-png-quality-${mid}`)}
+                                </div>
+                            </details>
                         </div>
                     </div>
 
-                    <!-- Streamlined export meta & adaptive header controls -->
-                    <div class="card-shadow rounded-xl p-4 bg-white mb-4">
-                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                                <span class="font-bold text-slate-700 text-sm">إعدادات رأس الصورة</span>
-                                <span id="vm-layout-badge-${mid}" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">تخطيط تلقائي</span>
+                    <!-- Streamlined export meta & adaptive header controls (Theme-native dark/light card) -->
+                    <div class="wg-card" style="padding:16px;">
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
+                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--wg-crimson)" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                                <span style="font-weight:800; color:var(--wg-text-primary); font-size:14px;">إعدادات رأس الصورة</span>
+                                <span id="vm-layout-badge-${mid}" class="wg-badge wg-badge-crimson">تخطيط تلقائي</span>
                             </div>
-                            <button type="button" onclick="resetModelExportMeta('${mid}');" class="px-3 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200">
+                            <button type="button" onclick="resetModelExportMeta('${mid}');" class="wg-btn wg-btn-outlined wg-btn-sm">
                                 إعادة الضبط التلقائي
                             </button>
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
                             <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">التاريخ</label>
+                                <label for="vm-date-${mid}" class="wg-label">التاريخ</label>
                                 <input type="text" id="vm-date-${mid}" value="${escapeHtml(resolved.dateLabel)}"
                                     placeholder="${escapeHtml(defaults.dateLabel)}"
                                     oninput="saveModelMeta('${mid}',{dateLabel:this.value});refreshViewModelPreview('${mid}');"
-                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;font-family:'Cairo',sans-serif;direction:ltr;">
+                                    class="wg-input" style="min-height:42px; padding:6px 12px; direction:ltr; unicode-bidi:isolate;">
                             </div>
                             <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">الوسم / الوصف</label>
+                                <label for="vm-tag-${mid}" class="wg-label">الوسم / الوصف</label>
                                 <input type="text" id="vm-tag-${mid}" value="${escapeHtml(resolved.tag)}"
                                     placeholder="${escapeHtml(defaults.tag || 'مثال: علبة / كيس / الوان')}"
                                     oninput="saveModelMeta('${mid}',{tag:this.value});refreshViewModelPreview('${mid}');"
-                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;font-family:'Cairo',sans-serif;">
+                                    class="wg-input" style="min-height:42px; padding:6px 12px;">
                             </div>
                             <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">الحرف / الاسم</label>
+                                <label for="vm-name-${mid}" class="wg-label">الحرف / الاسم</label>
                                 <input type="text" id="vm-name-${mid}" value="${escapeHtml(resolved.name)}"
                                     placeholder="${escapeHtml(defaults.name)}"
                                     oninput="saveModelMeta('${mid}',{name:this.value});refreshViewModelPreview('${mid}');"
-                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;font-family:'Cairo',sans-serif;">
+                                    class="wg-input" style="min-height:42px; padding:6px 12px;">
                             </div>
                             <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">مقياس الخط</label>
+                                <label for="vm-fontsize-${mid}" class="wg-label">مقياس الخط</label>
                                 <input type="number" id="vm-fontsize-${mid}" value="${escapeHtml(resolved.fontSize)}" min="0.8" max="1.8" step="0.1"
                                     oninput="saveModelMeta('${mid}',{fontSize:this.value});refreshViewModelPreview('${mid}');"
-                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm" style="border-color:#e2e8f0;font-family:'Cairo',sans-serif;">
+                                    class="wg-input wg-tabular" style="min-height:42px; padding:6px 12px; direction:ltr;">
                             </div>
                             <div>
-                                <label class="text-xs font-semibold text-slate-500 block mb-1">تخطيط الرأس</label>
+                                <label for="vm-headermode-${mid}" class="wg-label">تخطيط الرأس</label>
                                 <select id="vm-headermode-${mid}" onchange="saveModelMeta('${mid}',{headerMode:this.value});refreshViewModelPreview('${mid}');"
-                                    class="w-full px-3 py-1.5 border-2 rounded-lg text-sm bg-white" style="border-color:#e2e8f0;font-family:'Cairo',sans-serif;">
+                                    class="wg-select" style="min-height:42px; padding:6px 12px;">
                                     <option value="auto" ${resolved.headerMode === 'auto' ? 'selected' : ''}>تلقائي (ذكي)</option>
                                     <option value="three-zone" ${resolved.headerMode === 'three-zone' ? 'selected' : ''}>3 أجزاء</option>
                                     <option value="two-zone" ${resolved.headerMode === 'two-zone' ? 'selected' : ''}>جزئين (مدمج)</option>
                                 </select>
                             </div>
                         </div>
-                        <p class="text-xs text-slate-400 mt-2">المعاينة أدناه تطابق صورة PNG المُصدَّرة تماماً. يتم ضبط عرض الأعمدة وحجم الخط وتخطيط الرأس تلقائياً لمنع التداخل أو القص.</p>
+                        <p style="font-size:12px; color:var(--wg-text-secondary); margin:10px 0 0;">المعاينة أدناه تطابق صورة PNG المُصدَّرة تماماً. يتم ضبط عرض الأعمدة وحجم الخط وتخطيط الرأس تلقائياً لمنع التداخل أو القص.</p>
                     </div>
 
-                    <!-- ═══ LIVE PIXEL-ACCURATE CANVAS PREVIEW ═══ -->
-                    <div class="card-shadow rounded-xl p-4 bg-white overflow-x-auto text-center">
+                    <!-- ═══ LIVE PIXEL-ACCURATE CANVAS PREVIEW (Always isolated light background) ═══ -->
+                    <div class="wg-export-isolated" style="border-radius:16px; padding:16px; border:1px solid var(--wg-outline); overflow-x:auto; text-align:center;">
                         <canvas id="vm-preview-canvas-${mid}" style="display:inline-block;max-width:100%;height:auto;border-radius:6px;box-shadow:0 4px 16px rgba(15,23,42,0.08);"></canvas>
                     </div>
                 </div>`;
@@ -6110,7 +6172,7 @@
                     ${adjustModalHtml}
                     <div class="fade-in">
                         <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-8 gap-4">
-                            <h1 class="text-4xl font-bold" style="color: ${config.text_color};">تعديل نموذج</h1>
+                            <h1 class="wg-screen-title" style="margin:0; color: var(--wg-text-primary);">تعديل نموذج</h1>
                             <div class="flex gap-3">
                                 <button onclick="cancelEdit();" class="px-6 py-3 bg-gray-300 rounded-lg font-semibold hover:bg-gray-400">إلغاء</button>
                                 <button onclick="saveModelEdits();" ${isLoading('updateModel') ? 'disabled' : ''} class="px-6 py-3 rounded-lg font-semibold text-white flex items-center gap-2" style="background-color: ${config.accent_color};">${isLoading('updateModel') ? '<div class="loading-spinner"></div>' : ''}<span>حفظ التعديلات</span></button>
@@ -6196,7 +6258,7 @@
                     ${excelImportModalHtml}
                     <div class="fade-in">
                         <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-4">
-                            <h1 class="text-3xl md:text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};">
+                            <h1 class="wg-screen-title flex items-center gap-3" style="margin:0; color: var(--wg-text-primary);">
                                 <span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 24, '#f59e0b')}</span>
                                 إنشاء نموذج تسعير جديد
                             </h1>
@@ -6281,7 +6343,7 @@
                 ${excelImportModalHtml}
                 <div class="fade-in">
                     <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-8 gap-4">
-                        <h1 class="text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};"><span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 24, '#f59e0b')}</span>إدارة الأسعار</h1>
+                        <h1 class="wg-screen-title flex items-center gap-3" style="margin:0; color: var(--wg-text-primary);"><span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(217,119,6,0.08));">${WGIcon('pricing', 24, '#f59e0b')}</span>إدارة الأسعار</h1>
                         <div class="flex flex-wrap items-center gap-3">
                             <span class="sync-badge sync-success">المزامنة: ${storageLabel}</span>
                             ${renderPngQualitySelect('pricing-png-quality')}
@@ -6389,9 +6451,9 @@
                                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/></svg>
                                                     صورة
                                                 </button>
-                                                <button onclick="copyAllModelPrices('${mid}');" class="px-3 py-2 rounded-lg font-semibold text-sm border-2" style="border-color: ${config.primary_color}; color: ${config.primary_color};" title="نسخ جميع الأسعار">
-                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="inline ml-1"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-                                                    نسخ الكل
+                                                <button type="button" onclick="copyAllModelPrices('${mid}');" class="wg-btn wg-btn-outlined-crimson wg-btn-sm" title="نسخ جميع الأسعار">
+                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                                                    <span>نسخ الكل</span>
                                                 </button>
                                                 <div class="flex gap-2">
                                                     <button onclick="deletePricingModel(appState.pricingModels.find(m => m.__backendId === '${mid}'));" id="delete-${model.__backendId}" ${isLoading(`delete-${model.__backendId}`) ? 'disabled' : ''} class="px-3 py-2 bg-red-500 rounded-lg font-semibold text-white flex items-center gap-2 text-sm">${isLoading(`delete-${model.__backendId}`) ? '<div class="loading-spinner"></div>' : ''}<span>أرشفة</span></button>
@@ -6899,7 +6961,7 @@
             const storageLabel = appState.storageMode === 'drive' ? 'Google Drive' : 'المخزن المحلي';
             return `
                 <div class="fade-in">
-                    <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-8 gap-4"><h1 class="text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};"><span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(124,58,237,0.12), rgba(109,40,217,0.08));">${WGIcon('bills', 24, '#7c3aed')}</span>الفواتير</h1><div class="flex items-center gap-3"><span class="sync-badge sync-success">المزامنة: ${storageLabel}</span><button onclick="startNewBill();" class="px-6 py-3 rounded-lg font-semibold text-white flex items-center gap-2" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});"><span class="text-2xl">${WGIcon('add', 20, 'white')}</span><span>فاتورة جديدة</span></button></div></div>
+                    <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-8 gap-4"><h1 class="wg-screen-title flex items-center gap-3" style="margin:0; color: var(--wg-text-primary);"><span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(124,58,237,0.12), rgba(109,40,217,0.08));">${WGIcon('bills', 24, '#7c3aed')}</span>الفواتير</h1><div class="flex items-center gap-3"><span class="sync-badge sync-success">المزامنة: ${storageLabel}</span><button onclick="startNewBill();" class="wg-btn wg-btn-primary wg-btn-sm">${WGIcon('add', 18, 'currentColor')}<span>فاتورة جديدة</span></button></div></div>
                     ${appState.bills.length === 0 ? `<div class="card-shadow rounded-xl p-12 bg-white text-center"><div class="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, rgba(124,58,237,0.12), rgba(109,40,217,0.08));">${WGIcon('bills', 40, '#7c3aed')}</div><h3 class="text-2xl font-bold mb-2">لا توجد فواتير</h3><p class="text-lg opacity-75 mb-6">قم بإنشاء أول فاتورة لك</p><button onclick="startNewBill();" class="px-8 py-3 rounded-lg font-semibold text-white" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">إنشاء فاتورة</button></div>` : `
                         <div class="mb-6"><input type="text" id="billSearch" onkeyup="filterBills();" placeholder="بحث برقم الفاتورة..." class="w-full px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};"></div>
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
@@ -7110,20 +7172,28 @@
 
             return `
                 <div class="fade-in">
-                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 no-print">
-                        <h1 class="text-3xl md:text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};"><span class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.12), rgba(124, 58, 237, 0.08));">${WGIcon('bills', 20, '#667eea')}</span>عرض الفاتورة</h1>
-                        <div class="flex flex-wrap items-center gap-2 md:gap-3">
-                            <button onclick="goBackFromBillView();" class="px-4 md:px-5 py-2.5 bg-gray-200 hover:bg-gray-300 rounded-xl font-semibold text-sm md:text-base transition-colors flex items-center gap-2">${WGIcon('back', 16, '#475569')} ${appState.viewBillReturnTo?.view === 'viewCustomer' ? 'رجوع لصفحة العميل' : 'رجوع'}</button>
-                            <button onclick="editBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: linear-gradient(135deg, #f59e0b, #d97706);">${WGIcon('edit', 16, 'white')} تعديل</button>
-                            <button onclick="changeBillUnitSystem();" ${isLoading('changeBillUnitSystem') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: #0f766e;">${isLoading('changeBillUnitSystem') ? '<div class="loading-spinner"></div>' : ''}${getBillDisplayUnitSystem(bill) === 'package' ? 'عرض بالقطعة' : 'عرض بالدستة'}</button>
-                            <button onclick="printBill();" class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: linear-gradient(135deg, ${config.secondary_color}, #6d28d9);">${WGIcon('print', 16, 'white')} طباعة</button>
-                            <button onclick="shareBill();" ${isLoading('sharing') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base" style="background: linear-gradient(135deg, #3b82f6, #2563eb);">${isLoading('sharing') ? '<div class="loading-spinner"></div>' : WGIcon('share', 16, 'white')} ${isLoading('sharing') ? 'جاري التحضير...' : 'مشاركة PDF'}</button>
-                            <button onclick="downloadBillPDF();" ${isLoading('downloading') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base" style="background: linear-gradient(135deg, #10b981, #059669);">${isLoading('downloading') ? '<div class="loading-spinner"></div>' : WGIcon('download', 16, 'white')} ${isLoading('downloading') ? 'جاري التحميل...' : 'تنزيل PDF'}</button>
-                            ${renderPngQualitySelect('bill-inline-png-quality')}
-                            <button onclick="shareBillImage();" ${isLoading('sharingImage') ? 'disabled' : ''} class="px-4 md:px-5 py-2.5 rounded-xl font-semibold text-white flex items-center gap-2 text-sm md:text-base transition-all hover:opacity-90" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);">${isLoading('sharingImage') ? '<div class="loading-spinner"></div>' : WGIcon('image', 16, 'white')} ${isLoading('sharingImage') ? 'جاري التحضير...' : 'مشاركة صورة'}</button>
+                    <div class="wg-page-header no-print">
+                        <div class="wg-page-header-right">
+                            <button type="button" onclick="goBackFromBillView();" class="wg-btn wg-btn-outlined wg-btn-sm">${WGIcon('back', 16, 'currentColor')} <span>${appState.viewBillReturnTo?.view === 'viewCustomer' ? 'رجوع للعميل' : 'رجوع'}</span></button>
+                            <h1 class="wg-screen-title" style="margin:0; color: var(--wg-text-primary);">عرض الفاتورة</h1>
+                        </div>
+                        <div class="wg-page-actions">
+                            <button type="button" onclick="printBill();" class="wg-btn wg-btn-outlined wg-btn-sm">${WGIcon('print', 16, 'currentColor')} <span>طباعة</span></button>
+                            <button type="button" onclick="downloadBillPDF();" ${isLoading('downloading') ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm">${isLoading('downloading') ? '<div class="loading-spinner"></div>' : WGIcon('download', 16, 'currentColor')} <span>${isLoading('downloading') ? 'جاري التحميل...' : 'تنزيل PDF'}</span></button>
+                            <button type="button" onclick="shareBillImage();" ${isLoading('sharingImage') ? 'disabled' : ''} class="wg-btn wg-btn-primary wg-btn-sm">${isLoading('sharingImage') ? '<div class="loading-spinner"></div>' : WGIcon('image', 16, 'currentColor')} <span>${isLoading('sharingImage') ? 'جاري التحضير...' : 'مشاركة صورة'}</span></button>
+                            <details class="wg-more-menu">
+                                <summary class="wg-btn wg-btn-outlined wg-btn-sm">${WGIcon('moreVertical', 16, 'currentColor')} <span>المزيد</span></summary>
+                                <div class="wg-more-panel">
+                                    <button type="button" onclick="editBill();" class="wg-btn wg-btn-amber wg-btn-sm" style="width:100%; justify-content:flex-start;">${WGIcon('edit', 15, 'currentColor')} <span>تعديل الفاتورة</span></button>
+                                    <button type="button" onclick="changeBillUnitSystem();" ${isLoading('changeBillUnitSystem') ? 'disabled' : ''} class="wg-btn wg-btn-outlined wg-btn-sm" style="width:100%; justify-content:flex-start;">${isLoading('changeBillUnitSystem') ? '<div class="loading-spinner"></div>' : WGIcon('swap', 15, 'currentColor')} <span>${getBillDisplayUnitSystem(bill) === 'package' ? 'عرض بالقطعة' : 'عرض بالدستة'}</span></button>
+                                    <button type="button" onclick="shareBill();" ${isLoading('sharing') ? 'disabled' : ''} class="wg-btn wg-btn-outlined wg-btn-sm" style="width:100%; justify-content:flex-start;">${isLoading('sharing') ? '<div class="loading-spinner"></div>' : WGIcon('share', 15, 'currentColor')} <span>${isLoading('sharing') ? 'جاري التحضير...' : 'مشاركة PDF'}</span></button>
+                                    <div class="wg-more-divider"></div>
+                                    ${renderPngQualitySelect('bill-inline-png-quality')}
+                                </div>
+                            </details>
                         </div>
                     </div>
-                    <div id="view-bill-container" class="w-full">
+                    <div id="view-bill-container" class="w-full wg-export-isolated" style="padding:16px; border-radius:16px;">
                         <div id="printable-bill" class="bill-wrapper card-shadow rounded-2xl overflow-hidden max-w-4xl mx-auto">
                             <div class="bill-accent-bar" style="background: linear-gradient(135deg, ${config.primary_color} 0%, #7c3aed 50%, ${config.secondary_color} 100%);"></div>
                             <div class="p-2 md:p-5 relative">
@@ -7139,9 +7209,9 @@
                                             <span>${WGIcon('location')} ${escapeHtml(appState.companySettings.address)}</span>
                                         </div>
                                     </div>
-                                    <div class="text-left bg-gray-50 rounded-xl p-4 md:p-5 border" style="border-color: #e2e8f0;">
-                                        <div class="mb-3"><p class="text-xs font-semibold mb-1" style="color: #94a3b8;">رقم الفاتورة</p><p class="text-lg md:text-2xl font-extrabold" style="color: ${config.primary_color};">${escapeHtml(bill.billNumber)}</p></div>
-                                        <div><p class="text-xs font-semibold mb-1" style="color: #94a3b8;">التاريخ: ${formattedDate}</p></div>
+                                    <div class="text-left bg-gray-50 rounded-xl p-4 md:p-5 border" style="border-color: #e2e8f0; background:#f8fafc;">
+                                        <div class="mb-3"><p class="text-xs font-semibold mb-1" style="color: #64748b;">رقم الفاتورة</p><p dir="ltr" class="text-lg md:text-2xl font-extrabold" style="color: ${config.primary_color}; direction:ltr; unicode-bidi:isolate; display:inline-block; white-space:nowrap;">${escapeHtml(bill.billNumber)}</p></div>
+                                        <div><p class="text-xs font-semibold mb-1" style="color: #64748b;">التاريخ: ${formattedDate}</p></div>
                                     </div>
                                 </div>
                                 ${clientName ? `<div class="mb-2 flex items-center gap-3 px-5 py-4 rounded-xl" style="background: linear-gradient(135deg, ${config.primary_color}08 0%, ${config.secondary_color}08 100%); border: 1px solid ${config.primary_color}20;"><div><p class="text-xs font-semibold" style="color: #94a3b8;">العميل</p><p class="text-lg md:text-xl font-bold" style="color: ${config.primary_color};">أ/ ${escapeHtml(clientName)}</p></div></div>` : ''}
@@ -7492,111 +7562,113 @@
             const allModels = appState.allPricingModels || appState.pricingModels || [];
 
             return `
-                <div class="fade-in">
-                    <!-- Header -->
-                    <div class="flex flex-col md:flex-row md:justify-between md:items-start mb-8 gap-4">
-                        <div class="flex-1">
-                            <div class="flex flex-wrap items-center gap-3 mb-2">
-                                <button onclick="backToCustomers();" class="px-4 py-2 bg-gray-200 hover:bg-gray-300 rounded-xl font-semibold text-sm flex items-center gap-1.5">
-                                    ${WGIcon('back', 16, '#475569')} رجوع للعملاء
+                <div class="fade-in" style="display:flex; flex-direction:column; gap:16px;">
+                    <!-- Header: Back button anchored top-right (RTL start) -->
+                    <div class="wg-page-header" style="margin-bottom:0;">
+                        <div style="flex:1; min-width:0;">
+                            <div class="wg-page-header-right" style="margin-bottom:8px;">
+                                <button type="button" onclick="backToCustomers();" class="wg-btn wg-btn-outlined wg-btn-sm">
+                                    ${WGIcon('back', 16, 'currentColor')}
+                                    <span>رجوع للعملاء</span>
                                 </button>
-                                <h1 class="text-3xl md:text-4xl font-extrabold text-slate-800">${escapeHtml(customer.name)}</h1>
+                                <h1 class="wg-screen-title" style="margin:0; color:var(--wg-text-primary);">${escapeHtml(customer.name)}</h1>
                             </div>
-                            <div class="flex flex-wrap items-center gap-2 mt-2 text-sm">
+                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
                                 ${defModel
-                                    ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">النموذج الافتراضي: ${escapeHtml(defModel.pricingModelName)}</span>${getPackagingBadgeHtml(defModel.pricingModelName, true)}`
+                                    ? `<span class="wg-badge wg-badge-success">النموذج الافتراضي: ${escapeHtml(defModel.pricingModelName)}</span>${getPackagingBadgeHtml(defModel.pricingModelName, true)}`
                                     : (customer.defaultModelName
-                                        ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 font-semibold border border-amber-300">النموذج الافتراضي: ${escapeHtml(customer.defaultModelName)} (مؤرشف)</span>`
-                                        : `<span class="px-3 py-1 rounded-full bg-slate-100 text-slate-500 text-xs font-semibold">بدون نموذج افتراضي</span>`)}
+                                        ? `<span class="wg-badge wg-badge-gold">النموذج الافتراضي: ${escapeHtml(customer.defaultModelName)} (مؤرشف)</span>`
+                                        : `<span class="wg-badge wg-badge-neutral">بدون نموذج افتراضي</span>`)}
                                 ${defUnit
-                                    ? `<span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold border border-indigo-200">الوحدة الافتراضية: ${defUnit}</span>`
-                                    : `<span class="px-3 py-1 rounded-full bg-slate-100 text-slate-500 text-xs font-semibold">بدون وحدة افتراضية</span>`}
+                                    ? `<span class="wg-badge wg-badge-crimson">الوحدة الافتراضية: ${defUnit}</span>`
+                                    : `<span class="wg-badge wg-badge-neutral">بدون وحدة افتراضية</span>`}
                             </div>
                         </div>
-                        <div class="flex flex-wrap gap-2">
-                            <button onclick="editCustomerFromDetail('${cid}');" class="px-4 py-2.5 rounded-xl font-semibold text-white text-sm flex items-center gap-1.5" style="background: linear-gradient(135deg, #f59e0b, #d97706);">
-                                ${WGIcon('edit', 16, 'white')} تعديل العميل
+                        <div class="wg-page-actions">
+                            <button type="button" onclick="editCustomerFromDetail('${cid}');" class="wg-btn wg-btn-amber wg-btn-sm">
+                                ${WGIcon('edit', 15, 'currentColor')}
+                                <span>تعديل العميل</span>
                             </button>
-                            <button onclick="startNewBillForCustomer('${cid}');" class="px-5 py-2.5 rounded-xl font-bold text-white text-sm flex items-center gap-2" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">
-                                ${WGIcon('add', 18, 'white')}
+                            <button type="button" onclick="startNewBillForCustomer('${cid}');" class="wg-btn wg-btn-primary wg-btn-sm">
+                                ${WGIcon('add', 16, 'currentColor')}
                                 <span>فاتورة جديدة للعميل</span>
                             </button>
                         </div>
                     </div>
 
-                    <!-- Summary Stats (3 cards matching Bills / Pricing Models pages) -->
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                        <div class="card-shadow rounded-xl p-6" style="background: linear-gradient(135deg, ${config.primary_color}, #7c3aed);">
-                            <div class="text-white flex items-center gap-3">
-                                <span class="w-10 h-10 rounded-lg flex items-center justify-center" style="background: rgba(255,255,255,0.15);">${WGIcon('bills', 20, 'white')}</span>
+                    <!-- Summary Stats -->
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="wg-kpi-crimson">
+                            <div style="display:flex; align-items:center; gap:12px;">
+                                <span class="wg-kpi-icon-pill">${WGIcon('bills', 20, '#FFD700')}</span>
                                 <div>
-                                    <p class="text-sm opacity-90 mb-1">إجمالي الفواتير</p>
-                                    <p class="text-3xl font-bold">${customerBills.length}</p>
+                                    <p style="font-size:12px; opacity:0.88; margin:0 0 2px;">إجمالي الفواتير</p>
+                                    <p class="wg-tabular" style="font-size:26px; font-weight:800; margin:0;">${customerBills.length}</p>
                                 </div>
                             </div>
                         </div>
-                        <div class="card-shadow rounded-xl p-6" style="background: linear-gradient(135deg, ${config.accent_color}, #d97706);">
-                            <div class="text-white flex items-center gap-3">
-                                <span class="w-10 h-10 rounded-lg flex items-center justify-center" style="background: rgba(255,255,255,0.15);">${WGIcon('pricing', 20, 'white')}</span>
+                        <div class="wg-kpi-ink">
+                            <div style="display:flex; align-items:center; gap:12px;">
+                                <span class="wg-kpi-icon-pill">${WGIcon('pricing', 20, '#FFD700')}</span>
                                 <div>
-                                    <p class="text-sm opacity-90 mb-1">إجمالي المشتريات</p>
-                                    <p class="text-3xl font-bold">${formatBillNumber(totalSpend)} جنية</p>
+                                    <p style="font-size:12px; opacity:0.88; margin:0 0 2px;">إجمالي المشتريات</p>
+                                    <p class="wg-tabular" style="font-size:24px; font-weight:800; margin:0;">${formatBillNumber(totalSpend)} ج.م</p>
                                 </div>
                             </div>
                         </div>
-                        <div class="card-shadow rounded-xl p-6 bg-white">
-                            <div>
-                                <p class="text-sm opacity-75 mb-1">آخر فاتورة</p>
-                                <p class="text-2xl font-bold" style="color: ${config.primary_color};">${escapeHtml(lastBillDate)}</p>
-                                <p class="text-xs text-slate-500 mt-1">${usedModels.length} نموذج تسعير مرتبط</p>
-                            </div>
+                        <div class="wg-card" style="padding:16px; display:flex; flex-direction:column; justify-content:center;">
+                            <p style="font-size:12px; color:var(--wg-text-secondary); margin:0 0 4px;">آخر فاتورة</p>
+                            <p class="wg-tabular" style="font-size:20px; font-weight:800; color:var(--wg-crimson); margin:0;">${escapeHtml(lastBillDate)}</p>
+                            <p style="font-size:12px; color:var(--wg-text-secondary); margin:4px 0 0;">${usedModels.length} نموذج تسعير مرتبط</p>
                         </div>
                     </div>
 
                     <!-- Models Used (Active & Archived) -->
-                    <div class="card-shadow rounded-xl p-6 bg-white mb-8">
-                        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-                            <h2 class="text-2xl font-bold flex items-center gap-2" style="color: ${config.text_color};">
-                                ${WGIcon('pricing', 22, '#f59e0b')}
-                                النماذج المستخدمة (نشطة ومؤرشفة)
+                    <div class="wg-card" style="padding:18px;">
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:14px;">
+                            <h2 style="font-size:18px; font-weight:800; color:var(--wg-text-primary); margin:0; display:flex; align-items:center; gap:8px;">
+                                ${WGIcon('pricing', 20, 'var(--wg-amber)')}
+                                <span>النماذج المستخدمة (نشطة ومؤرشفة)</span>
                             </h2>
-                            <span class="text-xs font-semibold text-slate-500">${usedModels.length} نموذج</span>
+                            <span class="wg-badge wg-badge-neutral">${usedModels.length} نموذج</span>
                         </div>
                         ${usedModels.length === 0 ? `
-                            <div class="text-center py-8 text-slate-400">
-                                <p class="font-semibold">لا توجد نماذج مرتبطة بهذا العميل بعد</p>
-                                <p class="text-xs mt-1">اختر نموذجاً افتراضياً من تعديل العميل أو أنشئ فاتورة جديدة</p>
+                            <div style="text-align:center; padding:28px 12px; color:var(--wg-text-secondary);">
+                                <p style="font-weight:700; margin:0;">لا توجد نماذج مرتبطة بهذا العميل بعد</p>
+                                <p style="font-size:12px; margin:6px 0 0;">اختر نموذجاً افتراضياً من تعديل العميل أو أنشئ فاتورة جديدة</p>
                             </div>` : `
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                                 ${usedModels.map(entry => {
                                     const mid = entry.model ? escapeHtml(entry.model.__backendId) : '';
                                     const lastUsedLabel = entry.lastUsedDate
                                         ? new Date(entry.lastUsedDate).toLocaleDateString('ar-SA', { year: 'numeric', month: 'short', day: 'numeric' })
                                         : 'لم يُستخدم في فاتورة بعد';
+                                    const cardBorder = entry.isDefault ? 'var(--wg-success-border)' : 'var(--wg-outline)';
+                                    const cardBg = entry.isDefault ? 'var(--wg-success-bg)' : 'var(--wg-surface-variant)';
                                     return `
-                                    <div class="rounded-xl p-4 border-2 transition-all ${entry.model ? 'cursor-pointer hover:bg-slate-50' : ''} ${entry.isDefault ? 'bg-emerald-50 border-emerald-300' : (entry.isArchived ? 'bg-slate-50 border-slate-200' : 'bg-white border-slate-200')}" ${entry.model ? `onclick="openModelFromCustomer('${mid}');"` : ''}>
-                                        <div class="flex flex-wrap items-start justify-between gap-2 mb-2">
-                                            <div class="flex flex-wrap items-center gap-2">
-                                                <h3 class="text-lg font-bold text-slate-800">${escapeHtml(entry.name)}</h3>
+                                    <div style="border-radius:14px; padding:14px; border:1.5px solid ${cardBorder}; background:${cardBg}; color:var(--wg-text-primary); ${entry.model ? 'cursor:pointer;' : ''}" ${entry.model ? `onclick="openModelFromCustomer('${mid}');"` : ''}>
+                                        <div style="display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px; margin-bottom:8px;">
+                                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                                                <h3 style="font-size:16px; font-weight:800; color:var(--wg-text-primary); margin:0;">${escapeHtml(entry.name)}</h3>
                                                 ${getPackagingBadgeHtml(entry.name, true)}
                                             </div>
-                                            <div class="flex flex-wrap items-center gap-1.5">
-                                                ${entry.isDefault ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-bold">افتراضي</span>` : ''}
+                                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                                                ${entry.isDefault ? `<span class="wg-badge wg-badge-success">افتراضي</span>` : ''}
                                                 ${entry.isMissing
-                                                    ? `<span class="px-2.5 py-0.5 rounded-full bg-red-50 text-red-800 text-xs font-bold border border-red-200">غير متوفر</span>`
+                                                    ? `<span class="wg-badge wg-badge-danger">غير متوفر</span>`
                                                     : (entry.isArchived
-                                                        ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold border border-amber-300">مؤرشف</span>`
-                                                        : `<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">نشط</span>`)}
+                                                        ? `<span class="wg-badge wg-badge-gold">مؤرشف</span>`
+                                                        : `<span class="wg-badge wg-badge-success">نشط</span>`)}
                                             </div>
                                         </div>
-                                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 mb-3">
-                                            <span>عدد الفواتير: <strong class="text-slate-800">${entry.billCount}</strong></span>
-                                            <span>آخر استخدام: <strong class="text-slate-700">${escapeHtml(lastUsedLabel)}</strong></span>
+                                        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--wg-text-secondary); margin-bottom:10px;">
+                                            <span>عدد الفواتير: <strong style="color:var(--wg-text-primary);">${entry.billCount}</strong></span>
+                                            <span>آخر استخدام: <strong style="color:var(--wg-text-primary);">${escapeHtml(lastUsedLabel)}</strong></span>
                                         </div>
-                                        <div class="flex flex-wrap gap-2" onclick="event.stopPropagation();">
-                                            ${entry.model ? `<button onclick="openModelFromCustomer('${mid}');" class="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 rounded-lg font-semibold text-xs">عرض النموذج</button>` : ''}
+                                        <div style="display:flex; flex-wrap:wrap; gap:8px;" onclick="event.stopPropagation();">
+                                            ${entry.model ? `<button type="button" onclick="openModelFromCustomer('${mid}');" class="wg-btn wg-btn-outlined wg-btn-sm">عرض النموذج</button>` : ''}
                                             ${entry.model && !entry.isArchived && !entry.isDefault ? `
-                                                <button onclick="setCustomerDefaultModel('${cid}', '${mid}');" ${isLoading(`setDefaultModel_${entry.model.__backendId}`) ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg font-semibold text-white text-xs flex items-center gap-1" style="background-color: #10b981;">
+                                                <button type="button" onclick="setCustomerDefaultModel('${cid}', '${mid}');" ${isLoading(`setDefaultModel_${entry.model.__backendId}`) ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm">
                                                     ${isLoading(`setDefaultModel_${entry.model.__backendId}`) ? '<div class="loading-spinner"></div>' : ''}
                                                     <span>تعيين كافتراضي</span>
                                                 </button>` : ''}
@@ -7607,30 +7679,30 @@
                     </div>
 
                     <!-- Full Invoice History Table -->
-                    <div class="card-shadow rounded-xl p-6 bg-white">
-                        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-                            <h2 class="text-2xl font-bold flex items-center gap-2" style="color: ${config.text_color};">
-                                ${WGIcon('bills', 22, '#7c3aed')}
-                                سجل الفواتير
+                    <div class="wg-card" style="padding:18px;">
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:14px;">
+                            <h2 style="font-size:18px; font-weight:800; color:var(--wg-text-primary); margin:0; display:flex; align-items:center; gap:8px;">
+                                ${WGIcon('bills', 20, 'var(--wg-crimson)')}
+                                <span>سجل الفواتير</span>
                             </h2>
-                            <span class="text-xs font-semibold text-slate-500">${customerBills.length} فاتورة</span>
+                            <span class="wg-badge wg-badge-neutral">${customerBills.length} فاتورة</span>
                         </div>
                         ${customerBills.length === 0 ? `
-                            <div class="text-center py-10">
-                                <p class="text-lg text-slate-500 mb-4">لا توجد فواتير لهذا العميل بعد</p>
-                                <button onclick="startNewBillForCustomer('${cid}');" class="px-6 py-2.5 rounded-xl font-bold text-white text-sm" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">إنشاء أول فاتورة</button>
+                            <div style="text-align:center; padding:32px 12px;">
+                                <p style="font-size:15px; color:var(--wg-text-secondary); margin:0 0 14px;">لا توجد فواتير لهذا العميل بعد</p>
+                                <button type="button" onclick="startNewBillForCustomer('${cid}');" class="wg-btn wg-btn-primary wg-btn-sm">إنشاء أول فاتورة</button>
                             </div>` : `
-                            <div class="overflow-x-auto"><table class="w-full">
+                            <div style="overflow-x:auto;"><table class="wg-table">
                                 <thead>
-                                    <tr class="border-b-2" style="border-color: ${config.primary_color};">
-                                        <th class="text-right py-3 px-4">رقم الفاتورة</th>
-                                        <th class="text-right py-3 px-4">التاريخ</th>
-                                        <th class="text-right py-3 px-4">النموذج</th>
-                                        <th class="text-center py-3 px-4">الوحدة</th>
-                                        <th class="text-center py-3 px-4">عدد العناصر</th>
-                                        <th class="text-right py-3 px-4">المبلغ الإجمالي</th>
-                                        <th class="text-center py-3 px-4">الحالة</th>
-                                        <th class="text-center py-3 px-4">الإجراءات</th>
+                                    <tr>
+                                        <th>رقم الفاتورة</th>
+                                        <th>التاريخ</th>
+                                        <th>النموذج</th>
+                                        <th>الوحدة</th>
+                                        <th>عدد العناصر</th>
+                                        <th>المبلغ الإجمالي</th>
+                                        <th>الحالة</th>
+                                        <th>الإجراءات</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -7639,21 +7711,21 @@
                                             || (bill.billModelName ? allModels.find(m => m.pricingModelName === bill.billModelName) : null);
                                         const isBillModelArchived = bModel ? !!bModel.isDeleted : false;
                                         return `
-                                        <tr class="border-b hover:bg-slate-50">
-                                            <td class="py-3 px-4 font-semibold" style="color: ${config.primary_color};">${escapeHtml(bill.billNumber)}</td>
-                                            <td class="py-3 px-4">${new Date(bill.billDate).toLocaleDateString('ar-SA')}</td>
-                                            <td class="py-3 px-4">
-                                                <div class="flex flex-wrap items-center gap-1.5">
-                                                    <span class="font-semibold text-sm">${escapeHtml(bill.billModelName || '—')}</span>
-                                                    ${isBillModelArchived ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold border border-amber-300">مؤرشف</span>` : ''}
+                                        <tr>
+                                            <td class="wg-tabular" style="font-weight:800; color:var(--wg-crimson);"><span dir="ltr" class="wg-ltr" style="white-space:nowrap;">${escapeHtml(bill.billNumber)}</span></td>
+                                            <td class="wg-tabular">${new Date(bill.billDate).toLocaleDateString('ar-SA')}</td>
+                                            <td>
+                                                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px;">
+                                                    <span style="font-weight:700;">${escapeHtml(bill.billModelName || '—')}</span>
+                                                    ${isBillModelArchived ? `<span class="wg-badge wg-badge-gold">مؤرشف</span>` : ''}
                                                 </div>
                                             </td>
-                                            <td class="py-3 px-4 text-center text-xs font-semibold">${getBillUnitLabel(getBillDisplayUnitSystem(bill))}</td>
-                                            <td class="py-3 px-4 text-center">${bill.items.length}</td>
-                                            <td class="py-3 px-4 font-bold" style="color: ${config.accent_color};">${formatBillNumber(bill.billTotal)} جنية</td>
-                                            <td class="py-3 px-4 text-center">${syncManager.getBadge(bill)}</td>
-                                            <td class="py-3 px-4 text-center">
-                                                <button onclick="openBillFromCustomer('${escapeHtml(bill.__backendId)}');" class="px-4 py-2 rounded-lg font-semibold text-white text-sm" style="background-color: ${config.primary_color};">عرض</button>
+                                            <td style="font-size:12px; font-weight:700;">${getBillUnitLabel(getBillDisplayUnitSystem(bill))}</td>
+                                            <td class="wg-tabular">${bill.items.length}</td>
+                                            <td class="wg-tabular" style="font-weight:800; color:var(--wg-emerald);">${formatBillNumber(bill.billTotal)} ج.م</td>
+                                            <td>${syncManager.getBadge(bill)}</td>
+                                            <td>
+                                                <button type="button" onclick="openBillFromCustomer('${escapeHtml(bill.__backendId)}');" class="wg-btn wg-btn-primary wg-btn-sm">عرض</button>
                                             </td>
                                         </tr>`;
                                     }).join('')}
@@ -7667,7 +7739,7 @@
             const config = window.elementSdk?.config || defaultConfig;
             return `
                 <div class="fade-in">
-                    <h1 class="text-4xl font-bold mb-8" style="color: ${config.text_color};">الإعدادات</h1>
+                    <h1 class="wg-screen-title mb-6" style="color: var(--wg-text-primary);">الإعدادات</h1>
                     <div class="card-shadow rounded-xl p-6 bg-white max-w-2xl"><h2 class="text-2xl font-bold mb-6">معلومات الشركة</h2>
                         <form onsubmit="saveSettings(event);" class="space-y-6">
                             <div><label class="block text-sm font-semibold mb-2">اسم الشركة</label><input type="text" id="settingsName" value="${escapeHtml(appState.companySettings.name)}" required class="w-full px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};"></div>
@@ -7971,7 +8043,7 @@
             return `
                 <div class="fade-in">
                     <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-8">
-                        <div><h1 class="text-4xl font-bold flex items-center gap-3" style="color: ${config.text_color};"><span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(37, 99, 235, 0.08));">${WGIcon('storage', 24, '#3b82f6')}</span>بيانات التخزين</h1><p class="text-sm text-slate-500 mt-1">عرض وتعديل جميع البيانات المخزنة في ملف JSON</p></div>
+                        <div><h1 class="wg-screen-title flex items-center gap-3" style="margin:0; color: var(--wg-text-primary);"><span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(37, 99, 235, 0.08));">${WGIcon('storage', 24, '#3b82f6')}</span>بيانات التخزين</h1><p style="font-size:13px; color:var(--wg-text-secondary); margin:4px 0 0;">عرض وتعديل جميع البيانات المخزنة في ملف JSON</p></div>
                         <div class="flex flex-wrap gap-2">
                             <button onclick="storageExportJSON();" class="px-4 py-2 bg-emerald-100 text-emerald-700 rounded-lg text-sm font-bold hover:bg-emerald-200 transition-colors flex items-center gap-2">${WGIcon('share', 14, '#059669')} تصدير JSON</button>
                             <button onclick="storageImportJSON();" class="px-4 py-2 bg-amber-100 text-amber-700 rounded-lg text-sm font-bold hover:bg-amber-200 transition-colors flex items-center gap-2">${WGIcon('importFile', 14, '#d97706')} استيراد JSON</button>
@@ -8063,101 +8135,102 @@
         }
 
         function renderModelThemeSettings() {
-            const config = window.elementSdk?.config || defaultConfig;
             const themes = getModelThemeConfig();
             const keys = ['A', 'B', 'C', 'D', 'DEFAULT'];
-        
+            const lightAccentHexes = ['#FFED59','#FFD9C2','#FFF3C3','#F7CAAC','#FBE4D5','#E2EFD9','#C5E0B3','#B4C6E7','#D9E2F3'];
+
             return `
-                <div class="card-shadow rounded-xl p-6 bg-white max-w-2xl mt-6" id="model-theme-settings">
-                    <h2 class="text-2xl font-bold mb-2 flex items-center gap-3">
-                        <span class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(234,88,12,0.12), rgba(249,115,22,0.08));">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ea580c" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+                <div class="wg-card" style="padding:18px;" id="model-theme-settings">
+                    <h2 style="font-size:20px; font-weight:800; color:var(--wg-text-primary); margin:0 0 6px; display:flex; align-items:center; gap:10px;">
+                        <span style="width:38px; height:38px; border-radius:12px; display:flex; align-items:center; justify-content:center; background:var(--wg-crimson-soft); color:var(--wg-crimson); flex-shrink:0;">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
                         </span>
-                        ألوان نماذج التسعير
+                        <span>ألوان نماذج التسعير</span>
                     </h2>
-                    <p class="text-sm text-slate-500 mb-5">كل نموذج يأخذ ثيمه حسب أول حرف من اسمه (A, B, C, D). يمكنك تخصيص الألوان هنا.</p>
-        
-                    <div class="space-y-5">
+                    <p style="font-size:13px; color:var(--wg-text-secondary); margin:0 0 16px;">كل نموذج يأخذ ثيمه حسب أول حرف من اسمه (A, B, C, D). يمكنك تخصيص الألوان هنا.</p>
+
+                    <div style="display:flex; flex-direction:column; gap:14px;">
                         ${keys.map(key => {
                             const t = themes[key];
                             const label = key === 'DEFAULT' ? 'افتراضي (أي حرف آخر)' : `نموذج "${key}"`;
+                            const accentTextColor = lightAccentHexes.includes((t.accent || '').toUpperCase()) ? '#000000' : '#FFFFFF';
                             return `
-                            <div class="border rounded-xl p-4" style="border-color: #e2e8f0;">
-                                <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
-                                    <span class="font-bold text-slate-700">${label}</span>
-                                    <button onclick="resetModelTheme('${key}');" class="text-xs px-3 py-1 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">إعادة تعيين</button>
+                            <div class="wg-card-nested" style="padding:14px;">
+                                <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+                                    <span style="font-weight:800; font-size:14px; color:var(--wg-text-primary);">${label}</span>
+                                    <button type="button" onclick="resetModelTheme('${key}');" class="wg-btn wg-btn-outlined wg-btn-sm">إعادة تعيين</button>
                                 </div>
                                 <div class="grid grid-cols-2 md:grid-cols-6 gap-3">
-                                    <div class="flex flex-col gap-1">
-                                        <label class="text-xs font-semibold text-slate-500">شريط العنوان</label>
-                                        <div class="flex items-center gap-2">
-                                            <input type="color" value="${t.header}" onchange="updateModelThemeColor('${key}','header',this.value);" class="w-8 h-8 rounded cursor-pointer border-0 p-0" style="border: 2px solid #e2e8f0;">
-                                            <span class="text-xs font-mono" style="color: #64748b;">${t.header}</span>
+                                    <div style="display:flex; flex-direction:column; gap:4px;">
+                                        <label class="wg-label" style="margin:0;">شريط العنوان</label>
+                                        <div style="display:flex; align-items:center; gap:6px;">
+                                            <input type="color" value="${t.header}" onchange="updateModelThemeColor('${key}','header',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
+                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.header}</span>
                                         </div>
                                     </div>
-                                    <div class="flex flex-col gap-1">
-                                        <label class="text-xs font-semibold text-slate-500">لون الـ Accent</label>
-                                        <div class="flex items-center gap-2">
-                                            <input type="color" value="${t.accent}" onchange="updateModelThemeColor('${key}','accent',this.value);" class="w-8 h-8 rounded cursor-pointer border-0 p-0" style="border: 2px solid #e2e8f0;">
-                                            <span class="text-xs font-mono" style="color: #64748b;">${t.accent}</span>
+                                    <div style="display:flex; flex-direction:column; gap:4px;">
+                                        <label class="wg-label" style="margin:0;">لون التمييز</label>
+                                        <div style="display:flex; align-items:center; gap:6px;">
+                                            <input type="color" value="${t.accent}" onchange="updateModelThemeColor('${key}','accent',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
+                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.accent}</span>
                                         </div>
                                     </div>
-                                    <div class="flex flex-col gap-1">
-                                        <label class="text-xs font-semibold text-slate-500">لون وسم المقاس</label>
-                                        <div class="flex items-center gap-2">
-                                            <input type="color" value="${t.tagColor || t.accent}" onchange="updateModelThemeColor('${key}','tagColor',this.value);" class="w-8 h-8 rounded cursor-pointer border-0 p-0" style="border: 2px solid #e2e8f0;">
-                                            <span class="text-xs font-mono" style="color: #64748b;">${t.tagColor || t.accent}</span>
+                                    <div style="display:flex; flex-direction:column; gap:4px;">
+                                        <label class="wg-label" style="margin:0;">لون وسم المقاس</label>
+                                        <div style="display:flex; align-items:center; gap:6px;">
+                                            <input type="color" value="${t.tagColor || t.accent}" onchange="updateModelThemeColor('${key}','tagColor',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
+                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.tagColor || t.accent}</span>
                                         </div>
                                     </div>
-                                    <div class="flex flex-col gap-1">
-                                        <label class="text-xs font-semibold text-slate-500">صف فردي</label>
-                                        <div class="flex items-center gap-2">
-                                            <input type="color" value="${t.row1}" onchange="updateModelThemeColor('${key}','row1',this.value);" class="w-8 h-8 rounded cursor-pointer border-0 p-0" style="border: 2px solid #e2e8f0;">
-                                            <span class="text-xs font-mono" style="color: #64748b;">${t.row1}</span>
+                                    <div style="display:flex; flex-direction:column; gap:4px;">
+                                        <label class="wg-label" style="margin:0;">صف فردي</label>
+                                        <div style="display:flex; align-items:center; gap:6px;">
+                                            <input type="color" value="${t.row1}" onchange="updateModelThemeColor('${key}','row1',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
+                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.row1}</span>
                                         </div>
                                     </div>
-                                    <div class="flex flex-col gap-1">
-                                        <label class="text-xs font-semibold text-slate-500">صف زوجي</label>
-                                        <div class="flex items-center gap-2">
-                                            <input type="color" value="${t.row2}" onchange="updateModelThemeColor('${key}','row2',this.value);" class="w-8 h-8 rounded cursor-pointer border-0 p-0" style="border: 2px solid #e2e8f0;">
-                                            <span class="text-xs font-mono" style="color: #64748b;">${t.row2}</span>
+                                    <div style="display:flex; flex-direction:column; gap:4px;">
+                                        <label class="wg-label" style="margin:0;">صف زوجي</label>
+                                        <div style="display:flex; align-items:center; gap:6px;">
+                                            <input type="color" value="${t.row2}" onchange="updateModelThemeColor('${key}','row2',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
+                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.row2}</span>
                                         </div>
                                     </div>
-                                    <div class="flex flex-col gap-1">
-                                        <label class="text-xs font-semibold text-slate-500">لون الأرقام</label>
-                                        <div class="flex items-center gap-2">
-                                            <input type="color" value="${t.text || '#000000'}" onchange="updateModelThemeColor('${key}','text',this.value);" class="w-8 h-8 rounded cursor-pointer border-0 p-0" style="border: 2px solid #e2e8f0;">
-                                            <span class="text-xs font-mono" style="color: #64748b;">${t.text || '#000000'}</span>
+                                    <div style="display:flex; flex-direction:column; gap:4px;">
+                                        <label class="wg-label" style="margin:0;">لون الأرقام</label>
+                                        <div style="display:flex; align-items:center; gap:6px;">
+                                            <input type="color" value="${t.text || '#000000'}" onchange="updateModelThemeColor('${key}','text',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
+                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.text || '#000000'}</span>
                                         </div>
                                     </div>
                                 </div>
-                                <!-- Mini preview -->
-                                <div class="mt-3 rounded-lg overflow-hidden" style="border: 2px solid #1e3a8a; display: inline-block;">
-                                    <div style="background: ${t.header}; color: #fff; padding: 3px 10px; font-size: 0.7rem; font-weight: 700; text-align: center;">${key}</div>
-                                    <table style="border-collapse: collapse; font-size: 0.72rem; font-weight: 700;">
+                                <!-- Mini preview (Export-isolated light styling) -->
+                                <div class="wg-export-isolated" style="margin-top:12px; border-radius:8px; overflow:hidden; border:2px solid #1e3a8a; display:inline-block;">
+                                    <div style="background:${t.header}; color:#ffffff; padding:3px 10px; font-size:0.7rem; font-weight:700; text-align:center;">${key}</div>
+                                    <table style="border-collapse:collapse; font-size:0.72rem; font-weight:700;">
                                         <tr>
-                                            <td style="background: ${t.accent}; color: ${(['#FFED59','#FFD9C2','#FFF3C3','#F7CAAC','#FBE4D5','#E2EFD9','#C5E0B3','#B4C6E7','#D9E2F3'].includes(t.accent.toUpperCase())) ? '#000' : '#fff'}; padding: 3px 8px; border: 1px solid #1e3a8a; text-align: center;">المقاس</td>
-                                            <td style="background: ${t.accent}; color: ${(['#FFED59','#FFD9C2','#FFF3C3','#F7CAAC','#FBE4D5','#E2EFD9','#C5E0B3','#B4C6E7','#D9E2F3'].includes(t.accent.toUpperCase())) ? '#000' : '#fff'}; padding: 3px 8px; border: 1px solid #1e3a8a; text-align: center;">فئة</td>
+                                            <td style="background:${t.accent}; color:${accentTextColor}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">المقاس</td>
+                                            <td style="background:${t.accent}; color:${accentTextColor}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">فئة</td>
                                         </tr>
                                         <tr>
-                                            <td style="background: ${t.accent}; color: ${(['#FFED59','#FFD9C2','#FFF3C3','#F7CAAC','#FBE4D5','#E2EFD9','#B4C6E7','#D9E2F3'].includes(t.accent.toUpperCase())) ? '#000' : '#fff'}; padding: 3px 8px; border: 1px solid #1e3a8a; text-align: center;">${formatSizeBadge(44, t, true)}</td>
-                                            <td style="background: ${t.row1}; color: ${t.text}; padding: 3px 8px; border: 1px solid #1e3a8a; text-align: center;">215</td>
+                                            <td style="background:${t.accent}; color:${accentTextColor}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">${formatSizeBadge(44, t, true)}</td>
+                                            <td style="background:${t.row1}; color:${t.text}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">215</td>
                                         </tr>
                                         <tr>
-                                            <td style="background: ${t.accent}; color: ${(['#FFED59','#FFD9C2','#FFF3C3','#F7CAAC','#FBE4D5','#E2EFD9','#C5E0B3','#B4C6E7','#D9E2F3'].includes(t.accent.toUpperCase())) ? '#000' : '#fff'}; padding: 3px 8px; border: 1px solid #1e3a8a; text-align: center;">24</td>
-                                            <td style="background: ${t.row2}; color: ${t.text}; padding: 3px 8px; border: 1px solid #1e3a8a; text-align: center;">236</td>
+                                            <td style="background:${t.accent}; color:${accentTextColor}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">24</td>
+                                            <td style="background:${t.row2}; color:${t.text}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">236</td>
                                         </tr>
                                     </table>
                                 </div>
                             </div>`;
                         }).join('')}
                     </div>
-        
-                    <div class="mt-5 flex gap-3">
-                        <button onclick="resetAllModelThemes();" class="px-5 py-2.5 bg-gray-200 rounded-xl font-semibold hover:bg-gray-300 transition-colors text-sm">إعادة تعيين الكل</button>
-                        <div class="flex-1 flex items-center gap-2 px-4 py-2 rounded-xl text-sm" style="background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0;">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22,4 12,14.01 9,11.01"/></svg>
-                            يتم الحفظ تلقائياً عند كل تغيير
+
+                    <div style="margin-top:16px; display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+                        <button type="button" onclick="resetAllModelThemes();" class="wg-btn wg-btn-outlined wg-btn-sm">إعادة تعيين الكل</button>
+                        <div style="flex:1; min-width:200px; display:flex; align-items:center; gap:8px; padding:8px 14px; border-radius:12px; font-size:13px; font-weight:700; background:var(--wg-success-bg); color:var(--wg-success-text); border:1px solid var(--wg-success-border);">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22,4 12,14.01 9,11.01"/></svg>
+                            <span>يتم الحفظ تلقائياً عند كل تغيير</span>
                         </div>
                     </div>
                 </div>`;
@@ -8795,7 +8868,7 @@
             _doRender(); // Always starts on landing page — no auth check here
         }
 
-        init();
+        // init() runs after wg-views.js loads below so all UI overrides are registered first.
 
         // ── FIX: Clean up stale loading states when page regains focus ──
         // After navigator.share() hands off to WhatsApp (or any share target),
@@ -8817,6 +8890,10 @@
                 if (dirty) render();
             }
         });
+    </script>
+    <script src="assets/js/wg-views.js"></script>
+    <script>
+        init();
     </script>
 </body>
 
