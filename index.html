@@ -6076,8 +6076,6 @@
             const ctaButton = config.cta_button || defaultConfig.cta_button;
             const categories = Array.isArray(appState.categories) ? appState.categories : [];
             const sizes = Array.isArray(SIZES) ? SIZES : [];
-            const visibleSizes = sizes.slice(0, 8);
-            const overflowCount = Math.max(0, sizes.length - visibleSizes.length);
             const rawPhone = String(appState.companySettings.phone || '').trim();
             const phoneDigits = rawPhone.replace(/[^0-9]/g, '');
             const telHref = phoneDigits ? `tel:${phoneDigits}` : '#contact';
@@ -6158,7 +6156,7 @@
                                     <div class="wg-landing-kpi-item">
                                         <div class="wg-landing-kpi-icon">${WGIcon('calendar', 22, '#FFD700')}</div>
                                         <div>
-                                            <div class="wg-landing-kpi-val">+15 عاماً</div>
+                                            <div class="wg-landing-kpi-val"><span class="wg-landing-ltr-num" dir="ltr">+15</span> عاماً</div>
                                             <div class="wg-landing-kpi-label">خبرة مستمرة في التصنيع</div>
                                         </div>
                                     </div>
@@ -6194,11 +6192,7 @@
                                             <div class="wg-landing-product-media">${getCategoryIcon(categoryName)}</div>
                                             <h3 class="wg-landing-product-title">${escapeHtml(categoryName)}</h3>
                                             <div class="wg-landing-product-meta">
-                                                <span class="wg-landing-product-meta-label">المقاسات المتوفرة</span>
-                                                <div class="wg-landing-size-line">
-                                                    ${visibleSizes.map((size) => `<span>${escapeHtml(String(size))}</span>`).join('<span class="wg-landing-size-sep" aria-hidden="true">·</span>')}
-                                                    ${overflowCount > 0 ? `<span class="wg-landing-size-sep" aria-hidden="true">·</span><span class="wg-landing-size-more">+${overflowCount}</span>` : ''}
-                                                </div>
+                                                <span class="wg-landing-product-meta-avail">جميع المقاسات متوفرة</span>
                                             </div>
                                         </article>
                                     `).join('')}
@@ -6247,7 +6241,7 @@
 
                                     <article class="wg-landing-card wg-landing-card-ink">
                                         <div class="wg-landing-card-icon">${WGIcon('calendar', 24, '#FFD700')}</div>
-                                        <div class="wg-landing-stat-num">+15</div>
+                                        <div class="wg-landing-stat-num"><span class="wg-landing-ltr-num" dir="ltr">+15</span></div>
                                         <div class="wg-landing-stat-label">عاماً من الخبرة في الصناعة</div>
                                     </article>
 

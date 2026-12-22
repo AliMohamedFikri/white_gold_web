@@ -1728,8 +1728,8 @@ html, body {
 }
 
 [data-wg-theme="dark"] .wg-landing-nav {
-    background: rgba(27, 25, 24, 0.94);
-    border-bottom-color: rgba(255, 215, 0, 0.2);
+    background: rgba(27, 25, 24, 0.96);
+    border-bottom-color: rgba(255, 215, 0, 0.3);
 }
 
 .wg-landing-nav-inner {
@@ -2228,6 +2228,11 @@ html, body {
     justify-content: center;
 }
 
+[data-wg-theme="dark"] .wg-landing-product-media {
+    background: radial-gradient(circle at 50% 45%, #F2ECE4 0%, #E7DFD5 100%);
+    border-color: rgba(255, 255, 255, 0.12);
+}
+
 .wg-landing-product-media img {
     width: auto !important;
     height: auto !important;
@@ -2235,6 +2240,11 @@ html, body {
     max-height: 170px;
     object-fit: contain;
     display: block;
+}
+
+[data-wg-theme="dark"] .wg-landing-product-media img {
+    mix-blend-mode: multiply;
+    filter: contrast(1.03);
 }
 
 .wg-landing-product-title {
@@ -2248,8 +2258,15 @@ html, body {
     padding-top: 0.75rem;
     border-top: 1px solid var(--wg-outline-variant);
     display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.wg-landing-product-meta-avail {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--wg-text-secondary);
 }
 
 .wg-landing-product-meta-label {
@@ -2267,13 +2284,24 @@ html, body {
 }
 
 .wg-landing-size-sep {
-    color: var(--wg-outline-strong);
-    margin: 0 0.25rem;
+    color: var(--wg-text-secondary);
+    opacity: 0.75;
+    margin: 0 0.3rem;
 }
 
 .wg-landing-size-more {
     color: var(--wg-crimson);
     font-weight: 800;
+    direction: ltr;
+    unicode-bidi: isolate;
+    display: inline-block;
+}
+
+.wg-landing-ltr-num {
+    direction: ltr;
+    unicode-bidi: isolate;
+    display: inline-block;
+    font-variant-numeric: tabular-nums;
 }
 
 /* About Asymmetric Bento Grid (Heritage Crimson + Ink Charcoal + Surface) */
