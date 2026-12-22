@@ -1246,3 +1246,394 @@ html, body {
 
 /* Hide legacy decorative blobs */
 .mesh-bg-container { display: none !important; }
+
+/* ============================================================================
+ * Adaptive Pricing Modals (Advanced Adjust, Bulk Update, Excel Import)
+ * Uses White Gold CSS tokens so Dark & Light modes stay harmonious and crisp.
+ * ============================================================================ */
+.modal-overlay {
+    background: var(--wg-overlay-bg) !important;
+    backdrop-filter: blur(5px);
+    padding: 16px;
+}
+
+.modal-panel {
+    background-color: var(--wg-surface) !important;
+    color: var(--wg-text-primary) !important;
+    border: 1px solid var(--wg-outline-strong) !important;
+    box-shadow: var(--wg-card-shadow-lg) !important;
+    border-radius: 1.5rem;
+}
+
+.modal-header {
+    background-color: var(--wg-surface) !important;
+    border-bottom: 1px solid var(--wg-outline) !important;
+    padding: 1.25rem 1.5rem 1rem !important;
+}
+
+.modal-header h2,
+.modal-title {
+    color: var(--wg-text-primary) !important;
+    font-weight: 800;
+}
+
+.modal-body {
+    padding: 1.25rem 1.5rem !important;
+    color: var(--wg-text-primary);
+}
+
+.modal-footer {
+    border-top: 1px solid var(--wg-outline) !important;
+    background-color: var(--wg-surface) !important;
+    padding: 1rem 1.5rem 1.25rem !important;
+}
+
+.wg-modal-close {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--wg-surface-variant);
+    color: var(--wg-text-primary);
+    border: 1px solid var(--wg-outline-strong);
+    cursor: pointer;
+    transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.wg-modal-close:hover {
+    background-color: var(--wg-danger-soft);
+    color: var(--wg-danger);
+    border-color: var(--wg-danger-border);
+}
+
+.wg-modal-close svg {
+    stroke: currentColor !important;
+}
+
+.adjust-section {
+    background: var(--wg-surface-variant) !important;
+    border: 1px solid var(--wg-outline) !important;
+    border-radius: 1rem;
+    padding: 1.125rem;
+    margin-bottom: 1rem;
+    color: var(--wg-text-primary);
+    transition: border-color 0.2s ease;
+}
+
+.adjust-section:hover {
+    border-color: var(--wg-outline-strong) !important;
+}
+
+.adjust-section-save {
+    background: var(--wg-success-bg) !important;
+    border: 1.5px solid var(--wg-success-border) !important;
+}
+
+.adjust-section-save .adjust-section-title,
+.adjust-section-save .adjust-helper-text {
+    color: var(--wg-success-text) !important;
+}
+
+.adjust-section-title {
+    color: var(--wg-text-primary) !important;
+    font-weight: 800;
+    font-size: 1rem;
+    margin-bottom: 0.85rem;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+}
+
+.adjust-step-badge {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF !important;
+    font-size: 0.8rem;
+    font-weight: 800;
+}
+
+.adjust-step-badge-1 {
+    background: linear-gradient(135deg, #6366F1, #7C3AED);
+}
+
+.adjust-step-badge-2 {
+    background: linear-gradient(135deg, #D97706, #B45309);
+}
+
+.adjust-helper-text {
+    font-size: 0.78rem;
+    line-height: 1.55;
+    color: var(--wg-text-secondary) !important;
+    margin-top: 0.65rem;
+}
+
+.adjust-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: flex-end;
+}
+
+.adjust-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.adjust-field label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--wg-text-secondary) !important;
+}
+
+.adjust-field input,
+.adjust-field select {
+    background-color: var(--wg-input-fill) !important;
+    color: var(--wg-text-primary) !important;
+    border: 1.5px solid var(--wg-outline-strong) !important;
+    border-radius: 0.75rem;
+    padding: 0.58rem 0.8rem !important;
+    min-height: 42px;
+    font-size: 0.9rem;
+    font-family: 'Cairo', sans-serif;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.adjust-field input:focus,
+.adjust-field select:focus {
+    border-color: var(--wg-crimson) !important;
+    outline: none;
+    box-shadow: 0 0 0 3px var(--wg-crimson-soft);
+}
+
+.adjust-field select option {
+    background-color: var(--wg-surface);
+    color: var(--wg-text-primary);
+}
+
+.adjust-preview-table-wrap {
+    overflow-x: auto;
+    border-radius: 0.9rem;
+    border: 1px solid var(--wg-outline-strong);
+    background-color: var(--wg-surface);
+    max-height: 300px;
+}
+
+.adjust-preview-table-wrap table thead,
+.adjust-preview-table-wrap table thead th {
+    background-color: var(--wg-surface-variant) !important;
+    color: var(--wg-text-primary) !important;
+    border-color: var(--wg-outline-strong) !important;
+}
+
+.adjust-preview-table-wrap table tbody tr {
+    background-color: var(--wg-surface) !important;
+    border-color: var(--wg-outline) !important;
+}
+
+.adjust-preview-table-wrap table tbody tr:nth-child(even) {
+    background-color: var(--wg-surface-variant) !important;
+}
+
+.adjust-preview-table-wrap table tbody td.sticky {
+    background-color: inherit !important;
+    color: var(--wg-text-primary) !important;
+}
+
+.adjust-cell-changed {
+    background-color: var(--wg-gold-soft) !important;
+    color: var(--wg-gold-text) !important;
+    font-weight: 800;
+}
+
+.adjust-cell-same {
+    color: var(--wg-emerald) !important;
+}
+
+.adjust-cell-empty {
+    color: var(--wg-text-secondary) !important;
+    opacity: 0.5;
+}
+
+.price-change-preview.price-up {
+    background-color: var(--wg-gold-soft) !important;
+    color: var(--wg-gold-text) !important;
+    border: 1px solid var(--wg-gold-border);
+}
+
+.price-change-preview.price-down {
+    background-color: var(--wg-crimson-soft) !important;
+    color: var(--wg-crimson) !important;
+    border: 1px solid var(--wg-crimson-border);
+}
+
+.wg-modal-info-box {
+    padding: 0.75rem 0.9rem;
+    border-radius: 0.85rem;
+    font-size: 0.8rem;
+    line-height: 1.55;
+    background-color: var(--wg-surface-variant);
+    border: 1px solid var(--wg-outline);
+    color: var(--wg-text-secondary);
+}
+
+.wg-modal-info-box strong {
+    color: var(--wg-text-primary);
+}
+
+.wg-modal-note-box {
+    padding: 0.75rem 0.9rem;
+    border-radius: 0.85rem;
+    font-size: 0.78rem;
+    line-height: 1.55;
+    background-color: var(--wg-gold-soft);
+    border: 1px solid var(--wg-gold-border);
+    color: var(--wg-gold-text);
+}
+
+.wg-modal-stat-card {
+    padding: 0.8rem;
+    border-radius: 0.85rem;
+    text-align: center;
+    background-color: var(--wg-surface-variant);
+    border: 1px solid var(--wg-outline);
+    color: var(--wg-text-primary);
+}
+
+.wg-modal-item-row {
+    background-color: var(--wg-surface);
+    border: 1px solid var(--wg-outline);
+    border-radius: 0.85rem;
+    color: var(--wg-text-primary);
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.wg-modal-item-row.selected {
+    background-color: var(--wg-crimson-soft);
+    border-color: var(--wg-crimson-border);
+}
+
+.wg-modal-item-row.warning {
+    background-color: var(--wg-gold-soft);
+    border-color: var(--wg-gold-border);
+}
+
+.wg-modal-item-row.error {
+    background-color: var(--wg-danger-soft);
+    border-color: var(--wg-danger-border);
+}
+
+.wg-modal-item-row.ready {
+    background-color: var(--wg-surface);
+    border-color: var(--wg-success-border);
+}
+
+/* ── Adaptive Packaging Type Badges (A=علبة 1, B=علبة 2, C=كيس 1, D=كيس 2) ── */
+.wg-pkg-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 800;
+    white-space: nowrap;
+    flex-shrink: 0;
+    border: 1px solid transparent;
+}
+
+[data-wg-theme="light"] .wg-pkg-badge-A,
+:root .wg-pkg-badge-A { background: #FEF3C7; color: #92400E; border-color: #FCD34D; }
+[data-wg-theme="light"] .wg-pkg-badge-B,
+:root .wg-pkg-badge-B { background: #FFEDD5; color: #9A3412; border-color: #FDBA74; }
+[data-wg-theme="light"] .wg-pkg-badge-C,
+:root .wg-pkg-badge-C { background: #D1FAE5; color: #065F46; border-color: #6EE7B7; }
+[data-wg-theme="light"] .wg-pkg-badge-D,
+:root .wg-pkg-badge-D { background: #DBEAFE; color: #1E40AF; border-color: #93C5FD; }
+[data-wg-theme="light"] .wg-pkg-badge-other,
+:root .wg-pkg-badge-other { background: #F1F5F9; color: #475569; border-color: #CBD5E1; }
+
+[data-wg-theme="dark"] .wg-pkg-badge-A { background: #3A2A0D; color: #FDE68A; border-color: #92660E; }
+[data-wg-theme="dark"] .wg-pkg-badge-B { background: #3B2110; color: #FDBA74; border-color: #9A4A18; }
+[data-wg-theme="dark"] .wg-pkg-badge-C { background: #102B20; color: #6EE7B7; border-color: #1F6B4B; }
+[data-wg-theme="dark"] .wg-pkg-badge-D { background: #152542; color: #93C5FD; border-color: #2B4F8A; }
+[data-wg-theme="dark"] .wg-pkg-badge-other { background: #2F2A27; color: #D6CBC2; border-color: rgba(255, 255, 255, 0.14); }
+
+/* ── 3-Field Auto Model Name Builder ── */
+.wg-name-builder {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.wg-name-builder-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+@media (max-width: 640px) {
+    .wg-name-builder-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.wg-name-builder-preview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    background-color: var(--wg-surface-variant);
+    border: 1px dashed var(--wg-outline-strong);
+    font-size: 12.5px;
+    color: var(--wg-text-secondary);
+}
+
+.wg-name-builder-locked {
+    min-height: 42px;
+    padding: 0 12px;
+    border-radius: 12px;
+    background-color: var(--wg-surface);
+    border: 1px solid var(--wg-outline);
+    color: var(--wg-text-primary);
+    font-size: 13.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+/* ── Customer Model Filter Bar ── */
+.wg-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    background-color: var(--wg-crimson-soft);
+    border: 1.5px solid var(--wg-crimson-border);
+    color: var(--wg-text-primary);
+    margin-bottom: 12px;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.wg-model-card-active-filter {
+    box-shadow: 0 0 0 2px var(--wg-crimson);
+}
+

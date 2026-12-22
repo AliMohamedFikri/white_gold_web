@@ -3552,28 +3552,92 @@
             return [];
         }
 
-        function compactBillItems(items, selectedModel) {
-            return items.map(item => {
-                if (item.isCustom) {
-                    const sizeVal = (item.size === '—' || item.size === '—') ? -1 : (typeof item.size === 'number' ? item.size : parseInt(item.size) || -1);
-                    return { n: item.category, s: sizeVal, q: item.quantity, p: item.unitPrice };
-                } else {
-                    const catIndex = selectedModel ? selectedModel.data.findIndex(c => c.name === item.category) : -1;
-                    return { n: item.category, c: catIndex >= 0 ? catIndex : 0, s: typeof item.size === 'number' ? item.size : parseInt(item.size), q: item.quantity, p: item.unitPrice };
+        function getBillDerivedUsedModels(items, fallbackId = '', fallbackName = '') {
+            const seen = new Set();
+            const used = [];
+            const pushModel = (id, name) => {
+                const cleanId = String(id || '').trim();
+                const cleanName = String(name || '').trim();
+                if (!cleanId && !cleanName) return;
+                const key = cleanId ? `id:${cleanId}` : `name:${cleanName}`;
+                if (seen.has(key)) return;
+                seen.add(key);
+                used.push({ id: cleanId, name: cleanName });
+            };
+            (items || []).forEach(it => {
+                if (it && !it.isCustom) {
+                    pushModel(it.sourceModelId || '', it.sourceModelName || '');
                 }
+            });
+            if (used.length === 0) pushModel(fallbackId, fallbackName);
+            return used;
+        }
+
+        function compactBillItems(items, selectedModel) {
+            const allModels = appState.allPricingModels || appState.pricingModels || [];
+            return (items || []).map(item => {
+                if (item.isCustom) {
+                    const sizeVal = (item.size === '—' || item.size === '-') ? -1 : (typeof item.size === 'number' ? item.size : parseInt(item.size) || -1);
+                    return { n: item.category, s: sizeVal, q: item.quantity, p: item.unitPrice };
+                }
+                const itemModelId = item.sourceModelId || selectedModel?.__backendId || '';
+                const itemModelName = item.sourceModelName || selectedModel?.pricingModelName || '';
+                const itemModel = (itemModelId && allModels.find(m => m.__backendId === itemModelId))
+                    || (itemModelName && allModels.find(m => m.pricingModelName === itemModelName))
+                    || selectedModel
+                    || null;
+                const catIndex = itemModel && Array.isArray(itemModel.data)
+                    ? itemModel.data.findIndex(c => c.name === item.category)
+                    : -1;
+                const compacted = {
+                    n: item.category,
+                    c: catIndex >= 0 ? catIndex : 0,
+                    s: typeof item.size === 'number' ? item.size : parseInt(item.size),
+                    q: item.quantity,
+                    p: item.unitPrice
+                };
+                if (itemModelId) compacted.mid = itemModelId;
+                if (itemModelName) compacted.mn = itemModelName;
+                return compacted;
             });
         }
 
-        function expandBillItems(items, allModels) {
-            return items.map(item => {
+        function expandBillItems(items, allModels, fallbackModelId = '', fallbackModelName = '') {
+            const pool = Array.isArray(allModels) ? allModels : [];
+            return (items || []).map(item => {
                 if (item.c !== undefined && item.c !== null) {
+                    const srcId = item.mid || item.sourceModelId || fallbackModelId || '';
+                    const srcName = item.mn || item.sourceModelName || fallbackModelName || '';
+                    const rowModel = (srcId && pool.find(m => m.__backendId === srcId))
+                        || (srcName && pool.find(m => m.pricingModelName === srcName))
+                        || pool[0]
+                        || null;
                     let catName = item.n || '';
-                    if (!catName && allModels && allModels.length > 0) catName = allModels[0].data[item.c]?.name || '';
+                    if (!catName && rowModel && Array.isArray(rowModel.data)) {
+                        catName = rowModel.data[item.c]?.name || '';
+                    }
                     if (!catName) catName = 'غير معروف';
-                    return { category: catName, size: item.s, quantity: item.q, unitPrice: item.p, total: item.q * item.p, isCustom: false };
-                } else {
-                    return { category: item.n || '', size: item.s === -1 ? '—' : item.s, quantity: item.q, unitPrice: item.p, total: item.q * item.p, isCustom: true };
+                    return {
+                        category: catName,
+                        size: item.s,
+                        quantity: item.q,
+                        unitPrice: item.p,
+                        total: item.q * item.p,
+                        isCustom: false,
+                        sourceModelId: srcId || rowModel?.__backendId || '',
+                        sourceModelName: srcName || rowModel?.pricingModelName || ''
+                    };
                 }
+                return {
+                    category: item.n || '',
+                    size: item.s === -1 ? '—' : item.s,
+                    quantity: item.q,
+                    unitPrice: item.p,
+                    total: item.q * item.p,
+                    isCustom: true,
+                    sourceModelId: '',
+                    sourceModelName: ''
+                };
             });
         }
 
@@ -3651,23 +3715,30 @@
                         || null;
                     let expandedItems;
                     if (isExpandedBillItems(items)) {
-                        expandedItems = items.map(i => ({
-                            category: i.category || '',
-                            size: i.size,
-                            quantity: i.quantity || 0,
-                            unitPrice: i.unitPrice || 0,
-                            total: i.total || (i.quantity * i.unitPrice),
-                            isCustom: !!i.isCustom
-                        }));
+                        expandedItems = items.map(i => {
+                            const isCust = !!i.isCustom;
+                            return {
+                                category: i.category || '',
+                                size: i.size,
+                                quantity: i.quantity || 0,
+                                unitPrice: i.unitPrice || 0,
+                                total: i.total || (i.quantity * i.unitPrice),
+                                isCustom: isCust,
+                                sourceModelId: isCust ? '' : (i.sourceModelId || i.mid || modelId),
+                                sourceModelName: isCust ? '' : (i.sourceModelName || i.mn || modelName)
+                            };
+                        });
                     } else {
-                        expandedItems = expandBillItems(items, model ? [model] : []);
+                        expandedItems = expandBillItems(items, appState.allPricingModels, modelId, modelName);
                     }
+                    const usedModels = getBillDerivedUsedModels(expandedItems, modelId, modelName);
                     return {
                         ...b,
                         items: expandedItems,
+                        usedModels,
                         billNumber: b.bn || b.billNumber || '',
                         billDate: b.bd || b.billDate || '',
-                        billModelId: b.mi || b.billModelId || '',
+                        billModelId: modelId,
                         billModelName: modelName,
                         unitSystem: b.unitSystem === 'piece' || b.unitSystem === 'package' ? b.unitSystem : getModelUnitSystem(model),
                         displayUnitSystem: b.displayUnitSystem === 'piece' || b.displayUnitSystem === 'package' ? b.displayUnitSystem : (b.unitSystem === 'piece' || b.unitSystem === 'package' ? b.unitSystem : getModelUnitSystem(model)),
@@ -3959,6 +4030,7 @@
             const result = await window.dataSdk.create({ type: 'pricingModel', pricingModelName: name, pricingModelData: serializeModelPayload(modelData, sizes, appState.newModelUnitSystem), createdAt: new Date().toISOString() });
             if (result.isOk) {
                 appState.newModelName = '';
+                appState._newModelNameDraft = null;
                 appState.newModelHeaders = [...appState.categories];
                 appState.newModelSizeFrom = 22;
                 appState.newModelSizeTo = 56;
@@ -4020,6 +4092,7 @@
             clone.data = normalizeModelData(clone.data, sizes);
             clone.sizes = sizes;
             clone._previousPricingModelName = model.pricingModelName;
+            clone._nameDraft = getModelNameDraftFromRaw(model.pricingModelName);
             appState.editingModel = clone;
             render();
         }
@@ -4148,13 +4221,26 @@
         }
 
         // ============================================================
-        // STANDARD MODEL NAMING, ARCHIVE/RESTORE & BULK PRICE UPDATER
-        // Format: <Letter>_<Date>[_<Description>]
-        //   A, B  => Boxes (علب فاخرة)
-        //   C     => Bags  (أكياس)
+        // STANDARD MODEL NAMING, 3-FIELD BUILDER & ARABIC LABELS
+        // Format: <Code>_<DD-MM>[_<Tag>]
+        //   A => علبة 1   |   B => علبة 2
+        //   C => كيس 1    |   D => كيس 2
+        // Storage key stays A_25-10_tag for Android / Drive / Excel parity.
         // ============================================================
+        const MODEL_TYPE_OPTIONS = [
+            { code: 'A', label: 'علبة 1', short: 'علبة 1', packaging: 'boxes' },
+            { code: 'B', label: 'علبة 2', short: 'علبة 2', packaging: 'boxes' },
+            { code: 'C', label: 'كيس 1', short: 'كيس 1', packaging: 'bags' },
+            { code: 'D', label: 'كيس 2', short: 'كيس 2', packaging: 'bags' }
+        ];
+
         function generateUniqueId(offset = 0) {
             return `${Date.now()}-${offset}-${Math.random().toString(36).slice(2, 6)}`;
+        }
+
+        function getModelTypeInfo(code) {
+            const upper = String(code || '').trim().toUpperCase();
+            return MODEL_TYPE_OPTIONS.find(opt => opt.code === upper) || null;
         }
 
         function getTodayDayMonth() {
@@ -4164,42 +4250,55 @@
             return `${d}-${m}`;
         }
 
+        function normalizeModelDateInput(rawDate) {
+            return String(rawDate || '')
+                .trim()
+                .replace(/\//g, '-')
+                .replace(/\s+/g, '')
+                .replace(/_+/g, '-');
+        }
+
+        function normalizeModelTagInput(rawTag) {
+            return String(rawTag || '')
+                .trim()
+                .replace(/\s+/g, '_');
+        }
+
+        function composeStandardModelName(typeCode, dateStr, tagStr = '') {
+            const cleanCode = String(typeCode || '').trim().toUpperCase();
+            const cleanDate = normalizeModelDateInput(dateStr);
+            const cleanTag = normalizeModelTagInput(tagStr);
+            if (!cleanCode && !cleanDate) return cleanTag;
+            if (!cleanDate) return cleanTag ? `${cleanCode}_${cleanTag}` : cleanCode;
+            return cleanTag ? `${cleanCode}_${cleanDate}_${cleanTag}` : `${cleanCode}_${cleanDate}`;
+        }
+
         function parseStandardModelName(name) {
             const raw = String(name || '').trim();
-            // Matches e.g. "A_25-10", "C_25-10_محمد_عويس", "C_25-10_ألوان صيفي50-50"
-            const match = raw.match(/^([A-Za-z]+)_(\d{1,4}-\d{1,2}(?:-\d{2,4})?)(?:_(.*))?$/);
-            const letter = match ? match[1].toUpperCase() : (raw.match(/^([A-Za-z]+)(?:_|\b)/)?.[1]?.toUpperCase() || '');
-            let packaging = 'standard';
-            let packagingLabel = 'قياسي';
-            let packagingShort = 'قياسي';
-            let badgeStyle = 'background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;';
-            if (letter === 'A' || letter === 'B') {
-                packaging = 'boxes';
-                packagingLabel = 'علب فاخرة';
-                packagingShort = 'علب';
-                badgeStyle = 'background:#fef3c7;color:#92400e;border:1px solid #fcd34d;';
-            } else if (letter === 'C') {
-                packaging = 'bags';
-                packagingLabel = 'أكياس';
-                packagingShort = 'أكياس';
-                badgeStyle = 'background:#d1fae5;color:#065f46;border:1px solid #6ee7b7;';
-            } else if (letter === 'D') {
-                packaging = 'standard';
-                packagingLabel = 'تصنيف D';
-                packagingShort = 'D';
-                badgeStyle = 'background:#dbeafe;color:#1e40af;border:1px solid #93c5fd;';
-            }
+            // Matches e.g. "A_25-10", "C_25-10_حريمي", "C_25-10_ألوان_صيفي"
+            const match = raw.match(/^([A-Za-z]+)_(\d{1,4}[-\/]\d{1,2}(?:[-\/]\d{2,4})?)(?:_(.*))?$/);
+            const letter = match ? match[1].toUpperCase() : (raw.match(/^([A-Za-z]+)(?:_|$)/)?.[1]?.toUpperCase() || '');
+            const typeInfo = getModelTypeInfo(letter);
+            const packaging = typeInfo ? typeInfo.packaging : 'standard';
+            const packagingLabel = typeInfo ? typeInfo.label : (letter ? `تصنيف ${letter}` : 'قياسي');
+            const packagingShort = typeInfo ? typeInfo.short : (letter || 'قياسي');
+            const badgeClass = typeInfo ? `wg-pkg-badge wg-pkg-badge-${typeInfo.code}` : 'wg-pkg-badge wg-pkg-badge-other';
+
             if (match) {
+                const cleanDate = match[2].replace(/\//g, '-');
+                const tag = (match[3] || '').trim();
+                const displayTag = tag.replace(/_/g, ' ').trim();
                 return {
                     isStandard: true,
                     raw,
                     letter,
-                    date: match[2],
-                    description: match[3] || '',
+                    date: cleanDate,
+                    description: tag,
+                    displayTag,
                     packaging,
                     packagingLabel,
                     packagingShort,
-                    badgeStyle
+                    badgeClass
                 };
             }
             return {
@@ -4208,15 +4307,62 @@
                 letter,
                 date: '',
                 description: '',
+                displayTag: '',
                 packaging,
                 packagingLabel,
                 packagingShort,
-                badgeStyle
+                badgeClass
+            };
+        }
+
+        function formatModelArabicLabel(name) {
+            const info = parseStandardModelName(name);
+            if (!info.isStandard) return info.raw || '';
+            const parts = [info.packagingLabel, info.date];
+            if (info.displayTag) parts.push(info.displayTag);
+            return parts.join(' • ');
+        }
+
+        function getModelNameDraftFromRaw(rawName, defaultDate = '') {
+            const parsed = parseStandardModelName(rawName);
+            if (parsed.isStandard && getModelTypeInfo(parsed.letter)) {
+                return {
+                    type: parsed.letter,
+                    date: defaultDate ? normalizeModelDateInput(defaultDate) : parsed.date,
+                    tag: parsed.displayTag,
+                    isLegacy: false,
+                    raw: parsed.raw
+                };
+            }
+            if (getModelTypeInfo(parsed.letter) && (!rawName || String(rawName).trim() === parsed.letter)) {
+                return {
+                    type: parsed.letter,
+                    date: normalizeModelDateInput(defaultDate || getTodayDayMonth()),
+                    tag: '',
+                    isLegacy: false,
+                    raw: parsed.raw
+                };
+            }
+            if (!rawName) {
+                return {
+                    type: 'A',
+                    date: normalizeModelDateInput(defaultDate || getTodayDayMonth()),
+                    tag: '',
+                    isLegacy: false,
+                    raw: ''
+                };
+            }
+            return {
+                type: getModelTypeInfo(parsed.letter) ? parsed.letter : 'A',
+                date: normalizeModelDateInput(defaultDate || getTodayDayMonth()),
+                tag: '',
+                isLegacy: true,
+                raw: parsed.raw
             };
         }
 
         function buildDatedModelName(oldName, newDate) {
-            const cleanDate = String(newDate || '').trim();
+            const cleanDate = normalizeModelDateInput(newDate);
             const parsed = parseStandardModelName(oldName);
             if (!cleanDate) return parsed.raw;
             if (parsed.isStandard) {
@@ -4231,7 +4377,176 @@
             const info = parseStandardModelName(modelName);
             if (!info.letter) return '';
             const label = compact ? info.packagingShort : info.packagingLabel;
-            return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold" style="${info.badgeStyle}">${escapeHtml(info.letter)} • ${escapeHtml(label)}</span>`;
+            return `<span class="${info.badgeClass}">${escapeHtml(label)}</span>`;
+        }
+
+        function getModelNameDraftTarget(scope) {
+            if (scope === 'new') {
+                if (!appState._newModelNameDraft) {
+                    appState._newModelNameDraft = getModelNameDraftFromRaw(appState.newModelName || '', getTodayDayMonth());
+                }
+                return appState._newModelNameDraft;
+            }
+            if (scope === 'edit' && appState.editingModel) {
+                if (!appState.editingModel._nameDraft) {
+                    appState.editingModel._nameDraft = getModelNameDraftFromRaw(appState.editingModel.pricingModelName || '');
+                }
+                return appState.editingModel._nameDraft;
+            }
+            if (scope === 'adjust' && appState._adjustModalModel) {
+                if (!appState._adjustNameDraft) {
+                    appState._adjustNameDraft = getModelNameDraftFromRaw(appState._adjustModalModel.pricingModelName || '', appState._adjustNewDate || getTodayDayMonth());
+                }
+                return appState._adjustNameDraft;
+            }
+            return null;
+        }
+
+        function syncModelNameBuilder(scope, prefix) {
+            const draft = getModelNameDraftTarget(scope);
+            if (!draft) return;
+            let composed = '';
+            if (draft.isLegacy && scope !== 'adjust') {
+                const rawEl = document.getElementById(`${prefix}-legacy`);
+                draft.raw = rawEl ? rawEl.value : draft.raw;
+                composed = String(draft.raw || '').trim();
+            } else {
+                const typeEl = document.getElementById(`${prefix}-type`);
+                const dateEl = document.getElementById(`${prefix}-date`);
+                const tagEl = document.getElementById(`${prefix}-tag`);
+                if (typeEl) draft.type = typeEl.value;
+                if (dateEl) draft.date = dateEl.value;
+                if (tagEl) draft.tag = tagEl.value;
+                if (scope === 'adjust' && appState._adjustModalModel && draft.isLegacy) {
+                    composed = buildDatedModelName(appState._adjustModalModel.pricingModelName, draft.date);
+                } else {
+                    composed = composeStandardModelName(draft.type, draft.date, draft.tag);
+                }
+            }
+            if (scope === 'new') appState.newModelName = composed;
+            if (scope === 'edit' && appState.editingModel) appState.editingModel.pricingModelName = composed;
+            if (scope === 'adjust') {
+                appState._adjustNewDate = draft.date;
+                appState._adjustNewModelName = composed;
+            }
+            const hiddenEl = document.getElementById(`${prefix}-key`);
+            if (hiddenEl) hiddenEl.value = composed;
+            const prevKeyEl = document.getElementById(`${prefix}-preview-key`);
+            if (prevKeyEl) prevKeyEl.textContent = composed || '—';
+            const prevArEl = document.getElementById(`${prefix}-preview-ar`);
+            if (prevArEl) prevArEl.textContent = composed ? formatModelArabicLabel(composed) : 'اختر النوع والتاريخ';
+        }
+
+        function toggleModelNameLegacyMode(scope, useLegacy) {
+            const draft = getModelNameDraftTarget(scope);
+            if (!draft) return;
+            draft.isLegacy = !!useLegacy;
+            if (useLegacy) {
+                const fallback = scope === 'edit'
+                    ? (appState.editingModel?.pricingModelName || '')
+                    : (appState.newModelName || '');
+                draft.raw = fallback;
+            } else {
+                const parsed = parseStandardModelName(draft.raw || '');
+                draft.type = getModelTypeInfo(parsed.letter) ? parsed.letter : (draft.type || 'A');
+                draft.date = parsed.date || draft.date || getTodayDayMonth();
+                draft.tag = parsed.displayTag || draft.tag || '';
+            }
+            if (scope === 'new') {
+                appState.newModelName = draft.isLegacy ? draft.raw : composeStandardModelName(draft.type, draft.date, draft.tag);
+            } else if (scope === 'edit' && appState.editingModel) {
+                appState.editingModel.pricingModelName = draft.isLegacy ? draft.raw : composeStandardModelName(draft.type, draft.date, draft.tag);
+            }
+            render();
+        }
+
+        function renderModelNameBuilderHtml(scope, prefix, options = {}) {
+            const draft = getModelNameDraftTarget(scope);
+            if (!draft) return '';
+            const dateOnly = !!options.dateOnly;
+            const hiddenId = options.hiddenId || `${prefix}-key`;
+            const currentKey = (scope === 'adjust' && appState._adjustModalModel && draft.isLegacy)
+                ? buildDatedModelName(appState._adjustModalModel.pricingModelName, draft.date)
+                : (draft.isLegacy && !dateOnly
+                    ? String(draft.raw || '').trim()
+                    : composeStandardModelName(draft.type, draft.date, draft.tag));
+            const typeInfo = getModelTypeInfo(draft.type);
+
+            if (draft.isLegacy && !dateOnly) {
+                return `
+                    <div class="wg-name-builder">
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+                            <label class="wg-label" style="margin:0;">اسم النموذج (مخصص / قديم)</label>
+                            <button type="button" onclick="toggleModelNameLegacyMode('${scope}', false);" class="wg-btn wg-btn-outlined wg-btn-sm">التحويل للنظام الثلاثي (النوع + التاريخ + الوسم)</button>
+                        </div>
+                        <input type="text" id="${prefix}-legacy" value="${escapeHtml(draft.raw || '')}" oninput="syncModelNameBuilder('${scope}', '${prefix}');" placeholder="مثال: A_25-10_حريمي" dir="ltr" class="wg-input wg-ltr" />
+                        <input type="hidden" id="${hiddenId}" value="${escapeHtml(currentKey)}" />
+                        <div class="wg-name-builder-preview">
+                            <span>المفتاح المحفوظ: <strong id="${prefix}-preview-key" dir="ltr" class="wg-ltr" style="color:var(--wg-text-primary);">${escapeHtml(currentKey || '—')}</strong></span>
+                            <span id="${prefix}-preview-ar" style="font-weight:700; color:var(--wg-text-primary);">${escapeHtml(currentKey ? formatModelArabicLabel(currentKey) : '—')}</span>
+                        </div>
+                    </div>`;
+            }
+
+            if (dateOnly && draft.isLegacy && appState._adjustModalModel) {
+                const origName = appState._adjustModalModel.pricingModelName;
+                return `
+                    <div class="wg-name-builder">
+                        <div class="adjust-field">
+                            <label for="${prefix}-date">التاريخ الجديد فقط (يوم-شهر DD-MM)</label>
+                            <input type="text" id="${prefix}-date" value="${escapeHtml(draft.date || '')}" oninput="syncModelNameBuilder('${scope}', '${prefix}');" placeholder="مثال: 25-10" dir="ltr" class="wg-ltr" />
+                        </div>
+                        <input type="hidden" id="${hiddenId}" value="${escapeHtml(currentKey)}" />
+                        <div class="wg-name-builder-preview">
+                            <span>الأصل: <strong dir="ltr" class="wg-ltr">${escapeHtml(origName)}</strong></span>
+                            <span>الجديد: <strong id="${prefix}-preview-key" dir="ltr" class="wg-ltr" style="color:var(--wg-text-primary);">${escapeHtml(currentKey || '—')}</strong></span>
+                        </div>
+                    </div>`;
+            }
+
+            return `
+                <div class="wg-name-builder">
+                    ${!dateOnly ? `
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+                        <span class="wg-label" style="margin:0;">تكوين اسم النموذج تلقائياً (3 حقول)</span>
+                        ${scope === 'edit' ? `<button type="button" onclick="toggleModelNameLegacyMode('${scope}', true);" style="font-size:11.5px; font-weight:700; color:var(--wg-text-secondary); background:transparent; border:none; cursor:pointer; text-decoration:underline;">تعديل يدوي</button>` : ''}
+                    </div>` : ''}
+                    <div class="wg-name-builder-grid">
+                        <div class="adjust-field">
+                            <label for="${prefix}-type">1. النوع</label>
+                            ${dateOnly ? `
+                                <div class="wg-name-builder-locked">
+                                    <span>${escapeHtml(typeInfo ? typeInfo.label : draft.type)}</span>
+                                    <span class="${typeInfo ? `wg-pkg-badge wg-pkg-badge-${typeInfo.code}` : 'wg-pkg-badge wg-pkg-badge-other'}" dir="ltr">${escapeHtml(draft.type)}</span>
+                                </div>
+                            ` : `
+                                <select id="${prefix}-type" onchange="syncModelNameBuilder('${scope}', '${prefix}');" class="wg-select">
+                                    ${MODEL_TYPE_OPTIONS.map(opt => `<option value="${opt.code}" ${draft.type === opt.code ? 'selected' : ''}>${opt.label} (${opt.code})</option>`).join('')}
+                                </select>
+                            `}
+                        </div>
+                        <div class="adjust-field">
+                            <label for="${prefix}-date">2. التاريخ (DD-MM)</label>
+                            <input type="text" id="${prefix}-date" value="${escapeHtml(draft.date || '')}" oninput="syncModelNameBuilder('${scope}', '${prefix}');" placeholder="مثال: 25-10" dir="ltr" class="wg-input wg-ltr" />
+                        </div>
+                        <div class="adjust-field">
+                            <label for="${prefix}-tag">3. الوسم (اختياري)</label>
+                            ${dateOnly ? `
+                                <div class="wg-name-builder-locked" style="color:${draft.tag ? 'var(--wg-text-primary)' : 'var(--wg-text-secondary)'};">
+                                    <span>${escapeHtml(draft.tag || 'بدون وسم')}</span>
+                                    <span style="font-size:11px; color:var(--wg-text-secondary);">ثابت</span>
+                                </div>
+                            ` : `
+                                <input type="text" id="${prefix}-tag" value="${escapeHtml(draft.tag || '')}" oninput="syncModelNameBuilder('${scope}', '${prefix}');" placeholder="مثال: حريمي، ألوان" class="wg-input" />
+                            `}
+                        </div>
+                    </div>
+                    <input type="hidden" id="${hiddenId}" value="${escapeHtml(currentKey)}" />
+                    <div class="wg-name-builder-preview">
+                        <span>الاسم بالعربي: <strong id="${prefix}-preview-ar" style="color:var(--wg-text-primary);">${escapeHtml(currentKey ? formatModelArabicLabel(currentKey) : '—')}</strong></span>
+                        <span>المفتاح المحفوظ: <strong id="${prefix}-preview-key" dir="ltr" class="wg-ltr" style="color:var(--wg-text-primary);">${escapeHtml(currentKey || '—')}</strong></span>
+                    </div>
+                </div>`;
         }
 
         function calculateAdjustedPrice(oldPrice, mode, direction, rawValue) {
@@ -4538,12 +4853,16 @@
 
         /** Open the price adjustment modal for a given model */
         function openAdjustModal(modelId) {
-            const model = appState.pricingModels.find(m => m.__backendId === modelId);
+            const model = (appState.pricingModels || []).find(m => m.__backendId === modelId)
+                || (appState.allPricingModels || []).find(m => m.__backendId === modelId);
             if (!model) return;
             const modelSizes = getModelSizes(model);
+            const todayDM = getTodayDayMonth();
             appState._adjustModalModel = JSON.parse(JSON.stringify(model));
             appState._adjustModalOpen = true;
-            appState._adjustNewModelName = model.pricingModelName + ' (معدّل)';
+            appState._adjustNewDate = todayDM;
+            appState._adjustNameDraft = getModelNameDraftFromRaw(model.pricingModelName, todayDM);
+            appState._adjustNewModelName = buildDatedModelName(model.pricingModelName, todayDM);
             appState._adjustSteps = [];
             appState._adjustPreview = null;
             appState._adjustPreviewLabel = '';
@@ -4562,6 +4881,9 @@
         function closeAdjustModal() {
             appState._adjustModalOpen = false;
             appState._adjustModalModel = null;
+            appState._adjustNewDate = '';
+            appState._adjustNameDraft = null;
+            appState._adjustNewModelName = '';
             appState._adjustSteps = [];
             appState._adjustPreview = null;
             appState._adjustPreviewLabel = '';
@@ -4719,13 +5041,23 @@
             const preview = appState._adjustPreview;
             if (!preview) return showToast('لا يوجد تعديل للحفظ', 'error');
 
-            const nameInput = document.getElementById('adj-new-model-name');
-            const newName = (nameInput?.value || '').trim();
+            const adjustModel = appState._adjustModalModel;
+            const dateInput = document.getElementById('adj-model-date');
+            const newDate = normalizeModelDateInput(dateInput?.value || appState._adjustNewDate || '');
+            if (!newDate) return showToast('الرجاء إدخال التاريخ الجديد (DD-MM)', 'error');
+            const newName = adjustModel
+                ? buildDatedModelName(adjustModel.pricingModelName, newDate)
+                : (document.getElementById('adj-new-model-name')?.value || appState._adjustNewModelName || '').trim();
             if (!newName) return showToast('الرجاء إدخال اسم النموذج الجديد', 'error');
+            if (adjustModel && newName === adjustModel.pricingModelName) {
+                return showToast('يرجى تغيير التاريخ ليكون اسم النموذج الجديد مختلفاً عن الأصل', 'error');
+            }
+            if ((appState.pricingModels || []).some(m => m.pricingModelName === newName)) {
+                return showToast('يوجد نموذج نشط بهذا الاسم بالفعل — غيّر التاريخ', 'error');
+            }
 
             setLoading('saveAdjustedModel', true);
             try {
-                const adjustModel = appState._adjustModalModel;
                 const adjustSizes = adjustModel ? getModelSizes(adjustModel) : getModelSizesFromData(preview);
                 const result = await window.dataSdk.create({
                     type: 'pricingModel',
@@ -4734,9 +5066,12 @@
                     createdAt: new Date().toISOString()
                 });
                 if (result.isOk) {
-                    showToast('تم حفظ النموذج الجديد بنجاح', 'success');
+                    showToast(`تم حفظ النموذج الجديد "${formatModelArabicLabel(newName)}" بنجاح`, 'success');
                     appState._adjustModalOpen = false;
                     appState._adjustModalModel = null;
+                    appState._adjustNewDate = '';
+                    appState._adjustNameDraft = null;
+                    appState._adjustNewModelName = '';
                     appState._adjustSteps = [];
                     appState._adjustPreview = null;
                     appState._adjustPreviewLabel = '';
@@ -5080,7 +5415,16 @@
             }
 
             const total = unitPrice * quantity;
-            appState.billItems.push({ category: displayCategory, size: displaySize, quantity, unitPrice, total, isCustom });
+            appState.billItems.push({
+                category: displayCategory,
+                size: displaySize,
+                quantity,
+                unitPrice,
+                total,
+                isCustom,
+                sourceModelId: isCustom ? '' : (appState.selectedModel?.__backendId || ''),
+                sourceModelName: isCustom ? '' : (appState.selectedModel?.pricingModelName || '')
+            });
 
             let nextSize = displaySize;
             if (!isCustom && appState.selectedModel) {
@@ -6478,7 +6822,6 @@
         }
 
         function renderBulkAdjustModal() {
-            const config = window.elementSdk?.config || defaultConfig;
             const ba = appState.bulkAdjust || {};
             const activeModels = appState.pricingModels || [];
             const selectedCount = (ba.selectedIds || []).length;
@@ -6491,54 +6834,56 @@
             <div class="modal-overlay" onclick="if(event.target===this)closeBulkAdjustModal();">
                 <div class="modal-panel" style="max-width: 780px;">
                     <div class="modal-header">
-                        <h2 class="text-xl font-extrabold text-slate-800 flex items-center gap-2">
-                            <span class="w-9 h-9 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, #f59e0b, #d97706); color: white;">
+                        <h2 class="modal-title text-lg md:text-xl flex items-center gap-2.5" style="margin:0;">
+                            <span class="adjust-step-badge adjust-step-badge-2" style="width:36px;height:36px;border-radius:11px;">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
                             </span>
                             تحديث الأسعار الجماعي (إصدار تاريخ جديد)
                         </h2>
-                        <button onclick="closeBulkAdjustModal();" class="w-9 h-9 rounded-xl flex items-center justify-center bg-gray-100 hover:bg-gray-200 transition-colors">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        <button type="button" onclick="closeBulkAdjustModal();" class="wg-modal-close" aria-label="إغلاق">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                         </button>
                     </div>
-                    <div class="modal-body space-y-5">
+                    <div class="modal-body space-y-4">
                         ${!isPreview ? `
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div>
-                                    <label class="block text-sm font-bold mb-2">التاريخ الجديد للنماذج (DD-MM)</label>
-                                    <input type="text" id="bulkNewDate" value="${escapeHtml(ba.newDate || '')}" oninput="appState.bulkAdjust.newDate=this.value; appState.bulkAdjust.customNames={};" placeholder="مثال: 19-12" class="w-full px-4 py-2.5 border-2 rounded-lg" style="border-color: ${config.primary_color};">
-                                    <p class="text-xs text-slate-500 mt-1">يستبدل التاريخ مع الاحتفاظ بالحرف والوصف</p>
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-bold mb-2">نوع التعديل</label>
-                                    <select id="bulkMode" onchange="updateBulkField('mode', this.value);" class="w-full px-4 py-2.5 border-2 rounded-lg" style="border-color: ${config.primary_color};">
-                                        <option value="percent" ${ba.mode !== 'fixed' ? 'selected' : ''}>نسبة مئوية (%)</option>
-                                        <option value="fixed" ${ba.mode === 'fixed' ? 'selected' : ''}>مبلغ ثابت (ج.م)</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-bold mb-2">الاتجاه</label>
-                                    <div class="grid grid-cols-2 gap-2">
-                                        <button type="button" onclick="updateBulkField('direction', 'increase');" class="py-2.5 rounded-lg font-bold text-sm border-2 ${ba.direction !== 'decrease' ? 'text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200'}" style="${ba.direction !== 'decrease' ? 'background:#10b981;' : ''}">+ زيادة</button>
-                                        <button type="button" onclick="updateBulkField('direction', 'decrease');" class="py-2.5 rounded-lg font-bold text-sm border-2 ${ba.direction === 'decrease' ? 'text-white border-red-600' : 'bg-white text-slate-600 border-slate-200'}" style="${ba.direction === 'decrease' ? 'background:#ef4444;' : ''}">- خفض</button>
+                            <div class="adjust-section" style="margin-bottom:0;">
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div class="adjust-field">
+                                        <label for="bulkNewDate">التاريخ الجديد لجميع النماذج (يوم-شهر DD-MM)</label>
+                                        <input type="text" id="bulkNewDate" value="${escapeHtml(ba.newDate || '')}" oninput="appState.bulkAdjust.newDate=this.value; appState.bulkAdjust.customNames={}; document.querySelectorAll('[data-bulk-orig-name]').forEach(el => { el.textContent = buildDatedModelName(el.getAttribute('data-bulk-orig-name'), this.value || getTodayDayMonth()); });" placeholder="مثال: 19-12" dir="ltr" class="wg-ltr">
+                                        <p class="adjust-helper-text" style="margin-top:0.2rem;">يتم تحديث التاريخ فقط مع الاحتفاظ بنوع النموذج (علبة/كيس) والوسم كما هما.</p>
                                     </div>
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-bold mb-2">القيمة (${modeLabel})</label>
-                                    <input type="number" id="bulkValue" min="0" step="0.01" value="${escapeHtml(ba.value || '')}" oninput="appState.bulkAdjust.value=this.value;" placeholder="${ba.mode === 'fixed' ? 'مثال: 15' : 'مثال: 10'}" class="w-full px-4 py-2.5 border-2 rounded-lg" style="border-color: ${config.primary_color};">
+                                    <div class="adjust-field">
+                                        <label for="bulkMode">نوع التعديل</label>
+                                        <select id="bulkMode" onchange="updateBulkField('mode', this.value);">
+                                            <option value="percent" ${ba.mode !== 'fixed' ? 'selected' : ''}>نسبة مئوية (%)</option>
+                                            <option value="fixed" ${ba.mode === 'fixed' ? 'selected' : ''}>مبلغ ثابت (ج.م)</option>
+                                        </select>
+                                    </div>
+                                    <div class="adjust-field">
+                                        <label>الاتجاه</label>
+                                        <div class="grid grid-cols-2 gap-2">
+                                            <button type="button" onclick="updateBulkField('direction', 'increase');" class="wg-btn wg-btn-sm ${ba.direction !== 'decrease' ? 'wg-btn-emerald' : 'wg-btn-outlined'}">+ زيادة</button>
+                                            <button type="button" onclick="updateBulkField('direction', 'decrease');" class="wg-btn wg-btn-sm ${ba.direction === 'decrease' ? 'wg-btn-danger' : 'wg-btn-outlined'}">- خفض</button>
+                                        </div>
+                                    </div>
+                                    <div class="adjust-field">
+                                        <label for="bulkValue">القيمة (${modeLabel})</label>
+                                        <input type="number" id="bulkValue" min="0" step="0.01" value="${escapeHtml(ba.value || '')}" oninput="appState.bulkAdjust.value=this.value;" placeholder="${ba.mode === 'fixed' ? 'مثال: 15' : 'مثال: 10'}" dir="ltr" class="wg-ltr">
+                                    </div>
                                 </div>
                             </div>
 
-                            <div class="p-3 rounded-xl text-xs bg-indigo-50 text-indigo-800 border border-indigo-200">
+                            <div class="wg-modal-info-box">
                                 <strong>قواعد التقريب:</strong> يتم تجاهل الأسعار الفارغة (0) دون تغيير. إذا كان السعر الجديد أكبر من 100 يُقرَّب لأقرب رقم صحيح، وإذا كان 100 أو أقل يُقرَّب لمنزلتين عشريتين.
                             </div>
 
-                            <div class="border-2 rounded-xl p-4" style="border-color:#e2e8f0;">
+                            <div class="adjust-section" style="margin-bottom:0;">
                                 <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-                                    <span class="font-bold text-sm">النماذج المشمولة (${selectedCount} / ${activeModels.length})</span>
+                                    <span style="font-weight:800; font-size:0.9rem; color:var(--wg-text-primary);">النماذج المشمولة (${selectedCount} / ${activeModels.length})</span>
                                     <div class="flex gap-2">
-                                        <button type="button" onclick="selectAllBulkModels(true);" class="px-3 py-1 bg-indigo-50 text-indigo-700 rounded-lg text-xs font-bold hover:bg-indigo-100">تحديد الكل</button>
-                                        <button type="button" onclick="selectAllBulkModels(false);" class="px-3 py-1 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold hover:bg-slate-200">إلغاء الكل</button>
+                                        <button type="button" onclick="selectAllBulkModels(true);" class="wg-btn wg-btn-outlined wg-btn-sm">تحديد الكل</button>
+                                        <button type="button" onclick="selectAllBulkModels(false);" class="wg-btn wg-btn-outlined wg-btn-sm">إلغاء الكل</button>
                                     </div>
                                 </div>
                                 <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
@@ -6547,16 +6892,18 @@
                                         const targetName = buildDatedModelName(m.pricingModelName, ba.newDate || getTodayDayMonth());
                                         const linkedCount = appState.customers.filter(c => c.defaultModelId === m.__backendId || (!c.defaultModelId && c.defaultModelName === m.pricingModelName)).length;
                                         return `
-                                            <label class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border cursor-pointer transition-colors ${isChecked ? 'bg-indigo-50/60 border-indigo-300' : 'bg-white border-slate-200 hover:bg-slate-50'}">
+                                            <label class="wg-modal-item-row ${isChecked ? 'selected' : ''} flex flex-wrap items-center justify-between gap-2 p-2.5 cursor-pointer">
                                                 <div class="flex items-center gap-2.5 min-w-0">
-                                                    <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleBulkModel('${escapeHtml(m.__backendId)}', this.checked);" class="w-4 h-4 accent-indigo-600">
-                                                    <span class="font-bold text-sm text-slate-800">${escapeHtml(m.pricingModelName)}</span>
-                                                    ${getPackagingBadgeHtml(m.pricingModelName, true)}
+                                                    <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleBulkModel('${escapeHtml(m.__backendId)}', this.checked);" class="w-4 h-4 accent-red-600 shrink-0">
+                                                    <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                                                        <span dir="ltr" class="wg-ltr font-extrabold text-sm" style="color:var(--wg-text-primary);">${escapeHtml(m.pricingModelName)}</span>
+                                                        ${getPackagingBadgeHtml(m.pricingModelName, true)}
+                                                    </div>
                                                 </div>
-                                                <div class="flex items-center gap-2 text-xs">
-                                                    <span class="text-slate-400">←</span>
-                                                    <span class="font-bold text-indigo-700">${escapeHtml(targetName)}</span>
-                                                    ${linkedCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold">${linkedCount} عميل</span>` : ''}
+                                                <div class="flex flex-wrap items-center gap-2 text-xs">
+                                                    <span style="color:var(--wg-text-secondary);">←</span>
+                                                    <span dir="ltr" class="wg-ltr font-extrabold" style="color:var(--wg-emerald);" data-bulk-orig-name="${escapeHtml(m.pricingModelName)}">${escapeHtml(targetName)}</span>
+                                                    ${linkedCount > 0 ? `<span class="wg-badge wg-badge-success">${linkedCount} عميل</span>` : ''}
                                                 </div>
                                             </label>`;
                                     }).join('')}
@@ -6564,60 +6911,61 @@
                             </div>
 
                             <div class="flex justify-end gap-3 pt-2">
-                                <button type="button" onclick="closeBulkAdjustModal();" class="px-5 py-2.5 bg-gray-200 rounded-xl font-bold text-sm">إلغاء</button>
-                                <button type="button" onclick="goToBulkStep('preview');" class="px-6 py-2.5 rounded-xl font-bold text-white text-sm" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color});">معاينة التغييرات</button>
+                                <button type="button" onclick="closeBulkAdjustModal();" class="wg-btn wg-btn-outlined wg-btn-sm">إلغاء</button>
+                                <button type="button" onclick="goToBulkStep('preview');" class="wg-btn wg-btn-primary wg-btn-sm">معاينة التغييرات</button>
                             </div>
                         ` : `
                             <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-center">
-                                    <p class="text-xs text-indigo-700 font-semibold">نماذج جديدة</p>
-                                    <p class="text-2xl font-extrabold text-indigo-900">${plan.items.length}</p>
+                                <div class="wg-modal-stat-card">
+                                    <p style="font-size:11.5px; color:var(--wg-text-secondary); font-weight:700; margin:0 0 2px;">نماذج جديدة</p>
+                                    <p class="wg-tabular" style="font-size:22px; font-weight:800; margin:0; color:var(--wg-text-primary);">${plan.items.length}</p>
                                 </div>
-                                <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-center">
-                                    <p class="text-xs text-amber-700 font-semibold">أسعار ستُعدّل</p>
-                                    <p class="text-2xl font-extrabold text-amber-900">${plan.modifiedCells}</p>
+                                <div class="wg-modal-stat-card" style="background:var(--wg-gold-soft); border-color:var(--wg-gold-border);">
+                                    <p style="font-size:11.5px; color:var(--wg-gold-text); font-weight:700; margin:0 0 2px;">أسعار ستُعدّل</p>
+                                    <p class="wg-tabular" style="font-size:22px; font-weight:800; margin:0; color:var(--wg-gold-text);">${plan.modifiedCells}</p>
                                 </div>
-                                <div class="p-3 rounded-xl bg-slate-100 border border-slate-200 text-center">
-                                    <p class="text-xs text-slate-600 font-semibold">أسعار فارغة مُتجاهلة</p>
-                                    <p class="text-2xl font-extrabold text-slate-800">${plan.skippedEmptyCells}</p>
+                                <div class="wg-modal-stat-card">
+                                    <p style="font-size:11.5px; color:var(--wg-text-secondary); font-weight:700; margin:0 0 2px;">أسعار فارغة مُتجاهلة</p>
+                                    <p class="wg-tabular" style="font-size:22px; font-weight:800; margin:0; color:var(--wg-text-primary);">${plan.skippedEmptyCells}</p>
                                 </div>
-                                <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
-                                    <p class="text-xs text-emerald-700 font-semibold">عملاء سيُحدّثون</p>
-                                    <p class="text-2xl font-extrabold text-emerald-900">${plan.totalLinkedCustomers}</p>
+                                <div class="wg-modal-stat-card" style="background:var(--wg-success-bg); border-color:var(--wg-success-border);">
+                                    <p style="font-size:11.5px; color:var(--wg-success-text); font-weight:700; margin:0 0 2px;">عملاء سيُحدّثون</p>
+                                    <p class="wg-tabular" style="font-size:22px; font-weight:800; margin:0; color:var(--wg-success-text);">${plan.totalLinkedCustomers}</p>
                                 </div>
                             </div>
 
-                            <div class="p-3 rounded-xl bg-slate-50 border text-sm text-slate-700">
-                                <strong>ملخص التعديل:</strong> ${dirLabel} بمقدار <strong>${escapeHtml(ba.value)} ${modeLabel}</strong> — التاريخ الجديد: <strong>${escapeHtml(plan.cleanDate)}</strong>. سيتم أرشفة النماذج القديمة (تبقى محفوظة في ملف JSON وقابلة للاستعادة).
+                            <div class="wg-modal-info-box">
+                                <strong>ملخص التعديل:</strong> ${dirLabel} بمقدار <strong>${escapeHtml(ba.value)} ${modeLabel}</strong> — التاريخ الجديد: <strong dir="ltr" class="wg-ltr">${escapeHtml(plan.cleanDate)}</strong>. سيتم أرشفة النماذج القديمة مع إبقائها محفوظة وقابلة للاستعادة.
                             </div>
 
                             ${plan.conflicts.length > 0 ? `
-                                <div class="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">
+                                <div style="padding:12px; border-radius:12px; background:var(--wg-danger-soft); border:1px solid var(--wg-danger-border); color:var(--wg-danger); font-size:13px;">
                                     <strong>تنبيه أسماء متعارضة:</strong>
-                                    ${plan.conflicts.map(c => `<div class="text-xs mt-1">• ${escapeHtml(c.oldName)} ← ${escapeHtml(c.newName)} (${c.reason === 'same' ? 'نفس الاسم القديم — غيّر التاريخ' : c.reason === 'duplicate' ? 'اسم مكرر في الدفعة' : 'موجود بالفعل كنشط'})</div>`).join('')}
+                                    ${plan.conflicts.map(c => `<div style="font-size:12px; margin-top:4px;">• <span dir="ltr" class="wg-ltr">${escapeHtml(c.oldName)}</span> ← <span dir="ltr" class="wg-ltr">${escapeHtml(c.newName)}</span> (${c.reason === 'same' ? 'نفس الاسم القديم — غيّر التاريخ' : c.reason === 'duplicate' ? 'اسم مكرر في الدفعة' : 'موجود بالفعل كنشط'})</div>`).join('')}
                                 </div>` : ''}
 
                             <div class="space-y-3 max-h-72 overflow-y-auto pr-1">
                                 ${plan.items.map(item => `
-                                    <div class="p-3 rounded-xl border bg-white">
+                                    <div class="wg-modal-item-row p-3">
                                         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                                             <div class="flex items-center gap-2 text-sm flex-wrap">
-                                                <span class="font-bold text-slate-600 line-through">${escapeHtml(item.model.pricingModelName)}</span>
-                                                <span class="text-slate-400">←</span>
-                                                <input type="text" value="${escapeHtml(item.newName)}" onchange="updateBulkCustomName('${escapeHtml(item.model.__backendId)}', this.value);" class="px-2 py-1 border rounded font-bold text-indigo-700 text-sm" style="border-color: ${config.primary_color};">
+                                                <span dir="ltr" class="wg-ltr font-bold line-through" style="color:var(--wg-text-secondary);">${escapeHtml(item.model.pricingModelName)}</span>
+                                                <span style="color:var(--wg-text-secondary);">←</span>
+                                                <input type="text" value="${escapeHtml(item.newName)}" onchange="updateBulkCustomName('${escapeHtml(item.model.__backendId)}', this.value);" dir="ltr" class="wg-input wg-ltr" style="min-height:36px; width:auto; min-width:140px; padding:4px 10px; font-weight:800; font-size:13px;">
+                                                ${getPackagingBadgeHtml(item.newName, true)}
                                             </div>
-                                            <span class="text-xs text-slate-500">${item.modelModified} سعر معدّل • ${item.linkedCustomers.length} عميل</span>
+                                            <span style="font-size:12px; color:var(--wg-text-secondary);">${item.modelModified} سعر معدّل • ${item.linkedCustomers.length} عميل</span>
                                         </div>
                                         ${item.sampleChanges.length > 0 ? `
                                             <div class="flex flex-wrap gap-2">
-                                                ${item.sampleChanges.map(sc => `<span class="text-xs px-2 py-1 rounded bg-slate-50 border">${escapeHtml(sc.category)} (${formatSizeLabel(sc.size)}): <span class="text-slate-400">${sc.from}</span> → <strong class="text-emerald-700">${sc.to}</strong></span>`).join('')}
-                                            </div>` : `<p class="text-xs text-slate-400">لا توجد أسعار غير فارغة لتعديلها</p>`}
+                                                ${item.sampleChanges.map(sc => `<span class="wg-badge wg-badge-neutral">${escapeHtml(sc.category)} (${formatSizeLabel(sc.size)}): <span style="opacity:0.7;">${sc.from}</span> → <strong style="color:var(--wg-emerald);">${sc.to}</strong></span>`).join('')}
+                                            </div>` : `<p style="font-size:12px; color:var(--wg-text-secondary); margin:0;">لا توجد أسعار غير فارغة لتعديلها</p>`}
                                     </div>`).join('')}
                             </div>
 
                             <div class="flex justify-between gap-3 pt-2">
-                                <button type="button" onclick="goToBulkStep('config');" class="px-5 py-2.5 bg-gray-200 rounded-xl font-bold text-sm">رجوع للتعديل</button>
-                                <button type="button" onclick="applyBulkPriceUpdate();" ${isLoading('bulkPriceUpdate') ? 'disabled' : ''} class="px-6 py-2.5 rounded-xl font-bold text-white text-sm flex items-center gap-2" style="background: linear-gradient(135deg, #10b981, #059669);">
+                                <button type="button" onclick="goToBulkStep('config');" class="wg-btn wg-btn-outlined wg-btn-sm">رجوع للتعديل</button>
+                                <button type="button" onclick="applyBulkPriceUpdate();" ${isLoading('bulkPriceUpdate') ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm">
                                     ${isLoading('bulkPriceUpdate') ? '<div class="loading-spinner"></div>' : ''}
                                     <span>تأكيد وإنشاء النماذج الجديدة</span>
                                 </button>
@@ -6630,22 +6978,21 @@
 
         function renderExcelImportStatusBadge(status, errorMessage = '') {
             if (status === 'error') {
-                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700 border border-red-200">تعذر القراءة${errorMessage ? ': ' + escapeHtml(errorMessage) : ''}</span>`;
+                return `<span class="wg-badge wg-badge-danger">تعذر القراءة${errorMessage ? ': ' + escapeHtml(errorMessage) : ''}</span>`;
             }
             if (status === 'empty') {
-                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700 border border-red-200">الاسم فارغ — أدخل اسماً أو ألغِ التحديد</span>`;
+                return `<span class="wg-badge wg-badge-danger">الاسم فارغ — أدخل اسماً أو ألغِ التحديد</span>`;
             }
             if (status === 'duplicate-active') {
-                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">موجود بالفعل — أعد التسمية أو سيتم تخطيه</span>`;
+                return `<span class="wg-badge wg-badge-gold">موجود بالفعل — أعد التسمية أو سيتم تخطيه</span>`;
             }
             if (status === 'duplicate-batch') {
-                return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">اسم مكرر في الدفعة — أعد التسمية أو سيتم تخطيه</span>`;
+                return `<span class="wg-badge wg-badge-gold">اسم مكرر في الدفعة — أعد التسمية أو سيتم تخطيه</span>`;
             }
-            return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">جاهز للحفظ</span>`;
+            return `<span class="wg-badge wg-badge-success">جاهز للحفظ</span>`;
         }
 
         function renderExcelImportModal() {
-            const config = window.elementSdk?.config || defaultConfig;
             const ei = appState.excelImport || { items: [], globalUnitSystem: 'package' };
             const items = ei.items || [];
             const validation = getExcelImportValidation();
@@ -6656,49 +7003,49 @@
             <div class="modal-overlay" onclick="if(event.target===this && !isLoading('saveExcelImport'))closeExcelImportModal();">
                 <div class="modal-panel" style="max-width: 900px;">
                     <div class="modal-header">
-                        <h2 class="text-xl font-extrabold text-slate-800 flex items-center gap-2">
+                        <h2 class="modal-title text-lg md:text-xl flex items-center gap-2.5" style="margin:0;">
                             <span class="w-9 h-9 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, #10b981, #059669); color: white;">
                                 ${WGIcon('dashboard', 18, 'white')}
                             </span>
                             مراجعة وتسمية نماذج Excel المستوردة
                         </h2>
-                        <button type="button" onclick="closeExcelImportModal();" ${isSaving ? 'disabled' : ''} class="w-9 h-9 rounded-xl flex items-center justify-center bg-gray-100 hover:bg-gray-200 transition-colors">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        <button type="button" onclick="closeExcelImportModal();" ${isSaving ? 'disabled' : ''} class="wg-modal-close" aria-label="إغلاق">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                         </button>
                     </div>
                     <div class="modal-body space-y-4">
                         <!-- Summary Strip -->
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
-                                <p class="text-xs text-emerald-700 font-semibold">جاهز للحفظ</p>
-                                <p id="excelImportSummaryReady" class="text-2xl font-extrabold text-emerald-900">${validation.readyToSave}</p>
+                            <div class="wg-modal-stat-card" style="background:var(--wg-success-bg); border-color:var(--wg-success-border);">
+                                <p style="font-size:11.5px; color:var(--wg-success-text); font-weight:700; margin:0 0 2px;">جاهز للحفظ</p>
+                                <p id="excelImportSummaryReady" class="wg-tabular" style="font-size:22px; font-weight:800; color:var(--wg-success-text); margin:0;">${validation.readyToSave}</p>
                             </div>
-                            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-center">
-                                <p class="text-xs text-amber-700 font-semibold">يحتاج مراجعة (مكرر / فارغ)</p>
-                                <p id="excelImportSummaryAttention" class="text-2xl font-extrabold text-amber-900">${validation.attentionCount}</p>
+                            <div class="wg-modal-stat-card" style="background:var(--wg-gold-soft); border-color:var(--wg-gold-border);">
+                                <p style="font-size:11.5px; color:var(--wg-gold-text); font-weight:700; margin:0 0 2px;">يحتاج مراجعة (مكرر / فارغ)</p>
+                                <p id="excelImportSummaryAttention" class="wg-tabular" style="font-size:22px; font-weight:800; color:var(--wg-gold-text); margin:0;">${validation.attentionCount}</p>
                             </div>
-                            <div class="p-3 rounded-xl bg-red-50 border border-red-200 text-center">
-                                <p class="text-xs text-red-700 font-semibold">تعذر قراءته</p>
-                                <p id="excelImportSummaryFailed" class="text-2xl font-extrabold text-red-800">${validation.failed}</p>
+                            <div class="wg-modal-stat-card" style="background:var(--wg-danger-soft); border-color:var(--wg-danger-border);">
+                                <p style="font-size:11.5px; color:var(--wg-danger); font-weight:700; margin:0 0 2px;">تعذر قراءته</p>
+                                <p id="excelImportSummaryFailed" class="wg-tabular" style="font-size:22px; font-weight:800; color:var(--wg-danger); margin:0;">${validation.failed}</p>
                             </div>
                         </div>
 
                         <!-- Global Unit System & Selection Controls -->
-                        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div class="adjust-section flex flex-col md:flex-row md:items-center justify-between gap-3" style="margin-bottom:0; padding:0.9rem;">
                             <div class="flex flex-wrap items-center gap-2">
-                                <label for="excelGlobalUnitSelect" class="text-xs font-bold text-slate-700">نظام الوحدة العام:</label>
-                                <select id="excelGlobalUnitSelect" onchange="setExcelImportGlobalUnit(this.value);" class="px-3 py-1.5 bg-white border-2 rounded-lg text-sm font-semibold" style="border-color: ${config.primary_color};">
+                                <label for="excelGlobalUnitSelect" class="wg-label" style="margin:0;">نظام الوحدة العام:</label>
+                                <select id="excelGlobalUnitSelect" onchange="setExcelImportGlobalUnit(this.value);" class="wg-select" style="width:auto; min-height:38px; padding:4px 10px;">
                                     <option value="package" ${ei.globalUnitSystem !== 'piece' ? 'selected' : ''}>نظام الدستة (12 قطعة)</option>
                                     <option value="piece" ${ei.globalUnitSystem === 'piece' ? 'selected' : ''}>نظام القطعة مباشرة</option>
                                 </select>
-                                <button type="button" onclick="applyGlobalExcelUnit();" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100">تطبيق على الكل</button>
+                                <button type="button" onclick="applyGlobalExcelUnit();" class="wg-btn wg-btn-outlined wg-btn-sm">تطبيق على الكل</button>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
-                                <span id="excelImportSelectedCount" class="text-xs font-bold text-slate-600">محدد: ${validation.selectedCount} / ${validation.parsedOk}</span>
-                                <button type="button" onclick="selectAllExcelImportItems(true);" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg text-xs font-bold hover:bg-indigo-100">تحديد الكل</button>
-                                <button type="button" onclick="selectAllExcelImportItems(false);" class="px-2.5 py-1 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold hover:bg-slate-200">إلغاء الكل</button>
-                                <button type="button" onclick="triggerAddMoreExcelFiles();" ${isParsing || isSaving ? 'disabled' : ''} class="px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-bold hover:bg-emerald-100 flex items-center gap-1">
-                                    ${isParsing ? '<div class="loading-spinner" style="width:14px;height:14px;border-width:2px;border-top-color:#047857;"></div>' : '<span>+</span>'}
+                                <span id="excelImportSelectedCount" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">محدد: ${validation.selectedCount} / ${validation.parsedOk}</span>
+                                <button type="button" onclick="selectAllExcelImportItems(true);" class="wg-btn wg-btn-outlined wg-btn-sm">تحديد الكل</button>
+                                <button type="button" onclick="selectAllExcelImportItems(false);" class="wg-btn wg-btn-outlined wg-btn-sm">إلغاء الكل</button>
+                                <button type="button" onclick="triggerAddMoreExcelFiles();" ${isParsing || isSaving ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm">
+                                    ${isParsing ? '<div class="loading-spinner" style="width:14px;height:14px;border-width:2px;"></div>' : '<span>+</span>'}
                                     <span>إضافة ملفات أخرى</span>
                                 </button>
                             </div>
@@ -6707,76 +7054,65 @@
                         <!-- File Review Rows -->
                         <div class="space-y-3 max-h-96 overflow-y-auto pr-1">
                             ${items.length === 0 ? `
-                                <p class="text-center text-slate-400 py-8 font-semibold">لا توجد ملفات في القائمة.</p>
+                                <p style="text-align:center; color:var(--wg-text-secondary); padding:32px 0; font-weight:700;">لا توجد ملفات في القائمة.</p>
                             ` : items.map(item => {
                                 const v = validation.byId[item.id] || { status: item.ok ? 'ready' : 'error' };
                                 const status = v.status;
-                                const cardClass = !item.ok
-                                    ? 'bg-red-50/70 border-red-200'
-                                    : (status === 'empty' && item.selected)
-                                        ? 'bg-red-50/70 border-red-300'
-                                        : ((status === 'duplicate-active' || status === 'duplicate-batch') && item.selected)
-                                            ? 'bg-amber-50/70 border-amber-300'
-                                            : item.selected
-                                                ? 'bg-white border-emerald-200'
-                                                : 'bg-slate-50 border-slate-200 opacity-75';
-                                const inputBorder = !item.ok
-                                    ? '#fca5a5'
-                                    : status === 'empty'
-                                        ? '#dc2626'
-                                        : (status === 'duplicate-active' || status === 'duplicate-batch')
-                                            ? '#d97706'
-                                            : config.primary_color;
+                                const rowStateClass = !item.ok || (status === 'empty' && item.selected)
+                                    ? 'error'
+                                    : ((status === 'duplicate-active' || status === 'duplicate-batch') && item.selected)
+                                        ? 'warning'
+                                        : item.selected
+                                            ? 'ready'
+                                            : '';
                                 const sizeRangeText = item.sizes && item.sizes.length > 0
                                     ? `${formatSizeLabel(item.sizes[0])} → ${formatSizeLabel(item.sizes[item.sizes.length - 1])}`
                                     : '—';
                                 return `
-                                <div data-excel-card="${escapeHtml(item.id)}" class="p-3.5 rounded-xl border-2 transition-colors ${cardClass}">
-                                    <div class="flex flex-col gap-2.5">
-                                        <div class="flex items-start justify-between gap-3">
-                                            <div class="flex items-start gap-2.5 min-w-0 flex-1">
-                                                <input type="checkbox" ${item.ok && item.selected ? 'checked' : ''} ${!item.ok ? 'disabled' : ''} onchange="toggleExcelImportItem('${escapeHtml(item.id)}', this.checked);" class="w-4 h-4 mt-1.5 accent-indigo-600 shrink-0">
-                                                <div class="min-w-0 flex-1">
-                                                    <div class="flex flex-wrap items-center gap-2 mb-1.5">
-                                                        <span class="text-xs text-slate-500 truncate max-w-xs" title="${escapeHtml(item.fileName)}">الملف: ${escapeHtml(item.fileName)}</span>
-                                                        <span data-excel-pkg="${escapeHtml(item.id)}">${item.ok ? getPackagingBadgeHtml(item.name, true) : ''}</span>
-                                                        <span data-excel-status="${escapeHtml(item.id)}">${renderExcelImportStatusBadge(status, item.error)}</span>
-                                                    </div>
-                                                    ${item.ok ? `
-                                                        <div class="flex flex-col sm:flex-row sm:items-center gap-2">
-                                                            <input type="text" data-excel-input="${escapeHtml(item.id)}" value="${escapeHtml(item.name)}" oninput="updateExcelImportName('${escapeHtml(item.id)}', this.value);" placeholder="أدخل اسم النموذج..." class="flex-1 px-3 py-2 border-2 rounded-lg font-bold text-sm text-slate-800 bg-white" style="border-color: ${inputBorder};">
-                                                            <select onchange="updateExcelImportUnit('${escapeHtml(item.id)}', this.value);" class="px-3 py-2 border-2 rounded-lg text-xs font-bold bg-white shrink-0" style="border-color: #cbd5e1;" title="نظام الوحدة لهذا النموذج">
-                                                                <option value="package" ${item.unitSystem !== 'piece' ? 'selected' : ''}>دستة (12 قطعة)</option>
-                                                                <option value="piece" ${item.unitSystem === 'piece' ? 'selected' : ''}>قطعة مباشرة</option>
-                                                            </select>
-                                                        </div>
-                                                        <div class="flex flex-wrap items-center gap-2 mt-2 text-xs text-slate-600">
-                                                            <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-semibold">${item.categoryCount} فئات</span>
-                                                            <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-semibold">${item.sizes.length} مقاسات (${sizeRangeText})</span>
-                                                            <span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">${item.pricedCount} سعر مسجل</span>
-                                                        </div>
-                                                    ` : `
-                                                        <p class="text-xs font-semibold text-red-700 mt-1">${escapeHtml(item.error || 'تعذر قراءة هذا الملف')}</p>
-                                                    `}
+                                <div data-excel-card="${escapeHtml(item.id)}" class="wg-modal-item-row ${rowStateClass} p-3.5">
+                                    <div class="flex items-start justify-between gap-3">
+                                        <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                                            <input type="checkbox" ${item.ok && item.selected ? 'checked' : ''} ${!item.ok ? 'disabled' : ''} onchange="toggleExcelImportItem('${escapeHtml(item.id)}', this.checked);" class="w-4 h-4 mt-1.5 accent-red-600 shrink-0">
+                                            <div class="min-w-0 flex-1">
+                                                <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                                                    <span style="font-size:12px; color:var(--wg-text-secondary);" class="truncate max-w-xs" title="${escapeHtml(item.fileName)}">الملف: ${escapeHtml(item.fileName)}</span>
+                                                    <span data-excel-pkg="${escapeHtml(item.id)}">${item.ok ? getPackagingBadgeHtml(item.name, true) : ''}</span>
+                                                    <span data-excel-status="${escapeHtml(item.id)}">${renderExcelImportStatusBadge(status, item.error)}</span>
                                                 </div>
+                                                ${item.ok ? `
+                                                    <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                                                        <input type="text" data-excel-input="${escapeHtml(item.id)}" value="${escapeHtml(item.name)}" oninput="updateExcelImportName('${escapeHtml(item.id)}', this.value);" placeholder="أدخل اسم النموذج..." dir="ltr" class="wg-input wg-ltr" style="flex:1; min-height:38px; padding:4px 10px; font-weight:700;">
+                                                        <select onchange="updateExcelImportUnit('${escapeHtml(item.id)}', this.value);" class="wg-select" style="width:auto; min-height:38px; padding:4px 10px;" title="نظام الوحدة لهذا النموذج">
+                                                            <option value="package" ${item.unitSystem !== 'piece' ? 'selected' : ''}>دستة (12 قطعة)</option>
+                                                            <option value="piece" ${item.unitSystem === 'piece' ? 'selected' : ''}>قطعة مباشرة</option>
+                                                        </select>
+                                                    </div>
+                                                    <div class="flex flex-wrap items-center gap-2 mt-2 text-xs">
+                                                        <span class="wg-badge wg-badge-neutral">${item.categoryCount} فئات</span>
+                                                        <span class="wg-badge wg-badge-neutral">${item.sizes.length} مقاسات (${sizeRangeText})</span>
+                                                        <span class="wg-badge wg-badge-success">${item.pricedCount} سعر مسجل</span>
+                                                    </div>
+                                                ` : `
+                                                    <p style="font-size:12px; font-weight:700; color:var(--wg-danger); margin:4px 0 0;">${escapeHtml(item.error || 'تعذر قراءة هذا الملف')}</p>
+                                                `}
                                             </div>
-                                            <button type="button" onclick="removeExcelImportItem('${escapeHtml(item.id)}');" ${isSaving ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-100 text-slate-500 hover:bg-red-100 hover:text-red-600 flex items-center justify-center shrink-0 font-bold" title="إزالة من القائمة">×</button>
                                         </div>
+                                        <button type="button" onclick="removeExcelImportItem('${escapeHtml(item.id)}');" ${isSaving ? 'disabled' : ''} class="wg-modal-close" style="width:32px;height:32px;min-width:32px;border-radius:10px;" title="إزالة من القائمة">×</button>
                                     </div>
                                 </div>`;
                             }).join('')}
                         </div>
 
                         <!-- Footer Actions -->
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-200">
-                            <p id="excelImportSkipHint" class="text-xs font-semibold ${validation.skippedOnSave > 0 ? 'text-amber-800' : 'text-slate-500'}">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3" style="border-top:1px solid var(--wg-outline);">
+                            <p id="excelImportSkipHint" style="font-size:12px; font-weight:700; color:${validation.skippedOnSave > 0 ? 'var(--wg-amber)' : 'var(--wg-text-secondary)'}; margin:0;">
                                 ${validation.skippedOnSave > 0
                                     ? `ملاحظة: سيتم تخطي ${validation.skippedOnSave} ملف محدد بسبب اسم مكرر أو فارغ. يمكنك تعديل الاسم أعلاه قبل الحفظ.`
                                     : 'يمكنك تعديل أي اسم أو نظام وحدة قبل الحفظ النهائي في دفعة واحدة.'}
                             </p>
                             <div class="flex items-center justify-end gap-2 shrink-0">
-                                <button type="button" onclick="closeExcelImportModal();" ${isSaving ? 'disabled' : ''} class="px-5 py-2.5 bg-gray-200 rounded-xl font-bold text-sm hover:bg-gray-300">إلغاء</button>
-                                <button type="button" id="excelImportSaveBtn" onclick="saveExcelImportBatch();" ${isSaving || validation.readyToSave === 0 ? 'disabled' : ''} class="px-6 py-2.5 rounded-xl font-bold text-white text-sm flex items-center gap-2 ${isSaving || validation.readyToSave === 0 ? 'opacity-50 cursor-not-allowed' : ''}" style="background: linear-gradient(135deg, #10b981, #059669);">
+                                <button type="button" onclick="closeExcelImportModal();" ${isSaving ? 'disabled' : ''} class="wg-btn wg-btn-outlined wg-btn-sm">إلغاء</button>
+                                <button type="button" id="excelImportSaveBtn" onclick="saveExcelImportBatch();" ${isSaving || validation.readyToSave === 0 ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm">
                                     ${isSaving ? '<div class="loading-spinner"></div>' : ''}
                                     <span>${validation.readyToSave === 1 ? 'حفظ نموذج واحد' : `حفظ ${validation.readyToSave} نماذج`}</span>
                                 </button>
@@ -6787,15 +7123,13 @@
             </div>`;
         }
 
-        /** Render the price adjustment modal */
+        /** Render the price adjustment modal (adaptive dark/light + date-only auto naming) */
         function renderAdjustModal() {
-            const config = window.elementSdk?.config || defaultConfig;
             const model = appState._adjustModalModel;
             if (!model) return '';
             const preview = appState._adjustPreview;
             const previewLabel = appState._adjustPreviewLabel || '';
             const steps = Array.isArray(appState._adjustSteps) ? appState._adjustSteps : [];
-            const mid = escapeHtml(model.__backendId);
             const modelSizes = getModelSizes(model);
             const firstSize = modelSizes[0] || 22;
             const lastSize = modelSizes[modelSizes.length - 1] || 56;
@@ -6806,115 +7140,124 @@
             <div class="modal-overlay" onclick="if(event.target===this)closeAdjustModal();">
                 <div class="modal-panel">
                     <div class="modal-header">
-                        <h2 class="text-xl font-extrabold text-slate-800 flex items-center gap-2">
-                            <span class="w-9 h-9 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, #f59e0b, #d97706); color: white;">
+                        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                            <span class="adjust-step-badge adjust-step-badge-2" style="width:36px;height:36px;border-radius:11px;">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
                             </span>
-                            تعديل الأسعار المتقدم
-                        </h2>
-                        <button onclick="closeAdjustModal();" class="w-9 h-9 rounded-xl flex items-center justify-center bg-gray-100 hover:bg-gray-200 transition-colors">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            <div style="min-width:0;">
+                                <h2 class="modal-title" style="font-size:1.15rem; margin:0;">تعديل الأسعار المتقدم</h2>
+                                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:3px;">
+                                    <span style="font-size:12px; color:var(--wg-text-secondary);">النموذج:</span>
+                                    <strong dir="ltr" class="wg-ltr" style="font-size:13px; color:var(--wg-text-primary);">${escapeHtml(model.pricingModelName)}</strong>
+                                    ${getPackagingBadgeHtml(model.pricingModelName, true)}
+                                </div>
+                            </div>
+                        </div>
+                        <button type="button" onclick="closeAdjustModal();" class="wg-modal-close" aria-label="إغلاق">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                         </button>
                     </div>
                     <div class="modal-body">
-                        <p class="text-sm text-slate-500 mb-4">النموذج: <strong class="text-slate-700">${escapeHtml(model.pricingModelName)}</strong> — يمكنك إضافة عدة تعديلات متتالية وسيتم تجميعها في المعاينة قبل الحفظ كنموذج جديد</p>
+                        <p class="wg-modal-info-box" style="margin:0 0 14px;">يمكنك إضافة عدة تعديلات متتالية وسيتم تجميعها في المعاينة قبل الحفظ كنموذج جديد بتاريخ محدث دون تعديل النموذج الأصلي.</p>
 
                         <!-- Section 1: Increase all by percentage -->
                         <div class="adjust-section">
                             <div class="adjust-section-title">
-                                <span class="w-7 h-7 rounded-lg flex items-center justify-center" style="background: linear-gradient(135deg, #667eea, #7c3aed); color: white; font-size: 0.75rem; font-weight: 800;">1</span>
+                                <span class="adjust-step-badge adjust-step-badge-1">1</span>
                                 زيادة جميع الأسعار بنسبة مئوية
                             </div>
                             <div class="adjust-row">
-                                <div class="adjust-field flex-1">
-                                    <label>النسبة المئوية %</label>
-                                    <input type="number" id="adj-all-pct" value="${escapeHtml(appState._adjustAllPct || '')}" oninput="appState._adjustAllPct=this.value;" placeholder="مثال: 10 أو -5" step="0.1">
+                                <div class="adjust-field flex-1" style="min-width:170px;">
+                                    <label for="adj-all-pct">النسبة المئوية %</label>
+                                    <input type="number" id="adj-all-pct" value="${escapeHtml(appState._adjustAllPct || '')}" oninput="appState._adjustAllPct=this.value;" placeholder="مثال: 10 أو -5" step="0.1" dir="ltr" class="wg-ltr">
                                 </div>
-                                <button type="button" onclick="previewIncreaseAll();" class="px-5 py-2 rounded-xl font-bold text-white text-sm" style="background: linear-gradient(135deg, #667eea, #7c3aed); margin-top: auto;">إضافة للمعاينة</button>
+                                <button type="button" onclick="previewIncreaseAll();" class="wg-btn wg-btn-sm" style="background: linear-gradient(135deg, #6366F1, #7C3AED); color:#FFFFFF; min-height:42px; padding:0 18px;">إضافة للمعاينة</button>
                             </div>
-                            <p class="text-xs text-slate-400 mt-2">مثال: أدخل 10 لزيادة جميع الأسعار 10%، أو -5 لتخفيضها 5%</p>
+                            <p class="adjust-helper-text" style="margin-bottom:0;">مثال: أدخل 10 لزيادة جميع الأسعار بنسبة 10%، أو -5 لتخفيضها بنسبة 5%.</p>
                         </div>
 
                         <!-- Section 2: Increase specific section or all categories by size range -->
                         <div class="adjust-section">
                             <div class="adjust-section-title">
-                                <span class="w-7 h-7 rounded-lg flex items-center justify-center" style="background: linear-gradient(135deg, #f59e0b, #d97706); color: white; font-size: 0.75rem; font-weight: 800;">2</span>
+                                <span class="adjust-step-badge adjust-step-badge-2">2</span>
                                 تعديل فئة محددة أو جميع الفئات بنطاق مقاسات
                             </div>
-                            <div class="adjust-row">
-                                <div class="adjust-field flex-1">
-                                    <label>الفئة</label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 mb-3">
+                                <div class="adjust-field">
+                                    <label for="adj-section-cat">الفئة</label>
                                     <select id="adj-section-cat" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.cat=this.value;">
                                         <option value="__ALL__" ${sectionForm.cat === '__ALL__' ? 'selected' : ''}>جميع الفئات</option>
                                         ${model.data.map(c => `<option value="${escapeHtml(c.name)}" ${sectionForm.cat === c.name ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
                                     </select>
                                 </div>
                                 <div class="adjust-field">
-                                    <label>من مقاس</label>
+                                    <label for="adj-section-from">من مقاس</label>
                                     <select id="adj-section-from" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.from=parseInt(this.value);">
                                         ${modelSizes.map(s => `<option value="${s}" ${s === Number(sectionForm.from) ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
                                     </select>
                                 </div>
                                 <div class="adjust-field">
-                                    <label>إلى مقاس</label>
+                                    <label for="adj-section-to">إلى مقاس</label>
                                     <select id="adj-section-to" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.to=parseInt(this.value);">
                                         ${modelSizes.map(s => `<option value="${s}" ${s === Number(sectionForm.to) ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
                                     </select>
                                 </div>
-                                <div class="adjust-field">
-                                    <label>نوع التعديل</label>
+                            </div>
+                            <div class="adjust-row">
+                                <div class="adjust-field flex-1" style="min-width:160px;">
+                                    <label for="adj-section-type">نوع التعديل</label>
                                     <select id="adj-section-type" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.type=this.value;">
                                         <option value="amount" ${sectionForm.type !== 'percentage' ? 'selected' : ''}>مبلغ ثابت (+ج.م)</option>
                                         <option value="percentage" ${sectionForm.type === 'percentage' ? 'selected' : ''}>نسبة مئوية (%)</option>
                                     </select>
                                 </div>
-                                <div class="adjust-field flex-1">
-                                    <label>القيمة</label>
-                                    <input type="number" id="adj-section-value" value="${escapeHtml(sectionForm.value || '')}" oninput="if(appState._adjustSectionForm)appState._adjustSectionForm.value=this.value;" placeholder="مثال: 5 أو 10 أو -5" step="0.1">
+                                <div class="adjust-field flex-1" style="min-width:150px;">
+                                    <label for="adj-section-value">القيمة</label>
+                                    <input type="number" id="adj-section-value" value="${escapeHtml(sectionForm.value || '')}" oninput="if(appState._adjustSectionForm)appState._adjustSectionForm.value=this.value;" placeholder="مثال: 5 أو -5" step="0.1" dir="ltr" class="wg-ltr">
                                 </div>
-                                <button type="button" onclick="previewSectionAdjust();" class="px-5 py-2 rounded-xl font-bold text-white text-sm" style="background: linear-gradient(135deg, #f59e0b, #d97706); margin-top: auto;">إضافة للمعاينة</button>
+                                <button type="button" onclick="previewSectionAdjust();" class="wg-btn wg-btn-amber wg-btn-sm" style="min-height:42px; padding:0 18px;">إضافة للمعاينة</button>
                             </div>
-                            <p class="text-xs text-slate-400 mt-2">مثال: أضف +5 من مقاس 22 إلى 38 واضغط "إضافة للمعاينة"، ثم أضف +10 من مقاس 40 إلى 56 وسيتم دمج التعديلين معاً.</p>
+                            <p class="adjust-helper-text" style="margin-bottom:0;">مثال: أضف +5 من مقاس 22 إلى 38 واضغط "إضافة للمعاينة"، ثم أضف +10 من مقاس 40 إلى 56 وسيتم دمج التعديلين معاً.</p>
                         </div>
 
                         <!-- Preview of cumulative changes -->
                         ${preview ? `
                         <div class="mb-4">
-                            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-                                <div class="flex items-center gap-2">
-                                    <span class="price-change-preview price-up">
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="price-change-preview price-up" style="margin:0;">
                                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23,6 13.5,15.5 8.5,10.5 1,18"/></svg>
                                         ${escapeHtml(previewLabel)}
                                     </span>
-                                    <span class="text-sm font-bold text-slate-600">معاينة التغييرات التراكمية</span>
+                                    <span style="font-size:13px; font-weight:700; color:var(--wg-text-primary);">معاينة التغييرات التراكمية</span>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    <button type="button" onclick="undoAdjustStep();" class="px-3 py-1 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100">تراجع عن الأخير</button>
-                                    <button type="button" onclick="resetAdjustPreview();" class="px-3 py-1 rounded-lg text-xs font-bold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100">مسح التعديلات</button>
+                                    <button type="button" onclick="undoAdjustStep();" class="wg-btn wg-btn-amber wg-btn-sm" style="min-height:32px; padding:0 10px;">تراجع عن الأخير</button>
+                                    <button type="button" onclick="resetAdjustPreview();" class="wg-btn wg-btn-danger wg-btn-sm" style="min-height:32px; padding:0 10px;">مسح التعديلات</button>
                                 </div>
                             </div>
                             ${steps.length > 0 ? `
                             <div class="flex flex-wrap gap-2 mb-3">
                                 ${steps.map((step, i) => `
-                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-xs font-bold">
+                                    <span class="wg-badge wg-badge-neutral" style="gap:6px; padding:4px 10px;">
                                         <span>${i + 1}. ${escapeHtml(step.label)}</span>
-                                        <button type="button" onclick="removeAdjustStep(${i});" class="w-4 h-4 rounded-full bg-indigo-100 hover:bg-red-100 hover:text-red-600 flex items-center justify-center leading-none" title="حذف هذه الخطوة">×</button>
+                                        <button type="button" onclick="removeAdjustStep(${i});" style="border:none; background:transparent; color:var(--wg-danger); font-weight:800; cursor:pointer; padding:0 2px; line-height:1;" title="حذف هذه الخطوة">×</button>
                                     </span>
                                 `).join('')}
                             </div>` : ''}
-                            <div class="overflow-x-auto rounded-xl border border-slate-200" style="max-height: 300px;">
+                            <div class="adjust-preview-table-wrap">
                                 <table class="w-full border-collapse text-sm">
-                                    <thead class="sticky top-0 bg-slate-50 z-10">
-                                        <tr class="border-b-2 border-slate-200">
-                                            <th class="text-right py-2 px-3 font-bold sticky right-0 bg-slate-50 z-20">الفئة</th>
+                                    <thead class="sticky top-0 z-10">
+                                        <tr class="border-b">
+                                            <th class="text-right py-2 px-3 font-bold sticky right-0 z-20">الفئة</th>
                                             ${modelSizes.map(s => `<th class="text-center py-2 px-2 font-bold text-xs">${formatSizeBadge(s, modelTheme, true)}</th>`).join('')}
                                         </tr>
                                     </thead>
                                     <tbody>
                                         ${preview.map((cat, idx) => {
                                             const origCat = model.data[idx];
-                                            return `<tr class="border-b border-slate-100 ${idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}">
-                                                <td class="py-2 px-3 font-semibold sticky right-0 ${idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'} z-10">
+                                            return `<tr class="border-b">
+                                                <td class="py-2 px-3 font-semibold sticky right-0 z-10">
                                                     <div class="flex items-center gap-1">${getCategoryIcon(cat.name)}<span class="text-xs">${escapeHtml(cat.name)}</span></div>
                                                 </td>
                                                 ${modelSizes.map(size => {
@@ -6922,7 +7265,8 @@
                                                     const origP = (origCat.prices || []).find(pr => parseInt(pr.size) === size) || { price: 0 };
                                                     const orig = origP.price || 0;
                                                     const changed = p.price !== orig && orig > 0;
-                                                    return `<td class="text-center py-1 px-1 text-xs ${changed ? 'font-bold' : ''}" style="color: ${p.price > 0 ? (changed ? '#b45309' : '#16a34a') : '#cbd5e0'}; ${changed ? 'background:#fef3c7;' : ''}" title="${changed ? orig + ' → ' + p.price : ''}">${p.price > 0 ? p.price.toFixed(2) : '-'}</td>`;
+                                                    const cellCls = p.price > 0 ? (changed ? 'adjust-cell-changed' : 'adjust-cell-same') : 'adjust-cell-empty';
+                                                    return `<td class="text-center py-1.5 px-1.5 text-xs wg-tabular ${cellCls}" title="${changed ? orig + ' → ' + p.price : ''}">${p.price > 0 ? p.price.toFixed(2) : '-'}</td>`;
                                                 }).join('')}
                                             </tr>`;
                                         }).join('')}
@@ -6932,23 +7276,20 @@
                         </div>
                         ` : ''}
 
-                        <!-- New model name -->
-                        <div class="adjust-section" style="background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%); border-color: #a7f3d0;">
-                            <div class="adjust-section-title" style="color: #065f46;">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#065f46" stroke-width="2.5"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17,21 17,13 7,13 7,21"/><polyline points="7,3 7,8 15,8"/></svg>
-                                حفظ كنموذج جديد
+                        <!-- Save as new dated model (Type & Tag locked, only Date changes) -->
+                        <div class="adjust-section adjust-section-save" style="margin-bottom:0;">
+                            <div class="adjust-section-title">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17,21 17,13 7,13 7,21"/><polyline points="7,3 7,8 15,8"/></svg>
+                                حفظ كنموذج جديد (تغيير التاريخ فقط)
                             </div>
-                            <div class="adjust-row">
-                                <div class="adjust-field flex-1">
-                                    <label>اسم النموذج الجديد</label>
-                                    <input type="text" id="adj-new-model-name" value="${escapeHtml(appState._adjustNewModelName || model.pricingModelName + ' (معدّل)')}" oninput="appState._adjustNewModelName=this.value;" placeholder="اسم النموذج الجديد">
-                                </div>
-                                <button onclick="saveAdjustedModel();" ${isLoading('saveAdjustedModel') ? 'disabled' : ''} class="px-6 py-2.5 rounded-xl font-bold text-white text-sm flex items-center gap-2" style="background: linear-gradient(135deg, #10b981, #059669); margin-top: auto;">
+                            ${renderModelNameBuilderHtml('adjust', 'adj-model', { dateOnly: true, hiddenId: 'adj-new-model-name' })}
+                            <div class="flex flex-wrap items-center justify-between gap-3 mt-3">
+                                <p class="adjust-helper-text" style="margin:0;">النموذج الأصلي لن يتأثر — يُحفظ إصدار جديد بالتاريخ المحدَّث مع ثبات النوع والوسم.</p>
+                                <button type="button" onclick="saveAdjustedModel();" ${isLoading('saveAdjustedModel') ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm" style="min-height:42px; padding:0 20px;">
                                     ${isLoading('saveAdjustedModel') ? '<div class="loading-spinner" style="width:16px;height:16px;border-width:2px;"></div>' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17,21 17,13 7,13 7,21"/><polyline points="7,3 7,8 15,8"/></svg>'}
-                                    حفظ النموذج الجديد
+                                    <span>حفظ النموذج الجديد</span>
                                 </button>
                             </div>
-                            <p class="text-xs mt-2" style="color: #065f46;">النموذج الأصلي لن يتأثر — سيتم إنشاء نسخة جديدة بالأسعار المعدّلة</p>
                         </div>
                     </div>
                 </div>
@@ -7401,14 +7742,53 @@
             const customer = appState.customers.find(c => c.__backendId === customerId);
             if (!customer) return;
             appState.viewingCustomerId = customerId;
+            appState.customerBillModelFilter = null;
             appState.currentView = 'viewCustomer';
             render();
         }
 
         function backToCustomers() {
             appState.viewingCustomerId = null;
+            appState.customerBillModelFilter = null;
             appState.currentView = 'customers';
             render();
+        }
+
+        function filterCustomerBillsByModel(modelId, modelName) {
+            appState.customerBillModelFilter = {
+                customerId: appState.viewingCustomerId || '',
+                modelId: String(modelId || '').trim(),
+                modelName: String(modelName || '').trim()
+            };
+            render();
+            requestAnimationFrame(() => {
+                const section = document.getElementById('customer-bills-section');
+                if (section) {
+                    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            });
+        }
+
+        function clearCustomerBillFilter() {
+            appState.customerBillModelFilter = null;
+            render();
+        }
+
+        function billMatchesModelFilter(bill, filter) {
+            if (!filter) return true;
+            const targetId = String(filter.modelId || '').trim();
+            const targetName = String(filter.modelName || '').trim();
+            if (!targetId && !targetName) return true;
+
+            const usedList = Array.isArray(bill.usedModels) && bill.usedModels.length > 0
+                ? bill.usedModels
+                : getBillDerivedUsedModels(bill.items, bill.billModelId, bill.billModelName);
+
+            return usedList.some(u => {
+                if (targetId && u.id && u.id === targetId) return true;
+                if (targetName && u.name && u.name === targetName) return true;
+                return false;
+            });
         }
 
         function editCustomerFromDetail(customerId) {
@@ -7514,11 +7894,21 @@
                 }
             };
 
-            // Include all models referenced in the customer's bills (active and archived)
+            // Include ALL models referenced in each customer bill (primary + every item in multi-model bills)
             (customerBills || []).forEach(bill => {
-                const modelObj = allModels.find(m => bill.billModelId && m.__backendId === bill.billModelId)
-                    || (bill.billModelName ? allModels.find(m => m.pricingModelName === bill.billModelName) : null);
-                registerModel(modelObj, bill.billModelName, bill.billDate);
+                const usedList = Array.isArray(bill.usedModels) && bill.usedModels.length > 0
+                    ? bill.usedModels
+                    : getBillDerivedUsedModels(bill.items, bill.billModelId, bill.billModelName);
+                const seenInBill = new Set();
+                usedList.forEach(ref => {
+                    const modelObj = (ref.id && allModels.find(m => m.__backendId === ref.id))
+                        || (ref.name && allModels.find(m => m.pricingModelName === ref.name))
+                        || null;
+                    const dedupKey = modelObj ? `id:${modelObj.__backendId}` : `name:${ref.name || 'unknown'}`;
+                    if (seenInBill.has(dedupKey)) return;
+                    seenInBill.add(dedupKey);
+                    registerModel(modelObj, ref.name, bill.billDate);
+                });
             });
 
             // Also include current active default model even if 0 bills use it yet
@@ -7560,6 +7950,12 @@
                 : '';
             const usedModels = getCustomerUsedModels(customer, customerBills);
             const allModels = appState.allPricingModels || appState.pricingModels || [];
+            const activeFilter = (appState.customerBillModelFilter && appState.customerBillModelFilter.customerId === customer.__backendId)
+                ? appState.customerBillModelFilter
+                : null;
+            const displayedBills = activeFilter
+                ? customerBills.filter(b => billMatchesModelFilter(b, activeFilter))
+                : customerBills;
 
             return `
                 <div class="fade-in" style="display:flex; flex-direction:column; gap:16px;">
@@ -7575,9 +7971,9 @@
                             </div>
                             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
                                 ${defModel
-                                    ? `<span class="wg-badge wg-badge-success">النموذج الافتراضي: ${escapeHtml(defModel.pricingModelName)}</span>${getPackagingBadgeHtml(defModel.pricingModelName, true)}`
+                                    ? `<span class="wg-badge wg-badge-success">النموذج الافتراضي: <span dir="ltr" class="wg-ltr">${escapeHtml(defModel.pricingModelName)}</span></span>${getPackagingBadgeHtml(defModel.pricingModelName, true)}`
                                     : (customer.defaultModelName
-                                        ? `<span class="wg-badge wg-badge-gold">النموذج الافتراضي: ${escapeHtml(customer.defaultModelName)} (مؤرشف)</span>`
+                                        ? `<span class="wg-badge wg-badge-gold">النموذج الافتراضي: <span dir="ltr" class="wg-ltr">${escapeHtml(customer.defaultModelName)}</span> (مؤرشف)</span>`
                                         : `<span class="wg-badge wg-badge-neutral">بدون نموذج افتراضي</span>`)}
                                 ${defUnit
                                     ? `<span class="wg-badge wg-badge-crimson">الوحدة الافتراضية: ${defUnit}</span>`
@@ -7640,16 +8036,22 @@
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                                 ${usedModels.map(entry => {
                                     const mid = entry.model ? escapeHtml(entry.model.__backendId) : '';
+                                    const safeEntryName = escapeHtml(entry.name);
                                     const lastUsedLabel = entry.lastUsedDate
                                         ? new Date(entry.lastUsedDate).toLocaleDateString('ar-SA', { year: 'numeric', month: 'short', day: 'numeric' })
                                         : 'لم يُستخدم في فاتورة بعد';
-                                    const cardBorder = entry.isDefault ? 'var(--wg-success-border)' : 'var(--wg-outline)';
+                                    const isFiltered = activeFilter && (
+                                        (activeFilter.modelId && entry.model && activeFilter.modelId === entry.model.__backendId)
+                                        || (!activeFilter.modelId && activeFilter.modelName === entry.name)
+                                        || (activeFilter.modelName && activeFilter.modelName === entry.name)
+                                    );
+                                    const cardBorder = isFiltered ? 'var(--wg-crimson)' : (entry.isDefault ? 'var(--wg-success-border)' : 'var(--wg-outline)');
                                     const cardBg = entry.isDefault ? 'var(--wg-success-bg)' : 'var(--wg-surface-variant)';
                                     return `
-                                    <div style="border-radius:14px; padding:14px; border:1.5px solid ${cardBorder}; background:${cardBg}; color:var(--wg-text-primary); ${entry.model ? 'cursor:pointer;' : ''}" ${entry.model ? `onclick="openModelFromCustomer('${mid}');"` : ''}>
+                                    <div class="${isFiltered ? 'wg-model-card-active-filter' : ''}" style="border-radius:14px; padding:14px; border:1.5px solid ${cardBorder}; background:${cardBg}; color:var(--wg-text-primary); ${entry.model ? 'cursor:pointer;' : ''}" ${entry.model ? `onclick="openModelFromCustomer('${mid}');"` : ''}>
                                         <div style="display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px; margin-bottom:8px;">
                                             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
-                                                <h3 style="font-size:16px; font-weight:800; color:var(--wg-text-primary); margin:0;">${escapeHtml(entry.name)}</h3>
+                                                <h3 dir="ltr" class="wg-ltr" style="font-size:16px; font-weight:800; color:var(--wg-text-primary); margin:0;">${safeEntryName}</h3>
                                                 ${getPackagingBadgeHtml(entry.name, true)}
                                             </div>
                                             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
@@ -7667,6 +8069,10 @@
                                         </div>
                                         <div style="display:flex; flex-wrap:wrap; gap:8px;" onclick="event.stopPropagation();">
                                             ${entry.model ? `<button type="button" onclick="openModelFromCustomer('${mid}');" class="wg-btn wg-btn-outlined wg-btn-sm">عرض النموذج</button>` : ''}
+                                            <button type="button" ${entry.billCount === 0 ? 'disabled' : ''} onclick="filterCustomerBillsByModel('${mid}', '${safeEntryName.replace(/'/g, '&#39;')}');" class="wg-btn ${isFiltered ? 'wg-btn-primary' : 'wg-btn-outlined-crimson'} wg-btn-sm">
+                                                ${WGIcon('bills', 14, 'currentColor')}
+                                                <span>عرض الفواتير (${entry.billCount})</span>
+                                            </button>
                                             ${entry.model && !entry.isArchived && !entry.isDefault ? `
                                                 <button type="button" onclick="setCustomerDefaultModel('${cid}', '${mid}');" ${isLoading(`setDefaultModel_${entry.model.__backendId}`) ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm">
                                                     ${isLoading(`setDefaultModel_${entry.model.__backendId}`) ? '<div class="loading-spinner"></div>' : ''}
@@ -7679,18 +8085,30 @@
                     </div>
 
                     <!-- Full Invoice History Table -->
-                    <div class="wg-card" style="padding:18px;">
+                    <div id="customer-bills-section" class="wg-card" style="padding:18px; scroll-margin-top:20px;">
                         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:14px;">
                             <h2 style="font-size:18px; font-weight:800; color:var(--wg-text-primary); margin:0; display:flex; align-items:center; gap:8px;">
                                 ${WGIcon('bills', 20, 'var(--wg-crimson)')}
                                 <span>سجل الفواتير</span>
                             </h2>
-                            <span class="wg-badge wg-badge-neutral">${customerBills.length} فاتورة</span>
+                            <span class="wg-badge wg-badge-neutral">${activeFilter ? `${displayedBills.length} / ${customerBills.length} فاتورة` : `${customerBills.length} فاتورة`}</span>
                         </div>
-                        ${customerBills.length === 0 ? `
+                        ${activeFilter ? `
+                            <div class="wg-filter-bar">
+                                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                                    <span>الفواتير التي تستخدم النموذج:</span>
+                                    <span class="wg-badge wg-badge-crimson">${escapeHtml(formatModelArabicLabel(activeFilter.modelName))}</span>
+                                    <span dir="ltr" class="wg-ltr" style="font-weight:800; color:var(--wg-text-primary);">${escapeHtml(activeFilter.modelName)}</span>
+                                    <span class="wg-badge wg-badge-neutral">${displayedBills.length} فاتورة</span>
+                                </div>
+                                <button type="button" onclick="clearCustomerBillFilter();" class="wg-btn wg-btn-outlined wg-btn-sm">عرض كل الفواتير</button>
+                            </div>` : ''}
+                        ${displayedBills.length === 0 ? `
                             <div style="text-align:center; padding:32px 12px;">
-                                <p style="font-size:15px; color:var(--wg-text-secondary); margin:0 0 14px;">لا توجد فواتير لهذا العميل بعد</p>
-                                <button type="button" onclick="startNewBillForCustomer('${cid}');" class="wg-btn wg-btn-primary wg-btn-sm">إنشاء أول فاتورة</button>
+                                <p style="font-size:15px; color:var(--wg-text-secondary); margin:0 0 14px;">${activeFilter ? 'لا توجد فواتير مرتبطة بهذا النموذج' : 'لا توجد فواتير لهذا العميل بعد'}</p>
+                                ${activeFilter
+                                    ? `<button type="button" onclick="clearCustomerBillFilter();" class="wg-btn wg-btn-outlined wg-btn-sm">عرض كل الفواتير</button>`
+                                    : `<button type="button" onclick="startNewBillForCustomer('${cid}');" class="wg-btn wg-btn-primary wg-btn-sm">إنشاء أول فاتورة</button>`}
                             </div>` : `
                             <div style="overflow-x:auto;"><table class="wg-table">
                                 <thead>
@@ -7706,18 +8124,24 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    ${customerBills.map(bill => {
-                                        const bModel = allModels.find(m => bill.billModelId && m.__backendId === bill.billModelId)
-                                            || (bill.billModelName ? allModels.find(m => m.pricingModelName === bill.billModelName) : null);
-                                        const isBillModelArchived = bModel ? !!bModel.isDeleted : false;
+                                    ${displayedBills.map(bill => {
+                                        const usedList = Array.isArray(bill.usedModels) && bill.usedModels.length > 0
+                                            ? bill.usedModels
+                                            : getBillDerivedUsedModels(bill.items, bill.billModelId, bill.billModelName);
                                         return `
                                         <tr>
                                             <td class="wg-tabular" style="font-weight:800; color:var(--wg-crimson);"><span dir="ltr" class="wg-ltr" style="white-space:nowrap;">${escapeHtml(bill.billNumber)}</span></td>
                                             <td class="wg-tabular">${new Date(bill.billDate).toLocaleDateString('ar-SA')}</td>
                                             <td>
-                                                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px;">
-                                                    <span style="font-weight:700;">${escapeHtml(bill.billModelName || '—')}</span>
-                                                    ${isBillModelArchived ? `<span class="wg-badge wg-badge-gold">مؤرشف</span>` : ''}
+                                                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:5px;">
+                                                    ${usedList.map(ref => {
+                                                        const bModel = (ref.id && allModels.find(m => m.__backendId === ref.id))
+                                                            || (ref.name && allModels.find(m => m.pricingModelName === ref.name))
+                                                            || null;
+                                                        const isArch = bModel ? !!bModel.isDeleted : false;
+                                                        return `<span class="wg-badge ${usedList.length > 1 ? 'wg-badge-crimson' : 'wg-badge-neutral'}" style="gap:4px;"><span dir="ltr" class="wg-ltr">${escapeHtml(ref.name || '—')}</span>${isArch ? ' (مؤرشف)' : ''}</span>`;
+                                                    }).join('')}
+                                                    ${usedList.length > 1 ? `<span class="wg-badge wg-badge-gold">متعدد (${usedList.length})</span>` : ''}
                                                 </div>
                                             </td>
                                             <td style="font-size:12px; font-weight:700;">${getBillUnitLabel(getBillDisplayUnitSystem(bill))}</td>

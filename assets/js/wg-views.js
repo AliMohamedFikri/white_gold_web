@@ -1366,7 +1366,8 @@
                         <div class="wg-section-box sec-${sec.slotIndex}">
                             <div class="wg-sec-head">
                                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                                    <span class="wg-sec-badge">${esc(sec.modelName)}</span>
+                                    <span class="wg-sec-badge" dir="ltr">${esc(sec.modelName)}</span>
+                                    ${typeof getPackagingBadgeHtml === 'function' ? getPackagingBadgeHtml(sec.modelName, true) : ''}
                                     <span style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${fmt().itemsCount(sec.rows.length)} • <span class="wg-tabular">${fmt().formatCurrency(sec.subtotal)}</span></span>
                                 </div>
                                 <div style="display:flex; flex-wrap:wrap; gap:6px;">
@@ -1546,30 +1547,24 @@
     }
 
     window.renderPricing = function () {
-        const adjustModalHtml = appState._adjustModalOpen ? renderAdjustModal() : '';
-        const excelImportModalHtml = appState.excelImport?.open ? renderExcelImportModal() : '';
-        const bulkModalHtml = appState.bulkAdjust?.open ? renderBulkAdjustModal() : '';
-
         if (!Array.isArray(appState.newModelHeaders) || appState.newModelHeaders.length === 0) {
             appState.newModelHeaders = [...E().DEFAULT_CATEGORIES_LTR];
         }
 
-        // Edit Mode with Drag-Handle Column Manager
+        // Edit Mode with 3-Field Auto Model Name Builder + Drag-Handle Column Manager
         if (appState.editingModel) {
             const editSizes = getModelSizes(appState.editingModel);
             return `
-                ${adjustModalHtml}
                 <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
                     ${renderTopHeader('تعديل نموذج', {
                         showBack: true, onBack: 'cancelEdit();',
                         rightExtra: `<button type="button" onclick="saveModelEdits();" class="wg-btn wg-btn-emerald wg-btn-sm">${ic('save', 16)} حفظ</button>`
                     })}
-                    <div class="wg-card" style="padding:14px; display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">
-                        <div>
-                            <label class="wg-label">اسم النموذج</label>
-                            <input type="text" class="wg-input" value="${esc(appState.editingModel.pricingModelName || '')}" oninput="if(appState.editingModel) appState.editingModel.pricingModelName=this.value;" />
-                        </div>
-                        <div>
+                    <div class="wg-card" style="padding:16px; display:flex; flex-direction:column; gap:14px;">
+                        ${typeof renderModelNameBuilderHtml === 'function'
+                            ? renderModelNameBuilderHtml('edit', 'edit-model', { hiddenId: 'editModelName' })
+                            : `<div><label class="wg-label">اسم النموذج</label><input type="text" class="wg-input" value="${esc(appState.editingModel.pricingModelName || '')}" oninput="if(appState.editingModel) appState.editingModel.pricingModelName=this.value;" /></div>`}
+                        <div style="max-width:280px;">
                             <label class="wg-label">الوحدة المرجعية</label>
                             <select class="wg-select" onchange="if(appState.editingModel) appState.editingModel.unitSystem=this.value;">
                                 <option value="package" ${getModelUnitSystem(appState.editingModel) === 'package' ? 'selected' : ''}>دستة (12 قطعة)</option>
@@ -1614,9 +1609,8 @@
             const previewSizes = SIZES.filter(s => s >= from && s <= to);
 
             return `
-                ${excelImportModalHtml}
                 <div class="fade-in" style="display:flex; flex-direction:column; gap:14px;">
-                    ${renderTopHeader('نموذج تسعير جديد', { showBack: true, onBack: 'wgUi.newModelStep=1; closeCreateModelView();' })}
+                    ${renderTopHeader('نموذج تسعير جديد', { showBack: true, onBack: 'wgUi.newModelStep=1; appState._newModelNameDraft=null; closeCreateModelView();' })}
 
                     <div class="wg-segmented">
                         <button type="button" class="wg-seg-btn ${step === 1 ? 'active' : ''}" onclick="wgUi.newModelStep=1; render();">1. البيانات</button>
@@ -1626,10 +1620,9 @@
 
                     <form onsubmit="createPricingModel(event);" class="wg-card" style="padding:18px; display:flex; flex-direction:column; gap:14px;">
                         ${step === 1 ? `
-                            <div>
-                                <label class="wg-label">اسم النموذج</label>
-                                <input type="text" id="modelName" required value="${esc(appState.newModelName || '')}" oninput="appState.newModelName=this.value;" placeholder="مثال: A_25-10" class="wg-input" />
-                            </div>
+                            ${typeof renderModelNameBuilderHtml === 'function'
+                                ? renderModelNameBuilderHtml('new', 'new-model', { hiddenId: 'modelName' })
+                                : `<div><label class="wg-label">اسم النموذج</label><input type="text" id="modelName" required value="${esc(appState.newModelName || '')}" oninput="appState.newModelName=this.value;" placeholder="مثال: A_25-10" class="wg-input" /></div>`}
                             <div>
                                 <label class="wg-label">الوحدة الافتراضية</label>
                                 <select id="newModelUnitSystem" class="wg-select" onchange="appState.newModelUnitSystem=this.value;">
@@ -1637,7 +1630,7 @@
                                     <option value="piece" ${appState.newModelUnitSystem === 'piece' ? 'selected' : ''}>نظام القطعة مباشرة</option>
                                 </select>
                             </div>
-                            <button type="button" class="wg-btn wg-btn-primary" onclick="if(!(appState.newModelName||'').trim()){showToast('أدخل اسم النموذج','error');return;} wgUi.newModelStep=2; render();">التالي: المقاسات</button>
+                            <button type="button" class="wg-btn wg-btn-primary" onclick="if(typeof syncModelNameBuilder==='function') syncModelNameBuilder('new','new-model'); const d=appState._newModelNameDraft; if(!(appState.newModelName||'').trim() || (d && !d.isLegacy && !String(d.date||'').trim())){showToast('اختر النوع وأدخل التاريخ (DD-MM)','error');return;} wgUi.newModelStep=2; render();">التالي: المقاسات</button>
                         ` : step === 2 ? `
                             <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                                 <div>
@@ -1679,9 +1672,6 @@
         const displayed = appState.pricingTab === 'archived' ? archivedModels : activeModels;
 
         return `
-            ${adjustModalHtml}
-            ${bulkModalHtml}
-            ${excelImportModalHtml}
             <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
                 ${renderTopHeader('التسعير', {
                     rightExtra: `<span class="wg-badge wg-badge-gold">PNG: ${esc(PNG_EXPORT_QUALITIES[getPngExportQuality()]?.label || 'عالية')}</span>`
@@ -1727,8 +1717,9 @@
                                 <div class="wg-card-compact clickable" onclick="viewModelDetails('${mid}');">
                                     <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
                                         <div style="min-width:0; flex:1;">
-                                            <div style="display:flex; align-items:center; gap:8px;">
-                                                <h3 style="font-size:16px; font-weight:800; margin:0; color:var(--wg-text-primary);">${esc(model.pricingModelName)}</h3>
+                                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                                                <h3 dir="ltr" class="wg-ltr" style="font-size:16px; font-weight:800; margin:0; color:var(--wg-text-primary);">${esc(model.pricingModelName)}</h3>
+                                                ${typeof getPackagingBadgeHtml === 'function' ? getPackagingBadgeHtml(model.pricingModelName, true) : ''}
                                                 ${isArch ? '<span class="wg-badge wg-badge-gold">مؤرشف</span>' : ''}
                                             </div>
                                             <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
@@ -1750,7 +1741,7 @@
                     </div>
                 `}
             </div>
-            ${renderFab('نموذج جديد', 'plus', 'wgUi.newModelStep=1; appState.newModelHeaders=[...WGEngine.DEFAULT_CATEGORIES_LTR]; openCreateModelView();')}`;
+            ${renderFab('نموذج جديد', 'plus', 'wgUi.newModelStep=1; appState.newModelName=""; appState._newModelNameDraft=null; appState.newModelHeaders=[...WGEngine.DEFAULT_CATEGORIES_LTR]; openCreateModelView();')}`;
     };
 
     async function archiveModel(mid) {
@@ -2618,6 +2609,17 @@
                         </form>
                     </div>
                 </div>`;
+        }
+
+        // 5. Global Pricing Modals (always mounted on top of ANY active screen, including Model View)
+        if (appState._adjustModalOpen && typeof renderAdjustModal === 'function') {
+            html += renderAdjustModal();
+        }
+        if (appState.bulkAdjust?.open && typeof renderBulkAdjustModal === 'function') {
+            html += renderBulkAdjustModal();
+        }
+        if (appState.excelImport?.open && typeof renderExcelImportModal === 'function') {
+            html += renderExcelImportModal();
         }
 
         return html;
