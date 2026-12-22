@@ -6070,184 +6070,249 @@
         function renderLanding() {
             const config = window.elementSdk?.config || defaultConfig;
             const companyName = config.company_name || defaultConfig.company_name;
+            const tagline = config.tagline || defaultConfig.tagline;
             const heroTitle = config.hero_title || defaultConfig.hero_title;
             const heroSubtitle = config.hero_subtitle || defaultConfig.hero_subtitle;
             const ctaButton = config.cta_button || defaultConfig.cta_button;
+            const categories = Array.isArray(appState.categories) ? appState.categories : [];
+            const sizes = Array.isArray(SIZES) ? SIZES : [];
+            const visibleSizes = sizes.slice(0, 8);
+            const overflowCount = Math.max(0, sizes.length - visibleSizes.length);
+            const rawPhone = String(appState.companySettings.phone || '').trim();
+            const phoneDigits = rawPhone.replace(/[^0-9]/g, '');
+            const telHref = phoneDigits ? `tel:${phoneDigits}` : '#contact';
+            const waHref = phoneDigits ? `https://wa.me/${phoneDigits}` : '#contact';
+            const adminLabel = appState.isAuthenticated ? 'لوحة التحكم' : 'دخول الإدارة';
 
             return `
-                <div class="landing-shell min-h-screen w-full" style="background: linear-gradient(180deg, ${config.primary_color || defaultConfig.primary_color} 0%, #7c3aed 30%, ${config.secondary_color || defaultConfig.secondary_color} 46%, #ffffff 47%, #ffffff 100%);">
-                    <div class="landing-atmosphere" aria-hidden="true">
-                        <div class="landing-grid-overlay"></div>
-                        <div class="landing-orb one"></div>
-                        <div class="landing-orb two"></div>
-                    </div>
+                <div class="wg-landing">
+                    <header class="wg-landing-nav">
+                        <div class="wg-landing-nav-inner">
+                            <a href="#top" onclick="event.preventDefault(); appState.currentView = 'landing'; window.scrollTo({ top: 0, behavior: 'smooth' });" class="wg-landing-brand">
+                                <span class="wg-landing-logo-frame">
+                                    <img src="${getLogoSource()}" alt="${escapeHtml(companyName)}" referrerpolicy="no-referrer" />
+                                </span>
+                                <span class="wg-landing-brand-name">${escapeHtml(companyName)}</span>
+                            </a>
 
-                    <nav class="landing-nav w-full py-4 px-4 md:py-6 md:px-8 relative z-50 shadow-sm" style="background: linear-gradient(135deg, ${config.primary_color || defaultConfig.primary_color}D9 0%, #7c3aedCC 50%, ${config.secondary_color || defaultConfig.secondary_color}CC 100%);">
-                        <div class="max-w-7xl mx-auto flex justify-between items-center">
-                            <div class="flex items-center gap-3">
-                                <div class="h-10 md:h-12 flex items-center justify-center p-1 bg-white rounded-xl shadow-md">
-                                    <img src="${getLogoSource()}" alt="Logo" class="h-full w-auto object-contain" />
-                                </div>
-                                <div>
-                                    <h1 class="text-xl md:text-2xl font-bold text-white">${escapeHtml(companyName)}</h1>
-                                    <p class="text-xs md:text-sm text-white opacity-95 hidden md:block">${escapeHtml(config.tagline || defaultConfig.tagline)}</p>
-                                </div>
-                            </div>
-                            <div class="hidden md:flex gap-6 items-center">
-                                <a href="#" onclick="event.preventDefault(); appState.currentView = 'landing'; render();" class="landing-nav-link text-white font-semibold hover:opacity-85 transition-opacity">الرئيسية</a>
-                                <a href="#" onclick="event.preventDefault(); document.getElementById('products').scrollIntoView({ behavior: 'smooth' });" class="landing-nav-link text-white font-semibold hover:opacity-85 transition-opacity">المنتجات</a>
-                                <a href="#" onclick="event.preventDefault(); scrollToAbout();" class="landing-nav-link text-white font-semibold hover:opacity-85 transition-opacity">من نحن</a>
-                                <a href="#" onclick="event.preventDefault(); scrollToContact();" class="landing-nav-link text-white font-semibold hover:opacity-85 transition-opacity">تواصل معنا</a>
-                                <button onclick="handleAdminAccess();"
-                                    class="px-6 py-2 bg-white rounded-xl font-semibold hover:shadow-lg transition-all"
-                                    style="color: ${config.primary_color || defaultConfig.primary_color};">
-                                    ${appState.isAuthenticated ? 'لوحة التحكم' : 'دخول الإدارة'}
+                            <nav class="wg-landing-nav-links" aria-label="التنقل الرئيسي">
+                                <a href="#top" onclick="event.preventDefault(); appState.currentView = 'landing'; window.scrollTo({ top: 0, behavior: 'smooth' });" class="wg-landing-nav-link">الرئيسية</a>
+                                <a href="#products" onclick="event.preventDefault(); document.getElementById('products')?.scrollIntoView({ behavior: 'smooth' });" class="wg-landing-nav-link">المنتجات</a>
+                                <a href="#about" onclick="event.preventDefault(); scrollToAbout();" class="wg-landing-nav-link">من نحن</a>
+                                <a href="#contact" onclick="event.preventDefault(); scrollToContact();" class="wg-landing-nav-link">تواصل معنا</a>
+                            </nav>
+
+                            <div class="flex items-center gap-2 shrink-0">
+                                <button type="button" onclick="handleAdminAccess();" class="hidden md:inline-flex wg-landing-nav-cta">${adminLabel}</button>
+                                <button type="button" onclick="toggleMobileMenu();" class="wg-landing-mobile-btn" aria-label="${appState.isMobileMenuOpen ? 'إغلاق القائمة' : 'فتح القائمة'}">
+                                    ${appState.isMobileMenuOpen ? WGIcon('close', 22, 'white') : WGIcon('menu', 22, 'white')}
                                 </button>
                             </div>
-                            <button onclick="toggleMobileMenu()" class="md:hidden text-white text-2xl">
-                                ${appState.isMobileMenuOpen ? WGIcon('close') : WGIcon('menu')}
-                            </button>
                         </div>
+
                         ${appState.isMobileMenuOpen ? `
-                            <div class="absolute top-full left-0 w-full bg-white shadow-xl md:hidden z-50 flex flex-col fade-in border-t border-gray-100">
-                                <a href="#" onclick="event.preventDefault(); toggleMobileMenu(); appState.currentView = 'landing'; render();" class="py-4 px-6 border-b border-gray-100 hover:bg-gray-50 font-semibold" style="color: ${config.text_color || defaultConfig.text_color};">الرئيسية</a>
-                                <a href="#" onclick="event.preventDefault(); toggleMobileMenu(); document.getElementById('products').scrollIntoView({ behavior: 'smooth' });" class="py-4 px-6 border-b border-gray-100 hover:bg-gray-50 font-semibold" style="color: ${config.text_color || defaultConfig.text_color};">المنتجات</a>
-                                <a href="#" onclick="event.preventDefault(); toggleMobileMenu(); scrollToAbout();" class="py-4 px-6 border-b border-gray-100 hover:bg-gray-50 font-semibold" style="color: ${config.text_color || defaultConfig.text_color};">من نحن</a>
-                                <a href="#" onclick="event.preventDefault(); toggleMobileMenu(); scrollToContact();" class="py-4 px-6 border-b border-gray-100 hover:bg-gray-50 font-semibold" style="color: ${config.text_color || defaultConfig.text_color};">تواصل معنا</a>
-                                <div class="p-4">
-                                    <button onclick="toggleMobileMenu(); handleAdminAccess();"
-                                        class="w-full py-3 rounded-xl font-bold text-white shadow-md"
-                                        style="background: linear-gradient(135deg, ${config.primary_color || defaultConfig.primary_color} 0%, ${config.secondary_color || defaultConfig.secondary_color} 100%);">
-                                        ${appState.isAuthenticated ? 'لوحة التحكم' : 'دخول الإدارة'}
-                                    </button>
+                            <div class="wg-landing-mobile-menu md:hidden fade-in">
+                                <a href="#top" onclick="event.preventDefault(); toggleMobileMenu(); window.scrollTo({ top: 0, behavior: 'smooth' });" class="wg-landing-mobile-link">الرئيسية</a>
+                                <a href="#products" onclick="event.preventDefault(); toggleMobileMenu(); document.getElementById('products')?.scrollIntoView({ behavior: 'smooth' });" class="wg-landing-mobile-link">المنتجات</a>
+                                <a href="#about" onclick="event.preventDefault(); toggleMobileMenu(); scrollToAbout();" class="wg-landing-mobile-link">من نحن</a>
+                                <a href="#contact" onclick="event.preventDefault(); toggleMobileMenu(); scrollToContact();" class="wg-landing-mobile-link">تواصل معنا</a>
+                                <div style="padding: 1rem 1.25rem;">
+                                    <button type="button" onclick="toggleMobileMenu(); handleAdminAccess();" class="wg-btn wg-btn-primary" style="width: 100%; min-height: 48px;">${adminLabel}</button>
                                 </div>
                             </div>
                         ` : ''}
-                    </nav>
+                    </header>
 
-                    <section class="w-full py-14 md:py-24 px-4 md:px-8 relative z-10">
-                        <div class="max-w-7xl mx-auto text-center">
-                            <div class="landing-chip mb-6 fade-in">الجودة والتميز في كل قطعة</div>
-                            <h2 class="landing-hero-title text-4xl md:text-6xl font-extrabold mb-6 py-4 fade-in leading-tight" style="background: linear-gradient(120deg, #ffffff 0%, #fef3c7 40%, #fde68a 60%, #fef3c7 80%, #ffffff 100%); -webkit-background-clip: text; background-clip: text; color: transparent;">${escapeHtml(heroTitle)}</h2>
-                            <p class="text-xl md:text-2xl mb-8 opacity-90 fade-in leading-relaxed text-white">${escapeHtml(heroSubtitle)}</p>
-                            <div class="landing-hero-metrics mb-8">
-                                <div class="landing-metric-card"><div class="mb-2">${WGIcon('calendar', 22, 'white')}</div><p class="text-xs md:text-sm opacity-90">سنوات الخبرة</p><p class="text-lg md:text-xl font-bold">+15 عاماً</p></div>
-                                <div class="landing-metric-card"><div class="mb-2">${WGIcon('dashboard', 22, 'white')}</div><p class="text-xs md:text-sm opacity-90">تشكيلة المنتجات</p><p class="text-lg md:text-xl font-bold">تنوع شامل</p></div>
-                                <div class="landing-metric-card"><div class="mb-2">${WGIcon('check', 22, 'white')}</div><p class="text-xs md:text-sm opacity-90">ضمان الجودة</p><p class="text-lg md:text-xl font-bold">أفضل الخامات</p></div>
-                            </div>
-                            <div class="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 mt-6 md:mt-12">
-                                <button onclick="scrollToContact();" class="btn-primary text-white px-8 md:px-10 py-3 md:py-4 rounded-xl text-lg md:text-xl font-bold shadow-lg hover:shadow-xl transition-shadow">${escapeHtml(ctaButton)}</button>
-                            </div>
-                        </div>
-                    </section>
-
-                    <section id="products" class="w-full py-12 md:py-20 px-4 md:px-8 relative z-10" style="background-color: white;">
-                        <div class="max-w-7xl mx-auto">
-                            <h2 class="text-3xl md:text-5xl font-bold text-center mb-3 md:mb-5" style="color: ${config.text_color || defaultConfig.text_color};">تشكيلة المنتجات</h2>
-                            <p class="text-center mb-10 md:mb-14 opacity-70" style="color: ${config.text_color || defaultConfig.text_color};">مقاسات مدروسة بعناية لضمان راحة وثبات في الجودة لكل قطعة</p>
-                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 md:gap-8">
-                                ${appState.categories.map((categoryName) => {
-                const sizes = SIZES;
-                const overflowCount = sizes.length - 8;
-                return `
-                                    <div class="landing-product-card rounded-2xl p-6 hover-scale transition-all duration-300">
-                                        <div class="landing-category-icon mb-4">${getCategoryIcon(categoryName)}</div>
-                                        <h3 class="text-xl md:text-2xl font-bold text-center mb-4" style="color: ${config.text_color || defaultConfig.text_color};">${escapeHtml(categoryName)}</h3>
-                                        <div class="mb-4">
-                                            <p class="text-sm font-semibold mb-2" style="color: ${config.text_color || defaultConfig.text_color};">المقاسات المتوفرة:</p>
-                                            <div class="flex flex-wrap gap-2">
-                                                ${sizes.slice(0, 8).map(size => `<span class="size-badge-neo px-4 py-1.5 text-xs md:text-sm font-bold">${size}</span>`).join('')}
-                                                ${overflowCount > 0 ? `<span class="px-3 py-1 text-xs md:text-sm font-semibold" style="color: ${config.primary_color || defaultConfig.primary_color};">+${overflowCount}</span>` : ''}
-                                            </div>
+                    <main id="top">
+                        <section class="wg-landing-hero">
+                            <div class="wg-landing-hero-inner">
+                                <div class="wg-landing-hero-split">
+                                    <div>
+                                        <div class="wg-landing-kicker">
+                                            <span>تصنيع مصري</span>
+                                            <span aria-hidden="true">·</span>
+                                            <span>توريد جملة وموزعين</span>
+                                            <span aria-hidden="true">·</span>
+                                            <span>الجودة والتميز في كل قطعة</span>
                                         </div>
-                                    </div>`;
-            }).join('')}
-                            </div>
-                        </div>
-                    </section>
-
-                    <section id="about" class="about-section w-full py-16 md:py-28 px-4 md:px-8 relative z-10" style="background-color: #ffffff;">
-                        <div class="max-w-6xl mx-auto">
-                            <div class="about-header text-center mb-12 md:mb-16">
-                                <div class="about-divider"></div>
-                                <h2 class="about-title-gradient text-4xl md:text-6xl font-extrabold mb-6 py-4">من نحن</h2>
-                                <p class="about-subtitle text-lg md:text-xl font-medium">منذ أكثر من 15 عاماً، نعمل على تقديم منتجات ملابس داخلية بجودة ثابتة تلبي احتياجات السوق المحلي. نركز على اختيار الخامات بعناية، ودقة المقاسات، لضمان منتج عملي يعتمد عليه في كل مرة.</p>
-                            </div>
-                            <div class="about-bento-grid">
-                                <div class="about-card about-bento-wide about-bento-tall about-bento-lead">
-                                    <div class="about-card-icon">${WGIcon('factory', 28, '#667eea')}</div>
-                                    <div class="about-bento-lead-body">
-                                        <div>
-                                            <h3>من نحن</h3>
-                                            <p class="mb-4">الذهب الأبيض للملابس الداخلية هي جهة متخصصة في تصنيع الملابس الداخلية للموزعين وتجار الجملة، مع تركيز على الثبات في الجودة والالتزام في التنفيذ.</p>
+                                        <h1 class="wg-landing-hero-title">${escapeHtml(heroTitle)}</h1>
+                                        <p class="wg-landing-hero-subtitle">${escapeHtml(heroSubtitle)}</p>
+                                        <div class="wg-landing-hero-actions">
+                                            <button type="button" onclick="scrollToContact();" class="wg-landing-cta-primary">${escapeHtml(ctaButton)}</button>
+                                            <a href="#products" onclick="event.preventDefault(); document.getElementById('products')?.scrollIntoView({ behavior: 'smooth' });" class="wg-landing-cta-ghost">استعراض التشكيلة</a>
                                         </div>
+                                    </div>
 
-                                        <div class="about-bento-lead-panel">
-                                            <div class="about-bento-points">
-                                                <div class="about-bento-point">
-                                                    <span class="about-bento-point-dot"></span>
-                                                    <div>
-                                                        <span class="about-bento-point-title">ثبات في الإنتاج</span>
-                                                        <span class="about-bento-point-text">منتج بنفس الجودة في كل طلب</span>
-                                                    </div>
-                                                </div>
-                                                <div class="about-bento-point">
-                                                    <span class="about-bento-point-dot"></span>
-                                                    <div>
-                                                        <span class="about-bento-point-title">مقاسات محسوبة</span>
-                                                        <span class="about-bento-point-text">توزيع يناسب حركة السوق</span>
-                                                    </div>
-                                                </div>
-                                                <div class="about-bento-point">
-                                                    <span class="about-bento-point-dot"></span>
-                                                    <div>
-                                                        <span class="about-bento-point-title">تنفيذ منضبط</span>
-                                                        <span class="about-bento-point-text">التزام بالمواعيد وسهولة في التعامل</span>
-                                                    </div>
-                                                </div>
-                                            </div>
+                                    <div class="wg-landing-brand-card">
+                                        <div class="wg-landing-brand-card-top">
+                                            <img src="${getLogoSource()}" alt="${escapeHtml(companyName)}" referrerpolicy="no-referrer" />
                                         </div>
-
-                                        <div class="about-bento-chip-row">
-                                            <span class="about-bento-chip">✔ شريك تصنيع موثوق</span>
-                                            <span class="about-bento-chip">✔ مورد يعتمد عليه</span>
-                                            <span class="about-bento-chip">✔ مرونة في الكميات</span>
+                                        <div class="wg-landing-brand-card-caption">
+                                            <p class="wg-landing-brand-card-title">${escapeHtml(companyName)}</p>
+                                            <p class="wg-landing-brand-card-sub">${escapeHtml(tagline)}</p>
                                         </div>
                                     </div>
                                 </div>
-                                <div class="about-card about-card-accent">
-                                    <div class="about-card-icon">${WGIcon('calendar', 28, 'white')}</div>
-                                    <div class="about-stat-number">+15</div>
-                                    <div class="about-stat-label">عاماً من الخبرة في الصناعة</div>
-                                </div>
-                                <div class="about-card">
-                                    <div class="about-card-icon">${WGIcon('sparkle', 28, '#f59e0b')}</div>
-                                    <h3>جودة ثابتة</h3>
-                                    <p>نركز على خامات مختارة بعناية وإنتاج مضبوط، حتى تخرج كل دفعة بنفس مستوى الاعتماد الذي يحتاجه السوق.</p>
-                                </div>
-                                <div class="about-card">
-                                    <div class="about-card-icon">${WGIcon('diamond', 28, '#7c3aed')}</div>
-                                    <h3>شراكة تجارية واضحة</h3>
-                                    <p>نوفر أسعار مناسبة لتجار الجملة مع التزام بالمواعيد ومرونة تساعد على استمرار التعامل بثقة.</p>
+
+                                <div class="wg-landing-kpi-strip">
+                                    <div class="wg-landing-kpi-item">
+                                        <div class="wg-landing-kpi-icon">${WGIcon('calendar', 22, '#FFD700')}</div>
+                                        <div>
+                                            <div class="wg-landing-kpi-val">+15 عاماً</div>
+                                            <div class="wg-landing-kpi-label">خبرة مستمرة في التصنيع</div>
+                                        </div>
+                                    </div>
+                                    <div class="wg-landing-kpi-item">
+                                        <div class="wg-landing-kpi-icon">${WGIcon('layers', 22, '#FFD700')}</div>
+                                        <div>
+                                            <div class="wg-landing-kpi-val">${categories.length} أصناف</div>
+                                            <div class="wg-landing-kpi-label">تشكيلة ملابس داخلية متكاملة</div>
+                                        </div>
+                                    </div>
+                                    <div class="wg-landing-kpi-item">
+                                        <div class="wg-landing-kpi-icon">${WGIcon('check', 22, '#FFD700')}</div>
+                                        <div>
+                                            <div class="wg-landing-kpi-val">${sizes.length} مقاساً</div>
+                                            <div class="wg-landing-kpi-label">توزيع دقيق وثبات في الجودة</div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                    </section>
+                        </section>
 
-                    <section id="contact" class="w-full py-12 md:py-20 px-4 md:px-8 relative z-10" style="background: linear-gradient(135deg, ${config.primary_color || defaultConfig.primary_color} 0%, #7c3aed 50%, ${config.secondary_color || defaultConfig.secondary_color} 100%);">
-                        <div class="max-w-4xl mx-auto text-center text-white">
-                            <h2 class="text-3xl md:text-5xl font-bold mb-12">تواصل معنا</h2>
-                            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8 mb-12">
-                                <div class="landing-contact-card rounded-2xl p-6 md:p-8 hover-scale"><div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: rgba(255,255,255,0.15); backdrop-filter: blur(4px);">${WGIcon('phone', 32, 'white')}</div><h3 class="text-2xl font-bold mb-2">الهاتف</h3><p class="text-xl">${escapeHtml(appState.companySettings.phone)}</p></div>
-                                <div class="landing-contact-card rounded-2xl p-6 md:p-8 hover-scale"><div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: rgba(255,255,255,0.15); backdrop-filter: blur(4px);">${WGIcon('whatsapp', 32, 'white')}</div><h3 class="text-2xl font-bold mb-2">واتساب</h3><a href="https://wa.me/${appState.companySettings.phone.replace(/[^0-9]/g, '')}" target="_blank" rel="noopener noreferrer" class="text-xl hover:underline">تواصل عبر واتساب</a></div>
-                                <div class="landing-contact-card rounded-2xl p-6 md:p-8 hover-scale"><div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: rgba(255,255,255,0.15); backdrop-filter: blur(4px);">${WGIcon('location', 32, 'white')}</div><h3 class="text-2xl font-bold mb-2">الموقع</h3><p class="text-xl">${escapeHtml(appState.companySettings.address)}</p></div>
+                        <section id="products" class="wg-landing-section">
+                            <div class="wg-landing-container">
+                                <div class="wg-landing-section-head">
+                                    <div class="wg-landing-gold-rule" aria-hidden="true"></div>
+                                    <h2 class="wg-landing-section-title">تشكيلة المنتجات</h2>
+                                    <p class="wg-landing-section-sub">مقاسات مدروسة بعناية لضمان راحة وثبات في الجودة لكل قطعة</p>
+                                </div>
+
+                                <div class="wg-landing-products-grid">
+                                    ${categories.map((categoryName) => `
+                                        <article class="wg-landing-product-card">
+                                            <div class="wg-landing-product-media">${getCategoryIcon(categoryName)}</div>
+                                            <h3 class="wg-landing-product-title">${escapeHtml(categoryName)}</h3>
+                                            <div class="wg-landing-product-meta">
+                                                <span class="wg-landing-product-meta-label">المقاسات المتوفرة</span>
+                                                <div class="wg-landing-size-line">
+                                                    ${visibleSizes.map((size) => `<span>${escapeHtml(String(size))}</span>`).join('<span class="wg-landing-size-sep" aria-hidden="true">·</span>')}
+                                                    ${overflowCount > 0 ? `<span class="wg-landing-size-sep" aria-hidden="true">·</span><span class="wg-landing-size-more">+${overflowCount}</span>` : ''}
+                                                </div>
+                                            </div>
+                                        </article>
+                                    `).join('')}
+                                </div>
                             </div>
-                        </div>
-                    </section>
+                        </section>
 
-                    <footer class="w-full py-8 px-4 md:px-8 relative z-10" style="background-color: ${config.text_color || defaultConfig.text_color};">
-                        <div class="max-w-7xl mx-auto text-center text-white">
-                            <p class="text-base md:text-lg">${escapeHtml(appState.companySettings.footer)}</p>
+                        <section id="about" class="wg-landing-section wg-landing-section-alt">
+                            <div class="wg-landing-container">
+                                <div class="wg-landing-section-head">
+                                    <div class="wg-landing-gold-rule" aria-hidden="true"></div>
+                                    <h2 class="wg-landing-section-title">من نحن</h2>
+                                    <p class="wg-landing-section-sub">منذ أكثر من 15 عاماً، نقدم منتجات ملابس داخلية بجودة ثابتة تلبي احتياجات السوق المحلي والموزعين وتجار الجملة.</p>
+                                </div>
+
+                                <div class="wg-landing-bento">
+                                    <article class="wg-landing-card wg-landing-bento-lead">
+                                        <div class="wg-landing-card-icon">${WGIcon('factory', 24, 'currentColor')}</div>
+                                        <h3>الذهب الأبيض للملابس الداخلية</h3>
+                                        <p>جهة متخصصة في تصنيع الملابس الداخلية للموزعين وتجار الجملة، مع تركيز على اختيار الخامات القطنية بعناية، ودقة المقاسات، والالتزام في التنفيذ.</p>
+
+                                        <div class="wg-landing-pillars">
+                                            <div class="wg-landing-pillar">
+                                                <span class="wg-landing-pillar-num">01</span>
+                                                <div>
+                                                    <span class="wg-landing-pillar-title">ثبات في الإنتاج</span>
+                                                    <span class="wg-landing-pillar-desc">منتج بنفس الجودة في كل طلب ودفعة تصنيع</span>
+                                                </div>
+                                            </div>
+                                            <div class="wg-landing-pillar">
+                                                <span class="wg-landing-pillar-num">02</span>
+                                                <div>
+                                                    <span class="wg-landing-pillar-title">مقاسات محسوبة</span>
+                                                    <span class="wg-landing-pillar-desc">توزيع مقاسات عملي يناسب حركة السوق</span>
+                                                </div>
+                                            </div>
+                                            <div class="wg-landing-pillar">
+                                                <span class="wg-landing-pillar-num">03</span>
+                                                <div>
+                                                    <span class="wg-landing-pillar-title">تنفيذ منضبط</span>
+                                                    <span class="wg-landing-pillar-desc">التزام بالمواعيد ووضوح وسهولة في التعامل</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </article>
+
+                                    <article class="wg-landing-card wg-landing-card-ink">
+                                        <div class="wg-landing-card-icon">${WGIcon('calendar', 24, '#FFD700')}</div>
+                                        <div class="wg-landing-stat-num">+15</div>
+                                        <div class="wg-landing-stat-label">عاماً من الخبرة في الصناعة</div>
+                                    </article>
+
+                                    <article class="wg-landing-card wg-landing-card-crimson">
+                                        <div class="wg-landing-card-icon">${WGIcon('check', 24, '#FFD700')}</div>
+                                        <h3>جودة ثابتة</h3>
+                                        <p>خامات مختارة بعناية وإنتاج مضبوط تخرج معه كل دفعة بنفس مستوى الاعتماد.</p>
+                                    </article>
+
+                                    <article class="wg-landing-card wg-landing-bento-wide">
+                                        <div class="wg-landing-card-icon">${WGIcon('shield', 24, 'currentColor')}</div>
+                                        <h3>شراكة تجارية واضحة</h3>
+                                        <p>نوفر أسعاراً مناسبة لتجار الجملة مع التزام بالمواعيد ومرونة في الكميات تساعد على استمرار التعامل بثقة.</p>
+                                        <div class="wg-landing-meta-line">
+                                            <span>شريك تصنيع موثوق</span>
+                                            <span class="wg-landing-size-sep" aria-hidden="true">·</span>
+                                            <span>مورد يعتمد عليه</span>
+                                            <span class="wg-landing-size-sep" aria-hidden="true">·</span>
+                                            <span>مرونة في الكميات</span>
+                                        </div>
+                                    </article>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section id="contact" class="wg-landing-contact">
+                            <div class="wg-landing-container">
+                                <div class="wg-landing-section-head" style="margin-bottom: 0;">
+                                    <div class="wg-landing-gold-rule" style="background-color: #FFD700;" aria-hidden="true"></div>
+                                    <h2 class="wg-landing-section-title" style="color: #FFFFFF;">تواصل معنا</h2>
+                                    <p class="wg-landing-section-sub" style="color: rgba(255,255,255,0.88);">نسعد باستقبال طلبات الجملة والموزعين والاستفسار عن التشكيلات والمقاسات</p>
+                                </div>
+
+                                <div class="wg-landing-contact-grid">
+                                    <a href="${telHref}" class="wg-landing-contact-card">
+                                        <div class="wg-landing-contact-icon">${WGIcon('phone', 26, '#FFD700')}</div>
+                                        <h3 class="wg-landing-contact-label">الهاتف</h3>
+                                        <p class="wg-landing-contact-val" dir="ltr">${escapeHtml(rawPhone)}</p>
+                                    </a>
+
+                                    <a href="${waHref}" target="_blank" rel="noopener noreferrer" class="wg-landing-contact-card">
+                                        <div class="wg-landing-contact-icon">${WGIcon('whatsapp', 26, '#FFD700')}</div>
+                                        <h3 class="wg-landing-contact-label">واتساب</h3>
+                                        <p class="wg-landing-contact-val">تواصل مباشر عبر واتساب</p>
+                                    </a>
+
+                                    <div class="wg-landing-contact-card">
+                                        <div class="wg-landing-contact-icon">${WGIcon('location', 26, '#FFD700')}</div>
+                                        <h3 class="wg-landing-contact-label">الموقع</h3>
+                                        <p class="wg-landing-contact-val">${escapeHtml(appState.companySettings.address)}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+                    </main>
+
+                    <footer class="wg-landing-footer">
+                        <div class="wg-landing-footer-inner">
+                            <p class="wg-landing-footer-copy">${escapeHtml(appState.companySettings.footer)}</p>
+                            <nav class="wg-landing-footer-links" aria-label="روابط التذييل">
+                                <a href="#top" onclick="event.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' });" class="wg-landing-footer-link">الرئيسية</a>
+                                <a href="#products" onclick="event.preventDefault(); document.getElementById('products')?.scrollIntoView({ behavior: 'smooth' });" class="wg-landing-footer-link">المنتجات</a>
+                                <a href="#about" onclick="event.preventDefault(); scrollToAbout();" class="wg-landing-footer-link">من نحن</a>
+                                <a href="#contact" onclick="event.preventDefault(); scrollToContact();" class="wg-landing-footer-link">تواصل معنا</a>
+                            </nav>
                         </div>
                     </footer>
                 </div>`;

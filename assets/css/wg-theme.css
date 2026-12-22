@@ -1702,3 +1702,873 @@ html, body {
     color: var(--wg-text-secondary);
     line-height: 1.35;
 }
+
+/* ============================================================================
+ * Landing Page — Heritage Egyptian Cotton Craftsmanship (DESIGN.md)
+ * Strictly semantic Light / Dark tokens; zero legacy indigo/violet colors.
+ * ============================================================================ */
+.wg-landing {
+    min-height: 100vh;
+    width: 100%;
+    background-color: var(--wg-bg);
+    color: var(--wg-text-primary);
+    font-family: 'Cairo', sans-serif;
+    overflow-x: clip;
+}
+
+/* Top Navigation (3-zone contract) */
+.wg-landing-nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(166, 24, 30, 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid rgba(255, 215, 0, 0.28);
+}
+
+[data-wg-theme="dark"] .wg-landing-nav {
+    background: rgba(27, 25, 24, 0.94);
+    border-bottom-color: rgba(255, 215, 0, 0.2);
+}
+
+.wg-landing-nav-inner {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0.75rem 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2rem;
+}
+
+.wg-landing-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    text-decoration: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.wg-landing-logo-frame {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background-color: #FFFFFF;
+    border: 1.5px solid rgba(255, 215, 0, 0.72);
+    padding: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.wg-landing-logo-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+.wg-landing-brand-name {
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: #FFFFFF;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.wg-landing-nav-links {
+    display: none;
+    align-items: center;
+    gap: 1.75rem;
+}
+
+@media (min-width: 768px) {
+    .wg-landing-nav-links {
+        display: flex;
+    }
+}
+
+.wg-landing-nav-link {
+    position: relative;
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 0.94rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 0.35rem 0;
+    transition: color 0.18s ease;
+}
+
+.wg-landing-nav-link::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    bottom: 0;
+    width: 0;
+    height: 2px;
+    background-color: var(--wg-gold-bright);
+    transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wg-landing-nav-link:hover,
+.wg-landing-nav-link:focus-visible {
+    color: #FFFFFF;
+    outline: none;
+}
+
+.wg-landing-nav-link:hover::after,
+.wg-landing-nav-link:focus-visible::after {
+    width: 100%;
+}
+
+.wg-landing-nav-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42px;
+    padding: 0.5rem 1.2rem;
+    border-radius: 12px;
+    background-color: #FFFFFF;
+    color: #760003;
+    font-size: 0.9rem;
+    font-weight: 800;
+    white-space: nowrap;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 215, 0, 0.45);
+    cursor: pointer;
+    transition: transform 0.18s ease, background-color 0.18s ease;
+}
+
+.wg-landing-nav-cta:hover {
+    background-color: #FFF8DB;
+    transform: translateY(-1px);
+}
+
+[data-wg-theme="dark"] .wg-landing-nav-cta {
+    background-color: #C62828;
+    color: #FFFFFF;
+    border-color: rgba(255, 215, 0, 0.35);
+}
+
+[data-wg-theme="dark"] .wg-landing-nav-cta:hover {
+    background-color: #A6181E;
+}
+
+.wg-landing-mobile-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #FFFFFF;
+    cursor: pointer;
+}
+
+@media (min-width: 768px) {
+    .wg-landing-mobile-btn {
+        display: none;
+    }
+}
+
+.wg-landing-mobile-menu {
+    background-color: var(--wg-surface);
+    border-top: 1px solid var(--wg-outline);
+    border-bottom: 1px solid var(--wg-outline);
+    display: flex;
+    flex-direction: column;
+}
+
+.wg-landing-mobile-link {
+    padding: 0.95rem 1.25rem;
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: var(--wg-text-primary);
+    text-decoration: none;
+    border-bottom: 1px solid var(--wg-outline-variant);
+    transition: background-color 0.15s ease;
+}
+
+.wg-landing-mobile-link:hover {
+    background-color: var(--wg-surface-variant);
+}
+
+/* Hero Section (Full-bleed Heritage Crimson Gradient) */
+.wg-landing-hero {
+    position: relative;
+    background:
+        radial-gradient(circle at 18% 20%, rgba(255, 215, 0, 0.14) 0%, transparent 45%),
+        linear-gradient(140deg, #C81E25 0%, #A6181E 48%, #760003 100%);
+    color: #FFFFFF;
+    padding: 3.5rem 1.25rem 3.25rem;
+    border-bottom: 3px solid rgba(255, 215, 0, 0.55);
+}
+
+@media (min-width: 768px) {
+    .wg-landing-hero {
+        padding: 4.5rem 2rem 4rem;
+    }
+}
+
+.wg-landing-hero-inner {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2.5rem;
+}
+
+.wg-landing-hero-split {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 2rem;
+    align-items: stretch;
+}
+
+@media (min-width: 1024px) {
+    .wg-landing-hero-split {
+        grid-template-columns: 1.35fr 0.65fr;
+        gap: 3rem;
+        align-items: center;
+    }
+}
+
+.wg-landing-kicker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: #FFE47A;
+    margin-bottom: 1rem;
+}
+
+.wg-landing-hero-title {
+    font-size: clamp(2.15rem, 4.2vw, 3.5rem);
+    font-weight: 800;
+    line-height: 1.2;
+    color: #FFFFFF;
+    text-wrap: balance;
+    margin: 0 0 1rem;
+}
+
+.wg-landing-hero-subtitle {
+    font-size: clamp(1rem, 1.4vw, 1.2rem);
+    font-weight: 400;
+    line-height: 1.75;
+    color: rgba(255, 255, 255, 0.92);
+    max-width: 60ch;
+    margin: 0 0 2rem;
+}
+
+.wg-landing-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+}
+
+.wg-landing-cta-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 50px;
+    padding: 0.75rem 1.85rem;
+    border-radius: 14px;
+    background-color: #FFD700;
+    color: #1B1B1D;
+    font-size: 1rem;
+    font-weight: 800;
+    border: none;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+    transition: transform 0.18s ease, background-color 0.18s ease;
+    white-space: nowrap;
+}
+
+.wg-landing-cta-primary:hover {
+    background-color: #FFE47A;
+    transform: translateY(-2px);
+}
+
+.wg-landing-cta-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 50px;
+    padding: 0.75rem 1.35rem;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.1);
+    color: #FFFFFF;
+    font-size: 0.96rem;
+    font-weight: 700;
+    border: 1px solid rgba(255, 255, 255, 0.34);
+    cursor: pointer;
+    transition: background-color 0.18s ease;
+    white-space: nowrap;
+    text-decoration: none;
+}
+
+.wg-landing-cta-ghost:hover {
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+/* Official Logo Showcase Card (DESIGN.md Logo Treatment) */
+.wg-landing-brand-card {
+    background-color: #FFFFFF;
+    border: 1.5px solid rgba(255, 215, 0, 0.78);
+    border-radius: 24px;
+    padding: 1.75rem 1.5rem 1.4rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 0.9rem;
+    box-shadow: 0 18px 40px rgba(27, 27, 29, 0.28);
+}
+
+.wg-landing-brand-card-top {
+    width: 100%;
+    max-width: 196px;
+    aspect-ratio: 1 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wg-landing-brand-card-top img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+.wg-landing-brand-card-caption {
+    width: 100%;
+    padding-top: 0.85rem;
+    border-top: 1px solid #E8DFD5;
+    color: #1B1B1D;
+}
+
+.wg-landing-brand-card-title {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #A6181E;
+    margin: 0;
+}
+
+.wg-landing-brand-card-sub {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #5D5250;
+    margin: 0.25rem 0 0;
+}
+
+/* Full-width KPI Strip below Hero Split */
+.wg-landing-kpi-strip {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.9rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+@media (min-width: 640px) {
+    .wg-landing-kpi-strip {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
+    }
+}
+
+.wg-landing-kpi-item {
+    background: linear-gradient(145deg, rgba(52, 44, 40, 0.72), rgba(27, 25, 24, 0.62));
+    border: 1px solid rgba(255, 215, 0, 0.26);
+    border-radius: 16px;
+    padding: 1rem 1.15rem;
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+}
+
+.wg-landing-kpi-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background-color: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 215, 0, 0.35);
+    color: #FFD700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.wg-landing-kpi-val {
+    font-size: 1.35rem;
+    font-weight: 800;
+    color: #FFFFFF;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+
+.wg-landing-kpi-label {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.82);
+    margin-top: 0.15rem;
+}
+
+/* Shared Section Container */
+.wg-landing-section {
+    padding: 4rem 1.25rem;
+}
+
+@media (min-width: 768px) {
+    .wg-landing-section {
+        padding: 5rem 2rem;
+    }
+}
+
+.wg-landing-section-alt {
+    background-color: var(--wg-surface-variant);
+    border-top: 1px solid var(--wg-outline-variant);
+    border-bottom: 1px solid var(--wg-outline-variant);
+}
+
+.wg-landing-container {
+    max-width: 1200px;
+    margin: 0 auto;
+}
+
+.wg-landing-section-head {
+    text-align: center;
+    max-width: 680px;
+    margin: 0 auto 2.75rem;
+}
+
+.wg-landing-gold-rule {
+    width: 52px;
+    height: 3px;
+    border-radius: 999px;
+    background-color: var(--wg-gold);
+    margin: 0 auto 1rem;
+}
+
+.wg-landing-section-title {
+    font-size: clamp(1.75rem, 3vw, 2.5rem);
+    font-weight: 800;
+    color: var(--wg-text-primary);
+    line-height: 1.25;
+    text-wrap: balance;
+    margin: 0 0 0.75rem;
+}
+
+.wg-landing-section-sub {
+    font-size: 1rem;
+    line-height: 1.75;
+    color: var(--wg-text-secondary);
+    margin: 0;
+}
+
+/* Products Grid (Balanced 3×2 desktop) */
+.wg-landing-products-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+}
+
+@media (min-width: 640px) {
+    .wg-landing-products-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1024px) {
+    .wg-landing-products-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1.5rem;
+    }
+}
+
+.wg-landing-product-card {
+    background-color: var(--wg-surface);
+    border: 1px solid var(--wg-outline);
+    border-radius: 20px;
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    box-shadow: var(--wg-card-shadow);
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+}
+
+.wg-landing-product-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--wg-crimson-border);
+}
+
+.wg-landing-product-media {
+    width: 100%;
+    height: 200px;
+    border-radius: 12px;
+    background-color: #FFFFFF;
+    border: 1px solid var(--wg-outline-variant);
+    padding: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wg-landing-product-media img {
+    width: auto !important;
+    height: auto !important;
+    max-width: 100%;
+    max-height: 170px;
+    object-fit: contain;
+    display: block;
+}
+
+.wg-landing-product-title {
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: var(--wg-text-primary);
+    margin: 0;
+}
+
+.wg-landing-product-meta {
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--wg-outline-variant);
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.wg-landing-product-meta-label {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--wg-text-secondary);
+}
+
+.wg-landing-size-line {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--wg-text-primary);
+    line-height: 1.65;
+    font-variant-numeric: tabular-nums;
+}
+
+.wg-landing-size-sep {
+    color: var(--wg-outline-strong);
+    margin: 0 0.25rem;
+}
+
+.wg-landing-size-more {
+    color: var(--wg-crimson);
+    font-weight: 800;
+}
+
+/* About Asymmetric Bento Grid (Heritage Crimson + Ink Charcoal + Surface) */
+.wg-landing-bento {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+}
+
+@media (min-width: 768px) {
+    .wg-landing-bento {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1024px) {
+    .wg-landing-bento {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 1.5rem;
+    }
+
+    .wg-landing-bento-lead {
+        grid-column: span 2;
+        grid-row: span 2;
+    }
+
+    .wg-landing-bento-wide {
+        grid-column: span 2;
+    }
+}
+
+.wg-landing-card {
+    background-color: var(--wg-surface);
+    border: 1px solid var(--wg-outline);
+    border-radius: 20px;
+    padding: 1.75rem;
+    box-shadow: var(--wg-card-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.wg-landing-card-ink {
+    background: linear-gradient(145deg, #342C28 0%, #1B1918 100%);
+    border: 1px solid rgba(255, 215, 0, 0.25);
+    color: #FFFFFF;
+}
+
+.wg-landing-card-crimson {
+    background: linear-gradient(145deg, #C81E25 0%, #760003 100%);
+    border: 1px solid rgba(255, 215, 0, 0.35);
+    color: #FFFFFF;
+}
+
+.wg-landing-card-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background-color: var(--wg-crimson-soft);
+    border: 1px solid var(--wg-crimson-border);
+    color: var(--wg-crimson);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.wg-landing-card-ink .wg-landing-card-icon,
+.wg-landing-card-crimson .wg-landing-card-icon {
+    background-color: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 215, 0, 0.42);
+    color: #FFD700;
+}
+
+.wg-landing-card h3 {
+    font-size: 1.25rem;
+    font-weight: 800;
+    margin: 0;
+    color: var(--wg-text-primary);
+}
+
+.wg-landing-card p {
+    font-size: 0.96rem;
+    line-height: 1.75;
+    margin: 0;
+    color: var(--wg-text-secondary);
+}
+
+.wg-landing-card-ink h3,
+.wg-landing-card-crimson h3 {
+    color: #FFFFFF;
+}
+
+.wg-landing-card-ink p,
+.wg-landing-card-crimson p {
+    color: rgba(255, 255, 255, 0.88);
+}
+
+.wg-landing-stat-num {
+    font-size: 2.75rem;
+    font-weight: 800;
+    line-height: 1;
+    color: #FFFFFF;
+    font-variant-numeric: tabular-nums;
+}
+
+.wg-landing-stat-label {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.84);
+}
+
+.wg-landing-pillars {
+    display: flex;
+    flex-direction: column;
+    margin-top: 0.25rem;
+    border-top: 1px solid var(--wg-outline-variant);
+}
+
+.wg-landing-pillar {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.9rem;
+    padding: 0.95rem 0;
+    border-bottom: 1px solid var(--wg-outline-variant);
+}
+
+.wg-landing-pillar:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+
+.wg-landing-pillar-num {
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: var(--wg-crimson);
+    font-variant-numeric: tabular-nums;
+    padding-top: 0.2rem;
+    flex-shrink: 0;
+}
+
+.wg-landing-pillar-title {
+    display: block;
+    font-size: 0.98rem;
+    font-weight: 800;
+    color: var(--wg-text-primary);
+    margin-bottom: 0.15rem;
+}
+
+.wg-landing-pillar-desc {
+    display: block;
+    font-size: 0.9rem;
+    color: var(--wg-text-secondary);
+    line-height: 1.6;
+}
+
+.wg-landing-meta-line {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--wg-text-secondary);
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--wg-outline-variant);
+}
+
+/* Contact Section (Heritage Crimson Deep Gradient) */
+.wg-landing-contact {
+    background:
+        radial-gradient(circle at 82% 18%, rgba(255, 215, 0, 0.14) 0%, transparent 45%),
+        linear-gradient(145deg, #A6181E 0%, #760003 100%);
+    color: #FFFFFF;
+    padding: 4.5rem 1.25rem;
+}
+
+.wg-landing-contact-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+    margin-top: 2.25rem;
+}
+
+@media (min-width: 768px) {
+    .wg-landing-contact-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1.5rem;
+    }
+}
+
+.wg-landing-contact-card {
+    background: linear-gradient(145deg, rgba(52, 44, 40, 0.65), rgba(27, 25, 24, 0.55));
+    border: 1px solid rgba(255, 215, 0, 0.28);
+    border-radius: 20px;
+    padding: 1.75rem 1.5rem;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.65rem;
+    text-decoration: none;
+    color: #FFFFFF;
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+}
+
+a.wg-landing-contact-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255, 215, 0, 0.68);
+}
+
+.wg-landing-contact-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 215, 0, 0.42);
+    color: #FFD700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 0.25rem;
+}
+
+.wg-landing-contact-label {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #FFFFFF;
+    margin: 0;
+}
+
+.wg-landing-contact-val {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.92);
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Footer (Quiet Ink Charcoal) */
+.wg-landing-footer {
+    background-color: #1B1918;
+    color: #F5F0EB;
+    border-top: 1px solid rgba(255, 215, 0, 0.24);
+    padding: 2rem 1.25rem;
+}
+
+.wg-landing-footer-inner {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    text-align: center;
+}
+
+@media (min-width: 768px) {
+    .wg-landing-footer-inner {
+        flex-direction: row;
+        text-align: start;
+    }
+}
+
+.wg-landing-footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 1.25rem;
+}
+
+.wg-landing-footer-link {
+    color: #B8ADA5;
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: color 0.15s ease;
+}
+
+.wg-landing-footer-link:hover {
+    color: #FFD700;
+}
+
+.wg-landing-footer-copy {
+    font-size: 0.88rem;
+    color: #B8ADA5;
+    margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wg-landing-cta-primary,
+    .wg-landing-nav-cta,
+    .wg-landing-product-card,
+    .wg-landing-contact-card,
+    .wg-landing-nav-link::after {
+        transition: none !important;
+        transform: none !important;
+    }
+}
+
