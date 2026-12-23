@@ -193,11 +193,12 @@ These are architectural constraints of a client-side application with optional s
 ## Round 5 — Cloud Firestore Migration, Rules Parity & CSP Hardening
 
 ### 1. Owner-Scoped Cloud Firestore (`firestore.rules`, `firebase-blueprint.json`, `assets/js/wg-firebase.js`)
-- **Change:** Migrated application persistence from Google Drive flat JSON sync to modular Firebase Web SDK **v13.5.1** (`firebase-app.js`, `firebase-auth.js`, `firebase-firestore.js`) with multi-tab IndexedDB offline persistence against named database `ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`.
+- **Change:** Migrated application persistence from Google Drive flat JSON sync to modular Firebase Web SDK **v13.5.1** (`firebase-app.js`, `firebase-auth.js`, `firebase-firestore.js`) with multi-tab IndexedDB offline persistence (`experimentalAutoDetectLongPolling: true`) against named database `ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`.
 - **Security Controls:**
   - Strict owner isolation (`isOwner(userId)`) under `/users/{uid}/...` across all 7 collections (`pricingModels`, `bills`, `customers`, `settings`, `fabricProfiles`, `sewingProfiles`, `costingEntries`), aligned verbatim with the Android app's live `firestore.rules`.
   - Document IDs are sanitized (`^[a-zA-Z0-9_\-]+$`), timestamps enforce `createdAt`/`updatedAt <= request.time`, numeric fields and string lengths are bounded client-side before write to match rule invariants (`exportFontSize` as string, integer `sizes`, `billTotal >= 0`, `costingEntries` without unallowlisted fields).
   - `server.js` injects public Firebase Web identifiers into `window.__WG_FIREBASE_CONFIG__` on `index.html` and serves `/api/firebase-config` with `Cache-Control: no-store`, while `wg-firebase.js` falls back cleanly to `DEFAULT_FIREBASE_CONFIG` on static hosts so `.env.example` stays secret-free and `/api/firebase-config` 404s are eliminated.
+  - `testConnection()` checks `navigator.onLine`, retries transient offline handshakes once to allow long-polling auto-detection, and re-checks on the `online` event without reporting false configuration errors for valid configs.
   - Google Drive OAuth access tokens (`drive.file` for one-way JSON backup only) are never persisted to `localStorage` and are revoked on sign-out.
 
 ### 2. Content Security Policy Update & Popup Sign-In Hardening (`index.html`, `assets/js/wg-firebase.js`)

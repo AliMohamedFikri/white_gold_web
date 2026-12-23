@@ -53,10 +53,10 @@ The landing page is the first thing visitors see. It is fully public — no logi
 ### 2. Authentication & Session Recovery
 
 - **Google Sign-In** via **Firebase Authentication** (`signInWithPopup` invoked synchronously inside the click gesture with in-flight deduplication and non-error recovery if the popup is closed or blocked, SDK `v13.5.1` ESM)
-- **Session persistence** — handled natively by Firebase Auth (`onAuthStateChanged`) plus Cloud Firestore multi-tab IndexedDB persistence against named database `ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`
+- **Session persistence** — handled natively by Firebase Auth (`onAuthStateChanged`) plus Cloud Firestore multi-tab IndexedDB persistence (`experimentalAutoDetectLongPolling: true`) against named database `ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`
 - **Silent session restore** — returning admins automatically restore their Firebase session without redundant popups; CSP permits `gstatic.com`, `firebaseapp.com`, and `firestore.googleapis.com`
 - **On-demand Google Drive OAuth** — Drive tokens are requested only when clicking **"نسخ احتياطي إلى Drive"** and kept in memory only (revoked on logout)
-- **Graceful fallback & Preview Mode** — preview/offline inspection runs in local sample/fallback mode; if Firebase is still initializing or blocked, clear inline recovery controls appear without discarding unsaved UI state
+- **Graceful fallback & Preview Mode** — preview/offline inspection runs in local sample/fallback mode; transient offline checks auto-retry (`online` listener + long-polling fallback) without emitting false Firebase configuration errors, and clear inline recovery controls appear without discarding unsaved UI state
 - **Logout** with Firebase `signOut`, Google token revocation, and in-memory state cleanup
 - **Inactivity timeout** — 30-minute timer dispatches a `CustomEvent` (`securitySessionTimeout`) for clean logout
 - **Real-time sync indicator** showing Cloud Firestore live sync vs. local mode

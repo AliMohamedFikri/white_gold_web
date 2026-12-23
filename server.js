@@ -40,6 +40,11 @@ app.use(
   express.static(ROOT_DIR, {
     dotfiles: 'ignore',
     index: false,
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.js') || filePath.endsWith('.css')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    },
   })
 );
 

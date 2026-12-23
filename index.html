@@ -64,7 +64,7 @@
         Loaded gracefully — if missing, the app falls back to SVG asset. -->
     <script src="bill_templates/logo_data_uri.js" onerror="void(0)"></script>
     <script src="assets/icons.js" onerror="void(0)"></script>
-    <script src="assets/js/wg-engine.js"></script>
+    <script src="assets/js/wg-engine.js?v=20261223a"></script>
     <script src="Security%20guide/security-module.js" onerror="void(0)"></script>
 
     <style>
@@ -2847,7 +2847,7 @@
             if (!window.billTemplateRegistry[resolvedVersion]) {
                 await new Promise((resolve, reject) => {
                     const script = document.createElement('script');
-                    script.src = `${versionFile}?v=${encodeURIComponent(resolvedVersion)}`;
+                    script.src = `${versionFile}?v=${encodeURIComponent(resolvedVersion)}-20261223a`;
                     script.async = true;
                     script.onload = resolve;
                     script.onerror = reject;
@@ -9495,7 +9495,7 @@
             }
         });
     </script>
-    <script src="assets/js/wg-views.js"></script>
+    <script src="assets/js/wg-views.js?v=20261223a"></script>
     <script>
         window.appState = appState;
         window.GOOGLE_CLIENT_ID = GOOGLE_CLIENT_ID;
@@ -9507,7 +9507,7 @@
         window.showToast = showToast;
         init();
     </script>
-    <script type="module" src="assets/js/wg-firebase.js" onerror="window.__wgFirebaseLoadError = 'تعذر تحميل ملف Firebase — يرجى تحديث الصفحة';"></script>
+    <script type="module" src="assets/js/wg-firebase.js?v=20261223b" onerror="window.__wgFirebaseLoadError = 'تعذر تحميل ملف Firebase — يرجى تحديث الصفحة';"></script>
 </body>
 
 </html>

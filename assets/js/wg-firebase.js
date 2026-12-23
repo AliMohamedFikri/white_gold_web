@@ -739,20 +739,34 @@ async function ensureInitialized() {
         _googleProvider.setCustomParameters({ prompt: 'select_account' });
 
         // CRITICAL: explicitly pass the Android named database ID with multi-tab offline persistence
+        // and experimentalAutoDetectLongPolling so restricted networks/proxies fall back cleanly.
         try {
             _db = initializeFirestore(_app, {
                 localCache: persistentLocalCache({
                     tabManager: persistentMultipleTabManager(),
                 }),
+                experimentalAutoDetectLongPolling: true,
             }, cfg.firestoreDatabaseId);
         } catch (persistErr) {
             console.warn('[WGFirebase] Persistent cache fallback:', persistErr);
-            _db = getFirestore(_app, cfg.firestoreDatabaseId);
+            try {
+                _db = initializeFirestore(_app, {
+                    experimentalAutoDetectLongPolling: true,
+                }, cfg.firestoreDatabaseId);
+            } catch {
+                _db = getFirestore(_app, cfg.firestoreDatabaseId);
+            }
         }
 
         _status.ready = true;
         // Run reachability check without blocking auth/popup user gesture
         testConnection().catch(() => {});
+        if (typeof window !== 'undefined' && !window.__wgOnlineListenerAttached) {
+            window.__wgOnlineListenerAttached = true;
+            window.addEventListener('online', () => {
+                if (_db) testConnection().catch(() => {});
+            });
+        }
 
         // Listen for auth state restoration
         onAuthStateChanged(_auth, (user) => {
@@ -774,15 +788,62 @@ async function ensureInitialized() {
     return _initPromise;
 }
 
+function isOfflineReachabilityError(error) {
+    if (!error) return false;
+    const msg = error instanceof Error ? error.message : String(error);
+    const code = typeof error === 'object' ? String(error.code || '') : '';
+    return code === 'unavailable' || msg.includes('the client is offline');
+}
+
+function hasValidFirebaseConfig(cfg) {
+    return Boolean(
+        cfg &&
+        cfg.apiKey &&
+        cfg.projectId &&
+        cfg.projectId !== 'remixed-project-id' &&
+        cfg.firestoreDatabaseId
+    );
+}
+
 async function testConnection() {
-    try {
-        await getDocFromServer(doc(_db, 'test', 'connection'));
-    } catch (error) {
-        if (error instanceof Error && error.message.includes('the client is offline')) {
-            console.error('Please check your Firebase configuration.');
-            _status.error = error.message;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        _status.error = 'offline';
+        return;
+    }
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            await getDocFromServer(doc(_db, 'test', 'connection'));
+            _status.error = '';
+            return;
+        } catch (error) {
+            const code = typeof error === 'object' && error ? String(error.code || '') : '';
+            // permission-denied on default-deny test doc confirms server reachability
+            if (code === 'permission-denied') {
+                _status.error = '';
+                return;
+            }
+            if (isOfflineReachabilityError(error)) {
+                if (attempt === 0) {
+                    // Allow experimentalAutoDetectLongPolling time to fall back from WebChannel
+                    await new Promise((resolve) => setTimeout(resolve, 1500));
+                    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                        _status.error = 'offline';
+                        return;
+                    }
+                    continue;
+                }
+                const errMsg = error instanceof Error ? error.message : String(error);
+                _status.error = errMsg;
+                if (!hasValidFirebaseConfig(_config)) {
+                    console.error('Please check your Firebase configuration.');
+                } else {
+                    console.warn('[WGFirebase] Firestore server currently unreachable (offline mode active):', errMsg);
+                }
+                return;
+            }
+            return;
         }
-        // permission-denied on default-deny test doc is expected and confirms server reachability
     }
 }
 
