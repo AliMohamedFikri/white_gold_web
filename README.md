@@ -23,10 +23,11 @@ The entire interface is fully RTL (right-to-left) and runs from `index.html` wit
 | Frontend | HTML5, CSS3, Vanilla JavaScript (`index.html`) |
 | Styling | Precompiled Tailwind CSS (`assets/css/tailwind.css`), Custom CSS (Glassmorphism, Mesh gradients, Animations) |
 | Icons | Centralized inline SVG icon library (`assets/icons.js` — `WGIcon`) |
-| Server / Static Host | Express static server (`server.js` on port `3000`) or GitHub Pages (static) |
-| Cloud Storage | Google Drive API v3 |
-| Local Storage | `localStorage` (automatic fallback + user preferences) |
-| Auth | Google Identity Services (GIS) — OAuth 2.0 token flow |
+| Server / Static Host | Express server (`server.js` on port `3000`, serving `/api/firebase-config`) |
+| Real-Time Cloud DB | Cloud Firestore (named DB `ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`, offline persistence enabled) |
+| One-Way Cloud Backup | Google Drive API v3 (optional one-way JSON backup upload only) |
+| Local Storage | `localStorage` / IndexedDB (Firebase persistent local cache + preview fallback) |
+| Auth | Firebase Authentication (`signInWithPopup` via Google, SDK `v13.5.1` ESM) |
 | Model PNG Export | Direct HTML5 `<canvas>` Renderer (`drawModelToCanvas`) |
 | Bill PNG Export | `html2canvas` (lazy-loaded + preloaded in background on Bill View) |
 | Bill PDF Export | `html2pdf.js` (lazy-loaded) |
@@ -179,13 +180,19 @@ Security has been hardened across multiple rounds of work (see `SECURITY.md` for
 ```
 white_gold_web/
 ├── index.html                              # Main SPA entry point (UI + application logic)
-├── server.js                               # Lightweight Express static server (port 3000)
+├── server.js                               # Express server (port 3000 + /api/firebase-config)
 ├── package.json                            # Dependencies and npm scripts (start, dev, build, lint)
+├── firebase-blueprint.json                 # Firestore collections schema blueprint
+├── firestore.rules                         # Cloud Firestore security rules parity with Android
 ├── tailwind.config.js                      # Tailwind CSS build configuration
 ├── tailwind.input.css                      # Tailwind CSS entry file
 ├── README.md                               # Project documentation
 ├── SECURITY.md                             # Security audit and hardening report
 ├── assets/
+│   ├── js/
+│   │   ├── wg-engine.js                    # Pricing/costing & session calculation engine
+│   │   ├── wg-views.js                     # Unified Arabic RTL dashboard & modal views
+│   │   └── wg-firebase.js                  # Modular Firebase v13.5.1 Auth & Firestore adapter
 │   ├── Logo white gold-Final-2.svg         # Default company logo
 │   ├── og-preview.png                      # Open Graph share image
 │   ├── icons.js                            # SVG icon helper library (WGIcon)
@@ -295,8 +302,8 @@ Custom items with a negative unit price represent discounts; for example, `{ "n"
 | `html2pdf.js` | Invoice PDF generation | CDN (lazy + SRI) |
 | `html2canvas` | Invoice PNG capture | CDN (lazy + preloaded on Bill View) |
 | SheetJS (`xlsx`) | Excel import/export | CDN (lazy + SRI) |
-| Google Identity Services | OAuth 2.0 authentication | CDN (`async defer`) |
-| Google Drive API v3 | Cloud storage | Fetched directly |
+| Firebase Auth & Firestore | Real-time Android/Web sync & Google Sign-In (`assets/js/wg-firebase.js`) | Official gstatic CDN ESM (`v13.5.1`) |
+| Google Drive API v3 | Optional one-way JSON backup upload | GIS on-demand token (`drive.file`) |
 | Cairo Font | Arabic typography | Google Fonts |
 
 ---

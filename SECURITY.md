@@ -190,12 +190,24 @@ These are architectural constraints of a client-side application with optional s
 
 ---
 
-## Google Cloud Console Checklist
+## Round 5 — Cloud Firestore Migration, Rules Parity & CSP Hardening
 
-Ensure your OAuth 2.0 Client ID in Google Cloud Console is configured as follows:
+### 1. Owner-Scoped Cloud Firestore (`firestore.rules`, `firebase-blueprint.json`, `assets/js/wg-firebase.js`)
+- **Change:** Migrated application persistence from Google Drive flat JSON sync to modular Firebase Web SDK **v13.5.1** (`firebase-app.js`, `firebase-auth.js`, `firebase-firestore.js`) with multi-tab IndexedDB offline persistence against named database `ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`.
+- **Security Controls:**
+  - Strict owner isolation (`isOwner(userId)`) under `/users/{uid}/...` across all 7 collections (`pricingModels`, `bills`, `customers`, `settings`, `fabricProfiles`, `sewingProfiles`, `costingEntries`), aligned verbatim with the Android app's live `firestore.rules`.
+  - Document IDs are sanitized (`^[a-zA-Z0-9_\-]+$`), timestamps enforce `createdAt`/`updatedAt <= request.time`, numeric fields and string lengths are bounded client-side before write to match rule invariants (`exportFontSize` as string, integer `sizes`, `billTotal >= 0`, `costingEntries` without unallowlisted fields).
+  - `/api/firebase-config` in `server.js` serves only non-secret public Firebase Web identifiers with `Cache-Control: no-store` and `.env.example` stays secret-free.
+  - Google Drive OAuth access tokens (`drive.file` for one-way JSON backup only) are never persisted to `localStorage` and are revoked on sign-out.
 
-- **Authorized JavaScript origins:** `https://YOUR_USERNAME.github.io` (plus your deployed/dev origin when testing)
-- **Authorized redirect URIs:** `https://YOUR_USERNAME.github.io/YOUR_REPO`
-- Remove unused development origins when shipping purely to production
+### 2. Content Security Policy Update for Firebase ESM (`index.html`)
+- **Fix:** Updated CSP `script-src`, `connect-src`, and `frame-src` to permit `https://www.gstatic.com`, `https://firestore.googleapis.com`, `wss://firestore.googleapis.com`, `https://identitytoolkit.googleapis.com`, `https://securetoken.googleapis.com`, `https://firebaseinstallations.googleapis.com`, and `https://white-gold-494421.firebaseapp.com` (`https://*.firebaseapp.com`) so Firebase Auth popup and Firestore real-time streams execute cleanly without CSP blocks.
+- Added graceful readiness waiting (`waitForWGFirebase`) and load-error surfacing in `signInWithGoogle()`.
 
-This prevents unauthorized websites from initiating an OAuth flow on behalf of your application.
+---
+
+## Google Cloud & Firebase Console Checklist
+
+- **Authentication → Authorized Domains:** Include `localhost`, `whitegold.page`, and your AI Studio dev/shared origins.
+- **API Key Restrictions:** Restrict the browser Firebase API key to approved HTTP referrers in Google Cloud Console.
+- **Firestore Rules:** Keep `firestore.rules` synchronized with the Android ruleset for database `ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`.

@@ -10,7 +10,7 @@
     <!-- Security Headers (HARDENED) -->
     <!-- Tailwind is precompiled locally for production performance, so the page no longer needs the runtime CDN compiler. -->
     <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://accounts.google.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https: blob:; connect-src 'self' https://cdnjs.cloudflare.com https://accounts.google.com https://www.googleapis.com https://drive.google.com https://unpkg.com https://open.er-api.com https://api.frankfurter.dev https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://*.currency-api.pages.dev; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self';">
+        content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://accounts.google.com https://apis.google.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https: blob:; connect-src 'self' https://www.gstatic.com https://firestore.googleapis.com wss://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebaseinstallations.googleapis.com https://white-gold-494421.firebaseapp.com https://*.googleapis.com https://cdnjs.cloudflare.com https://accounts.google.com https://www.googleapis.com https://drive.google.com https://unpkg.com https://open.er-api.com https://api.frankfurter.dev https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://*.currency-api.pages.dev; frame-src 'self' https://accounts.google.com https://white-gold-494421.firebaseapp.com https://*.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self';">
     <meta http-equiv="X-Content-Type-Options" content="nosniff">
     <!-- X-Frame-Options removed: cannot be set via <meta> tag, only via HTTP response header. -->
     <!-- Add this header on your server: X-Frame-Options: DENY -->
@@ -3873,11 +3873,39 @@
         }
         window.fetchGoogleDriveProfile = fetchGoogleDriveProfile;
 
+        async function waitForWGFirebase(timeoutMs = 5000) {
+            if (window.WGFirebase?.signInWithGoogle) return window.WGFirebase;
+            if (window.__wgFirebaseLoadError) return null;
+            return new Promise((resolve) => {
+                let done = false;
+                const finish = (val) => {
+                    if (done) return;
+                    done = true;
+                    window.removeEventListener('wg-firebase-ready', onReady);
+                    clearInterval(poll);
+                    clearTimeout(timer);
+                    resolve(val);
+                };
+                const onReady = () => finish(window.WGFirebase || null);
+                window.addEventListener('wg-firebase-ready', onReady);
+                const poll = setInterval(() => {
+                    if (window.WGFirebase?.signInWithGoogle) finish(window.WGFirebase);
+                    else if (window.__wgFirebaseLoadError) finish(null);
+                }, 100);
+                const timer = setTimeout(() => finish(window.WGFirebase || null), timeoutMs);
+            });
+        }
+
         async function signInWithGoogle() {
             if (window.WGFirebase?.signInWithGoogle) {
                 return window.WGFirebase.signInWithGoogle();
             }
-            showToast('جاري تجهيز خدمة Firebase... يرجى المحاولة بعد لحظة', 'info');
+            const fb = await waitForWGFirebase(5000);
+            if (fb?.signInWithGoogle) {
+                return fb.signInWithGoogle();
+            }
+            const errMsg = window.__wgFirebaseLoadError || window.WGFirebaseStatus?.error || 'تعذر تحميل خدمة Firebase — تأكد من الاتصال بالإنترنت وأعد المحاولة';
+            showToast(errMsg, 'error');
         }
 
         async function tryRestoreSession() {
@@ -9379,7 +9407,7 @@
         window.showToast = showToast;
         init();
     </script>
-    <script type="module" src="assets/js/wg-firebase.js"></script>
+    <script type="module" src="assets/js/wg-firebase.js" onerror="window.__wgFirebaseLoadError = 'تعذر تحميل ملف Firebase — يرجى تحديث الصفحة';"></script>
 </body>
 
 </html>

@@ -732,7 +732,8 @@ async function ensureInitialized() {
         }
 
         _status.ready = true;
-        await testConnection();
+        // Run reachability check without blocking auth/popup user gesture
+        testConnection().catch(() => {});
 
         // Listen for auth state restoration
         onAuthStateChanged(_auth, (user) => {
@@ -1344,8 +1345,8 @@ async function handleAuthenticatedUser(user) {
 
 async function signInWithGoogle() {
     await ensureInitialized();
-    if (typeof window.showLoadingScreen === 'function') window.showLoadingScreen();
     if (typeof window.setLoading === 'function') window.setLoading('login', true);
+    if (typeof window.render === 'function') window.render();
     try {
         const cred = await signInWithPopup(_auth, _googleProvider);
         if (cred?.user) {
@@ -1368,6 +1369,7 @@ async function signInWithGoogle() {
     } finally {
         if (typeof window.setLoading === 'function') window.setLoading('login', false);
         if (typeof window.hideLoadingScreen === 'function') window.hideLoadingScreen();
+        if (typeof window.render === 'function') window.render();
     }
 }
 
@@ -1538,6 +1540,7 @@ window.WGFirebase = {
 
 // Boot eagerly in browser so Auth restores seamlessly across page refreshes
 if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('wg-firebase-ready'));
     ensureInitialized().catch((err) => {
         console.error('[WGFirebase] Boot error:', err);
         _status.error = err?.message || String(err);
