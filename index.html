@@ -56,7 +56,7 @@
 
     <!-- Precompiled Tailwind utilities -->
     <link rel="stylesheet" href="assets/css/tailwind.css">
-    <link rel="stylesheet" href="assets/css/wg-theme.css">
+    <link rel="stylesheet" href="assets/css/wg-theme.css?v=20261223e">
     <!-- NOTE: SRI removed from Google GSI — accounts.google.com does not serve CORS headers,
         so integrity+crossorigin attributes block loading entirely.
     <script src="https://accounts.google.com/gsi/client" async defer></script> -->
@@ -4037,8 +4037,15 @@
         }
 
         async function logout() {
+            if (window.wgUi?.isLocalMode && typeof window.wgViews?.requestExitLocalMode === 'function') {
+                window.wgViews.requestExitLocalMode();
+                return;
+            }
             if (window.WGFirebase?.signOut) {
                 await window.WGFirebase.signOut();
+            }
+            if (window.WGLocalDB?.setLocalModeActive) {
+                window.WGLocalDB.setLocalModeActive(false);
             }
             googleAccessToken = null;
             driveFileId = null;
@@ -4046,10 +4053,14 @@
             appState.storageMode = 'local';
             appState.isAuthenticated = false;
             appState.currentUser = null;
-            appState.currentView = 'landing';
+            appState.currentView = 'login';
             authManager.clearSession();
             window.WGEngine?.SessionManager?.clear?.();
-            if (window.wgUi) window.wgUi.isPreviewMode = false;
+            if (window.wgUi) {
+                window.wgUi.isPreviewMode = false;
+                window.wgUi.isLocalMode = false;
+                window.wgUi.localMeta = null;
+            }
             window.AuthManager?.clearUser?.();
             window.dataSdk = null;
             render();
@@ -7068,7 +7079,7 @@
             const phoneDigits = rawPhone.replace(/[^0-9]/g, '');
             const telHref = phoneDigits ? `tel:${phoneDigits}` : '#contact';
             const waHref = phoneDigits ? `https://wa.me/${phoneDigits}` : '#contact';
-            const adminLabel = appState.isAuthenticated ? 'لوحة التحكم' : 'دخول الإدارة';
+            const adminLabel = appState.isAuthenticated ? 'لوحة التحكم' : 'الإدارة';
 
             return `
                 <div class="wg-landing">
@@ -9163,60 +9174,34 @@
 
         async function storageExportJSON() {
             try {
-                const data = await loadStorageRawData();
-                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const isLocal = Boolean(window.wgUi?.isLocalMode || appState.storageMode === 'local');
+                const raw = isLocal && window.WGLocalDB?.loadRecords
+                    ? await window.WGLocalDB.loadRecords()
+                    : await loadStorageRawData();
+                const envelope = window.WGLocalDB?.buildExportEnvelope
+                    ? window.WGLocalDB.buildExportEnvelope(raw, isLocal ? 'local' : 'firebase')
+                    : { schemaVersion: 1, app: 'white-gold', exportedAt: new Date().toISOString(), source: isLocal ? 'local' : 'firebase', data: raw };
+                const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json' });
                 const url = URL.createObjectURL(blob);
-                const a = document.createElement('a'); a.href = url; a.download = 'white_gold_app_data_backup.json';
-                a.click(); URL.revokeObjectURL(url);
-                showToast('تم تصدير البيانات بنجاح', 'success');
-            } catch (e) { console.error('Export failed:', e); showToast('فشل تصدير البيانات', 'error'); }
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = isLocal ? 'white_gold_local_backup_v1.json' : 'white_gold_account_backup_v1.json';
+                a.click();
+                URL.revokeObjectURL(url);
+                if (isLocal && window.WGLocalDB?.markExported) {
+                    await window.WGLocalDB.markExported();
+                    if (window.wgViews?.refreshLocalSummary) await window.wgViews.refreshLocalSummary();
+                }
+                showToast('تم تصدير ملف JSON (schemaVersion: 1) بنجاح', 'success');
+                render();
+            } catch (e) {
+                console.error('Export failed:', e);
+                showToast('فشل تصدير البيانات', 'error');
+            }
         }
 
         async function storageImportJSON() {
-            const input = document.createElement('input');
-            input.type = 'file';
-            input.accept = '.json';
-            input.onchange = async (e) => {
-                const file = e.target.files[0];
-                if (!file) return;
-                try {
-                    const text = await file.text();
-                    const data = JSON.parse(text);
-                    if (!Array.isArray(data)) {
-                        showToast('ملف JSON غير صالح — يجب أن يكون مصفوفة', 'error');
-                        return;
-                    }
-                    // When connected to Cloud Firestore, open the safe preview & timestamp-aware merge modal
-                    if (appState.storageMode === 'firestore' && window.WGFirebase?.importBackupJson) {
-                        setLoading('storageImport', true);
-                        render();
-                        const preview = await window.WGFirebase.importBackupJson(data, { dryRun: true });
-                        window.wgUi.backupImportModal = {
-                            fileName: file.name,
-                            rawData: data,
-                            preview,
-                            committing: false
-                        };
-                        setLoading('storageImport', false);
-                        render();
-                        return;
-                    }
-                    // Local offline fallback (never touches Firestore)
-                    setLoading('storageImport', true);
-                    await window.dataSdk.writeRawData(data);
-                    _storageRawData = data;
-                    _storageExpandedItem = null;
-                    showToast('تم استيراد البيانات محلياً بنجاح', 'success');
-                    render();
-                } catch (err) {
-                    console.error('Import failed:', err);
-                    showToast(err?.message || 'فشل استيراد البيانات — تأكد من صحة الملف', 'error');
-                } finally {
-                    setLoading('storageImport', false);
-                    render();
-                }
-            };
-            input.click();
+            showToast('الاستيراد المباشر متاح فقط من شاشة الدخول ضمن الوضع المحلي (IndexedDB)', 'info');
         }
 
         function renderStorage() {
@@ -9370,135 +9355,264 @@
                 </div>`;
         }
 
+        const MODEL_THEME_KEYS = ['A', 'B', 'C', 'D', 'DEFAULT'];
+        const MODEL_THEME_LIGHT_ACCENTS = ['#FFED59','#FFD9C2','#FFF3C3','#F7CAAC','#FBE4D5','#E2EFD9','#C5E0B3','#B4C6E7','#D9E2F3'];
+        const MODEL_THEME_FIELDS = [
+            { prop: 'header', label: 'شريط العنوان', fallback: '#118EFF' },
+            { prop: 'accent', label: 'لون التمييز', fallback: '#FF6B35' },
+            { prop: 'tagColor', label: 'لون وسم المقاس', fallback: '#9A3412' },
+            { prop: 'row1', label: 'صف فردي', fallback: '#FFF3C3' },
+            { prop: 'row2', label: 'صف زوجي', fallback: '#FFD9C2' },
+            { prop: 'text', label: 'لون الأرقام', fallback: '#000000' }
+        ];
+
+        function normalizeHexColor(raw) {
+            let s = String(raw || '').trim().toUpperCase();
+            if (!s) return null;
+            if (!s.startsWith('#')) s = '#' + s;
+            return /^#[0-9A-F]{6}$/.test(s) ? s : null;
+        }
+
+        function buildModelThemePreviewMarkup(key, t) {
+            const accentHex = (t.accent || '').toUpperCase();
+            const isLightAccent = MODEL_THEME_LIGHT_ACCENTS.includes(accentHex);
+            const accentTextColor = isLightAccent ? '#000000' : '#FFFFFF';
+            const displayHeader = key === 'DEFAULT' ? 'افتراضي' : key;
+            const numColor = t.text || '#000000';
+            return `
+                <div class="wg-style-preview-card wg-export-isolated">
+                    <div style="background:${t.header}; color:#ffffff; padding:7px 12px; font-size:13px; font-weight:800; text-align:center;">${displayHeader}</div>
+                    <table class="wg-style-preview-table">
+                        <tr>
+                            <th style="background:${t.accent}; color:${accentTextColor};">المقاس</th>
+                            <th style="background:${t.accent}; color:${accentTextColor};">سليب</th>
+                            <th style="background:${t.accent}; color:${accentTextColor};">شورت</th>
+                        </tr>
+                        <tr>
+                            <td style="background:${t.accent}; color:${accentTextColor};">${formatSizeBadge(44, t, true)}</td>
+                            <td style="background:${t.row1}; color:${numColor};">215</td>
+                            <td style="background:${t.row1}; color:${numColor};">240</td>
+                        </tr>
+                        <tr>
+                            <td style="background:${t.accent}; color:${accentTextColor};">24</td>
+                            <td style="background:${t.row2}; color:${numColor};">236</td>
+                            <td style="background:${t.row2}; color:${numColor};">262</td>
+                        </tr>
+                        <tr>
+                            <td style="background:${t.accent}; color:${accentTextColor};">26</td>
+                            <td style="background:${t.row1}; color:${numColor};">258</td>
+                            <td style="background:${t.row1}; color:${numColor};">284</td>
+                        </tr>
+                    </table>
+                </div>`;
+        }
+
         function renderModelThemeSettings() {
             const themes = getModelThemeConfig();
-            const keys = ['A', 'B', 'C', 'D', 'DEFAULT'];
-            const lightAccentHexes = ['#FFED59','#FFD9C2','#FFF3C3','#F7CAAC','#FBE4D5','#E2EFD9','#C5E0B3','#B4C6E7','#D9E2F3'];
+            const activeKey = MODEL_THEME_KEYS.includes(window._activeModelThemeKey)
+                ? window._activeModelThemeKey
+                : 'A';
+            window._activeModelThemeKey = activeKey;
+            const t = themes[activeKey];
+            const activeLabel = activeKey === 'DEFAULT' ? 'افتراضي (أي حرف آخر)' : `نموذج "${activeKey}"`;
+
+            const tabsHtml = MODEL_THEME_KEYS.map(key => {
+                const item = themes[key];
+                const isActive = key === activeKey;
+                const tabLabel = key === 'DEFAULT' ? 'افتراضي' : key;
+                const dotColor = item.accent || item.header || '#118EFF';
+                return `
+                    <button type="button"
+                        role="tab"
+                        aria-selected="${isActive ? 'true' : 'false'}"
+                        class="wg-style-tab ${isActive ? 'active' : ''}"
+                        onclick="selectModelThemeTab('${key}');">
+                        <span class="wg-style-dot" data-style-dot="${key}" style="background-color:${dotColor};"></span>
+                        <span>${tabLabel}</span>
+                    </button>`;
+            }).join('');
+
+            const fieldsHtml = MODEL_THEME_FIELDS.map(field => {
+                const rawVal = (field.prop === 'tagColor' ? (t.tagColor || t.accent) : (t[field.prop] || field.fallback)) || field.fallback;
+                const val = normalizeHexColor(rawVal) || field.fallback;
+                const errId = `wg-hex-err-${activeKey}-${field.prop}`;
+                return `
+                    <div class="wg-style-field">
+                        <label class="wg-label" for="wg-hex-${activeKey}-${field.prop}" style="margin:0;">${field.label}</label>
+                        <div class="wg-style-field-control">
+                            <input
+                                type="color"
+                                id="wg-picker-${activeKey}-${field.prop}"
+                                class="wg-style-swatch-input"
+                                value="${val}"
+                                aria-label="${field.label}"
+                                oninput="updateModelThemeColor('${activeKey}','${field.prop}',this.value);"
+                                onchange="updateModelThemeColor('${activeKey}','${field.prop}',this.value);" />
+                            <input
+                                type="text"
+                                id="wg-hex-${activeKey}-${field.prop}"
+                                class="wg-style-hex-input wg-ltr"
+                                dir="ltr"
+                                maxlength="7"
+                                spellcheck="false"
+                                autocomplete="off"
+                                inputmode="text"
+                                value="${val}"
+                                data-saved-hex="${val}"
+                                aria-describedby="${errId}"
+                                oninput="handleModelThemeHexInput('${activeKey}','${field.prop}',this.value,this);"
+                                onblur="handleModelThemeHexBlur('${activeKey}','${field.prop}',this);" />
+                        </div>
+                        <span id="${errId}" class="wg-style-field-err" role="alert"></span>
+                    </div>`;
+            }).join('');
 
             return `
                 <div class="wg-card" style="padding:18px;" id="model-theme-settings">
-                    <h2 style="font-size:20px; font-weight:800; color:var(--wg-text-primary); margin:0 0 6px; display:flex; align-items:center; gap:10px;">
-                        <span style="width:38px; height:38px; border-radius:12px; display:flex; align-items:center; justify-content:center; background:var(--wg-crimson-soft); color:var(--wg-crimson); flex-shrink:0;">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
-                        </span>
-                        <span>ألوان نماذج التسعير</span>
-                    </h2>
-                    <p style="font-size:13px; color:var(--wg-text-secondary); margin:0 0 16px;">كل نموذج يأخذ ثيمه حسب أول حرف من اسمه (A, B, C, D). يمكنك تخصيص الألوان هنا.</p>
-
-                    <div style="display:flex; flex-direction:column; gap:14px;">
-                        ${keys.map(key => {
-                            const t = themes[key];
-                            const label = key === 'DEFAULT' ? 'افتراضي (أي حرف آخر)' : `نموذج "${key}"`;
-                            const accentTextColor = lightAccentHexes.includes((t.accent || '').toUpperCase()) ? '#000000' : '#FFFFFF';
-                            return `
-                            <div class="wg-card-nested" style="padding:14px;">
-                                <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-                                    <span style="font-weight:800; font-size:14px; color:var(--wg-text-primary);">${label}</span>
-                                    <button type="button" onclick="resetModelTheme('${key}');" class="wg-btn wg-btn-outlined wg-btn-sm">إعادة تعيين</button>
-                                </div>
-                                <div class="grid grid-cols-2 md:grid-cols-6 gap-3">
-                                    <div style="display:flex; flex-direction:column; gap:4px;">
-                                        <label class="wg-label" style="margin:0;">شريط العنوان</label>
-                                        <div style="display:flex; align-items:center; gap:6px;">
-                                            <input type="color" value="${t.header}" onchange="updateModelThemeColor('${key}','header',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
-                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.header}</span>
-                                        </div>
-                                    </div>
-                                    <div style="display:flex; flex-direction:column; gap:4px;">
-                                        <label class="wg-label" style="margin:0;">لون التمييز</label>
-                                        <div style="display:flex; align-items:center; gap:6px;">
-                                            <input type="color" value="${t.accent}" onchange="updateModelThemeColor('${key}','accent',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
-                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.accent}</span>
-                                        </div>
-                                    </div>
-                                    <div style="display:flex; flex-direction:column; gap:4px;">
-                                        <label class="wg-label" style="margin:0;">لون وسم المقاس</label>
-                                        <div style="display:flex; align-items:center; gap:6px;">
-                                            <input type="color" value="${t.tagColor || t.accent}" onchange="updateModelThemeColor('${key}','tagColor',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
-                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.tagColor || t.accent}</span>
-                                        </div>
-                                    </div>
-                                    <div style="display:flex; flex-direction:column; gap:4px;">
-                                        <label class="wg-label" style="margin:0;">صف فردي</label>
-                                        <div style="display:flex; align-items:center; gap:6px;">
-                                            <input type="color" value="${t.row1}" onchange="updateModelThemeColor('${key}','row1',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
-                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.row1}</span>
-                                        </div>
-                                    </div>
-                                    <div style="display:flex; flex-direction:column; gap:4px;">
-                                        <label class="wg-label" style="margin:0;">صف زوجي</label>
-                                        <div style="display:flex; align-items:center; gap:6px;">
-                                            <input type="color" value="${t.row2}" onchange="updateModelThemeColor('${key}','row2',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
-                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.row2}</span>
-                                        </div>
-                                    </div>
-                                    <div style="display:flex; flex-direction:column; gap:4px;">
-                                        <label class="wg-label" style="margin:0;">لون الأرقام</label>
-                                        <div style="display:flex; align-items:center; gap:6px;">
-                                            <input type="color" value="${t.text || '#000000'}" onchange="updateModelThemeColor('${key}','text',this.value);" style="width:32px; height:32px; border-radius:8px; cursor:pointer; border:1.5px solid var(--wg-outline-strong); padding:0; background:transparent;">
-                                            <span dir="ltr" class="wg-ltr font-mono wg-tabular" style="font-size:12px; font-weight:700; color:var(--wg-text-secondary);">${t.text || '#000000'}</span>
-                                        </div>
-                                    </div>
-                                </div>
-                                <!-- Mini preview (Export-isolated light styling) -->
-                                <div class="wg-export-isolated" style="margin-top:12px; border-radius:8px; overflow:hidden; border:2px solid #1e3a8a; display:inline-block;">
-                                    <div style="background:${t.header}; color:#ffffff; padding:3px 10px; font-size:0.7rem; font-weight:700; text-align:center;">${key}</div>
-                                    <table style="border-collapse:collapse; font-size:0.72rem; font-weight:700;">
-                                        <tr>
-                                            <td style="background:${t.accent}; color:${accentTextColor}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">المقاس</td>
-                                            <td style="background:${t.accent}; color:${accentTextColor}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">فئة</td>
-                                        </tr>
-                                        <tr>
-                                            <td style="background:${t.accent}; color:${accentTextColor}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">${formatSizeBadge(44, t, true)}</td>
-                                            <td style="background:${t.row1}; color:${t.text}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">215</td>
-                                        </tr>
-                                        <tr>
-                                            <td style="background:${t.accent}; color:${accentTextColor}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">24</td>
-                                            <td style="background:${t.row2}; color:${t.text}; padding:3px 8px; border:1px solid #1e3a8a; text-align:center;">236</td>
-                                        </tr>
-                                    </table>
-                                </div>
-                            </div>`;
-                        }).join('')}
+                    <div style="margin-bottom:14px;">
+                        <h2 style="font-size:19px; font-weight:800; color:var(--wg-text-primary); margin:0 0 4px;">ألوان تصدير نماذج التسعير</h2>
+                        <p style="font-size:13px; color:var(--wg-text-secondary); margin:0;">كل نموذج يأخذ ثيمه حسب أول حرف من اسمه (A, B, C, D). اختر الثيم من الأعلى للتعديل السريع.</p>
                     </div>
 
-                    <div style="margin-top:16px; display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
-                        <button type="button" onclick="resetAllModelThemes();" class="wg-btn wg-btn-outlined wg-btn-sm">إعادة تعيين الكل</button>
-                        <div style="flex:1; min-width:200px; display:flex; align-items:center; gap:8px; padding:8px 14px; border-radius:12px; font-size:13px; font-weight:700; background:var(--wg-success-bg); color:var(--wg-success-text); border:1px solid var(--wg-success-border);">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22,4 12,14.01 9,11.01"/></svg>
-                            <span>يتم الحفظ تلقائياً عند كل تغيير</span>
+                    <div class="wg-style-tabs" role="tablist" aria-label="اختيار ثيم النموذج">
+                        ${tabsHtml}
+                    </div>
+
+                    <div class="wg-style-divider"></div>
+
+                    <div class="wg-style-active-head">
+                        <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                            <span class="wg-style-dot" data-style-active-dot="${activeKey}" style="width:14px; height:14px; background-color:${t.accent || t.header};"></span>
+                            <span style="font-size:15px; font-weight:800; color:var(--wg-text-primary);">${activeLabel}</span>
                         </div>
+                        <button type="button" onclick="resetModelTheme('${activeKey}');" class="wg-btn wg-btn-outlined wg-btn-sm">إعادة تعيين هذا الثيم</button>
+                    </div>
+
+                    <div class="wg-style-grid">
+                        <div class="wg-style-fields">
+                            ${fieldsHtml}
+                        </div>
+
+                        <div class="wg-style-preview-wrap">
+                            <div class="wg-style-preview-label">
+                                <span>معاينة حية للتصدير</span>
+                                <span>معزولة عن المظهر الداكن</span>
+                            </div>
+                            <div data-style-preview="${activeKey}">
+                                ${buildModelThemePreviewMarkup(activeKey, t)}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="wg-style-divider"></div>
+
+                    <div class="wg-style-foot">
+                        <button type="button" onclick="resetAllModelThemes();" class="wg-btn wg-btn-outlined wg-btn-sm">إعادة تعيين الكل</button>
+                        <span style="font-size:12.5px; font-weight:700; color:var(--wg-success-text);">يتم الحفظ تلقائياً عند كل تغيير</span>
                     </div>
                 </div>`;
         }
-        
-        // Called by color pickers — saves immediately without a save button
+
+        function selectModelThemeTab(themeKey) {
+            if (!MODEL_THEME_KEYS.includes(themeKey)) return;
+            window._activeModelThemeKey = themeKey;
+            const container = document.getElementById('model-theme-settings');
+            if (container) container.outerHTML = renderModelThemeSettings();
+        }
+
+        function syncModelThemeLiveUi(themeKey, colorProp, normalizedHex, skipHexInput) {
+            const themes = getModelThemeConfig();
+            const t = themes[themeKey];
+            if (!t) return;
+            const picker = document.getElementById(`wg-picker-${themeKey}-${colorProp}`);
+            if (picker && picker.value.toUpperCase() !== normalizedHex) picker.value = normalizedHex;
+            const hexInput = document.getElementById(`wg-hex-${themeKey}-${colorProp}`);
+            if (hexInput) {
+                hexInput.dataset.savedHex = normalizedHex;
+                if (!skipHexInput) hexInput.value = normalizedHex;
+                hexInput.classList.remove('is-invalid');
+            }
+            const errEl = document.getElementById(`wg-hex-err-${themeKey}-${colorProp}`);
+            if (errEl) errEl.textContent = '';
+            if (colorProp === 'accent' || colorProp === 'header') {
+                const dotColor = t.accent || t.header || '#118EFF';
+                const tabDot = document.querySelector(`[data-style-dot="${themeKey}"]`);
+                if (tabDot) tabDot.style.backgroundColor = dotColor;
+                const activeDot = document.querySelector(`[data-style-active-dot="${themeKey}"]`);
+                if (activeDot) activeDot.style.backgroundColor = dotColor;
+            }
+            const previewEl = document.querySelector(`[data-style-preview="${themeKey}"]`);
+            if (previewEl) previewEl.innerHTML = buildModelThemePreviewMarkup(themeKey, t);
+        }
+
+        // Called by color pickers — saves immediately without losing focus
         function updateModelThemeColor(themeKey, colorProp, value) {
             try {
+                const normalized = normalizeHexColor(value);
+                if (!normalized) return;
                 const saved = JSON.parse(storageGet('wg_model_themes') || '{}');
                 if (!saved[themeKey]) saved[themeKey] = {};
-                saved[themeKey][colorProp] = value;
+                saved[themeKey][colorProp] = normalized;
                 saveModelThemeConfig(saved);
-                // Re-render only the theme settings section to update hex labels + preview
-                const container = document.getElementById('model-theme-settings');
-                if (container) container.outerHTML = renderModelThemeSettings();
+                syncModelThemeLiveUi(themeKey, colorProp, normalized, false);
             } catch (e) {
                 console.error('updateModelThemeColor error:', e);
             }
         }
-        
+
+        function handleModelThemeHexInput(themeKey, colorProp, rawValue, inputEl) {
+            try {
+                const cleaned = String(rawValue || '').trim().toUpperCase();
+                const normalized = normalizeHexColor(cleaned);
+                const errEl = document.getElementById(`wg-hex-err-${themeKey}-${colorProp}`);
+                if (!normalized) {
+                    if (inputEl) inputEl.classList.add('is-invalid');
+                    if (errEl) errEl.textContent = 'أدخل كود سداسي مثل #118EFF';
+                    return;
+                }
+                const saved = JSON.parse(storageGet('wg_model_themes') || '{}');
+                if (!saved[themeKey]) saved[themeKey] = {};
+                saved[themeKey][colorProp] = normalized;
+                saveModelThemeConfig(saved);
+                syncModelThemeLiveUi(themeKey, colorProp, normalized, true);
+            } catch (e) {
+                console.error('handleModelThemeHexInput error:', e);
+            }
+        }
+
+        function handleModelThemeHexBlur(themeKey, colorProp, inputEl) {
+            if (!inputEl) return;
+            const normalized = normalizeHexColor(inputEl.value);
+            if (normalized) {
+                inputEl.value = normalized;
+                inputEl.classList.remove('is-invalid');
+            } else {
+                const fallback = inputEl.dataset.savedHex || '#000000';
+                inputEl.value = fallback;
+                inputEl.classList.remove('is-invalid');
+            }
+            const errEl = document.getElementById(`wg-hex-err-${themeKey}-${colorProp}`);
+            if (errEl) errEl.textContent = '';
+        }
+
         function resetModelTheme(themeKey) {
             try {
                 const saved = JSON.parse(storageGet('wg_model_themes') || '{}');
                 delete saved[themeKey];
                 saveModelThemeConfig(saved);
-                render();
+                window._activeModelThemeKey = themeKey;
+                const container = document.getElementById('model-theme-settings');
+                if (container) container.outerHTML = renderModelThemeSettings();
+                else render();
+                showToast('تم إعادة تعيين الثيم للافتراضي', 'success');
             } catch (e) { console.error(e); }
         }
-        
+
         function resetAllModelThemes() {
             storageSet('wg_model_themes', '{}');
-            render();
+            const container = document.getElementById('model-theme-settings');
+            if (container) container.outerHTML = renderModelThemeSettings();
+            else render();
             showToast('تم إعادة تعيين جميع الثيمات', 'success');
         }
 
@@ -10127,7 +10241,8 @@
             }
         });
     </script>
-    <script src="assets/js/wg-views.js?v=20261223a"></script>
+    <script src="assets/js/wg-local-db.js?v=20261223d"></script>
+    <script src="assets/js/wg-views.js?v=20261223d"></script>
     <script>
         window.appState = appState;
         window.GOOGLE_CLIENT_ID = GOOGLE_CLIENT_ID;
@@ -10139,7 +10254,7 @@
         window.showToast = showToast;
         init();
     </script>
-    <script type="module" src="assets/js/wg-firebase.js?v=20261223b" onerror="window.__wgFirebaseLoadError = 'تعذر تحميل ملف Firebase — يرجى تحديث الصفحة';"></script>
+    <script type="module" src="assets/js/wg-firebase.js?v=20261223d" onerror="window.__wgFirebaseLoadError = 'تعذر تحميل ملف Firebase — يرجى تحديث الصفحة';"></script>
 </body>
 
 </html>

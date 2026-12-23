@@ -3446,3 +3446,554 @@ a.wg-landing-contact-card:hover {
         transition: none !important;
     }
 }
+
+/* ============================================================================
+ * Auth Tabs, IndexedDB Local Mode Picker & GitHub-Style Merge Pipeline
+ * ============================================================================ */
+.wg-auth-card {
+    max-width: 470px;
+}
+
+.wg-auth-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+    padding: 3px;
+    border-radius: 12px;
+    background-color: var(--wg-surface-variant);
+    border: 1px solid var(--wg-outline);
+    margin-bottom: 16px;
+}
+
+.wg-auth-tab {
+    min-height: 38px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--wg-text-secondary);
+    font-family: 'Cairo', sans-serif;
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease;
+}
+
+.wg-auth-tab.active {
+    background-color: var(--wg-surface);
+    color: var(--wg-crimson);
+    box-shadow: 0 1px 2px rgba(27, 27, 29, 0.08);
+}
+
+.wg-auth-tab:focus-visible {
+    outline: 2px solid var(--wg-crimson);
+    outline-offset: 2px;
+}
+
+.wg-auth-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0;
+    color: var(--wg-text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.wg-auth-divider::before,
+.wg-auth-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background-color: var(--wg-outline);
+}
+
+.wg-pass-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.wg-pass-wrap .wg-input {
+    padding-left: 44px;
+}
+
+.wg-pass-toggle {
+    position: absolute;
+    left: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 34px;
+    height: 34px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--wg-text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.wg-pass-toggle:hover {
+    background-color: var(--wg-surface-variant);
+    color: var(--wg-text-primary);
+}
+
+.wg-local-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.wg-live-alert {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 16px;
+    background-color: var(--wg-danger-soft);
+    border-bottom: 1px solid var(--wg-danger-border);
+    color: var(--wg-danger);
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.wg-local-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 16px;
+    background-color: var(--wg-gold-soft);
+    border-bottom: 1px solid var(--wg-gold-border);
+    color: var(--wg-gold-text);
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+/* GitHub-Style 4-Stage Merge Pipeline */
+.wg-merge-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9998;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    background: var(--wg-overlay-bg);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+}
+
+.wg-merge-panel {
+    width: min(860px, 100%);
+    max-height: min(92vh, 92dvh);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background-color: var(--wg-surface);
+    color: var(--wg-text-primary);
+    border: 1px solid var(--wg-outline-strong);
+    border-radius: 1.25rem;
+    box-shadow: var(--wg-card-shadow-lg);
+}
+
+.wg-merge-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--wg-outline);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.wg-merge-stepper {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.wg-merge-step {
+    padding: 6px 8px;
+    border-radius: 9px;
+    border: 1px solid var(--wg-outline);
+    background-color: var(--wg-surface-variant);
+    color: var(--wg-text-secondary);
+    font-size: 12px;
+    font-weight: 700;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wg-merge-step.active {
+    background-color: var(--wg-crimson-soft);
+    border-color: var(--wg-crimson);
+    color: var(--wg-crimson);
+    font-weight: 800;
+}
+
+.wg-merge-step.done {
+    background-color: var(--wg-success-bg);
+    border-color: var(--wg-success-border);
+    color: var(--wg-success-text);
+}
+
+.wg-merge-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 18px;
+    background-color: var(--wg-bg);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.wg-merge-conflict-card {
+    background-color: var(--wg-surface);
+    border: 1px solid var(--wg-outline-strong);
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.wg-merge-conflict-card.is-resolved {
+    border-color: var(--wg-success-border);
+}
+
+.wg-merge-diff-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+.wg-merge-diff-table th,
+.wg-merge-diff-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--wg-outline);
+    text-align: right;
+    vertical-align: top;
+}
+
+.wg-merge-diff-table tr:last-child td {
+    border-bottom: none;
+}
+
+.wg-merge-diff-cloud {
+    color: var(--wg-text-secondary);
+    background-color: var(--wg-surface-variant);
+}
+
+.wg-merge-diff-local {
+    color: var(--wg-gold-text);
+    background-color: var(--wg-gold-soft);
+    font-weight: 700;
+}
+
+.wg-merge-choice-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.wg-merge-choice-btn {
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--wg-outline-strong);
+    background-color: var(--wg-surface-variant);
+    color: var(--wg-text-primary);
+    font-family: 'Cairo', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.wg-merge-choice-btn.active-keep {
+    background-color: var(--wg-surface);
+    border-color: var(--wg-text-secondary);
+    color: var(--wg-text-primary);
+    font-weight: 800;
+}
+
+.wg-merge-choice-btn.active-overwrite {
+    background-color: var(--wg-danger-soft);
+    border-color: var(--wg-danger);
+    color: var(--wg-danger);
+    font-weight: 800;
+}
+
+.wg-merge-choice-btn.active-copy {
+    background-color: var(--wg-success-bg);
+    border-color: var(--wg-emerald);
+    color: var(--wg-success-text);
+    font-weight: 800;
+}
+
+.wg-merge-foot {
+    padding: 12px 18px;
+    border-top: 1px solid var(--wg-outline);
+    background-color: var(--wg-surface);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+@media (max-width: 640px) {
+    .wg-merge-stepper {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .wg-local-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .wg-merge-choice-btn {
+        flex: 1;
+        min-height: 40px;
+        text-align: center;
+    }
+}
+
+/* ── Pricing Model Styles: Compact Segmented Tabs + Paired Hex Editor ── */
+.wg-style-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 14px;
+    background-color: var(--wg-surface-variant);
+    border: 1px solid var(--wg-outline);
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+
+.wg-style-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.wg-style-tab {
+    flex: 1 0 auto;
+    min-height: 44px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background-color: transparent;
+    color: var(--wg-text-secondary);
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+        color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+        border-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wg-style-tab:hover {
+    color: var(--wg-text-primary);
+}
+
+.wg-style-tab:focus-visible {
+    outline: 2px solid var(--wg-crimson);
+    outline-offset: 1px;
+}
+
+.wg-style-tab.active {
+    background-color: var(--wg-surface);
+    border-color: var(--wg-outline-strong);
+    color: var(--wg-text-primary);
+    font-weight: 800;
+}
+
+.wg-style-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 999px;
+    border: 1px solid rgba(0, 0, 0, 0.18);
+    flex-shrink: 0;
+}
+
+.dark .wg-style-dot {
+    border-color: rgba(255, 255, 255, 0.28);
+}
+
+.wg-style-divider {
+    height: 1px;
+    background-color: var(--wg-outline);
+    margin: 16px 0;
+}
+
+.wg-style-active-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.wg-style-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+}
+
+@media (min-width: 840px) {
+    .wg-style-grid {
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+        align-items: stretch;
+        gap: 22px;
+    }
+}
+
+.wg-style-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 12px;
+    align-content: start;
+}
+
+@media (max-width: 420px) {
+    .wg-style-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.wg-style-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.wg-style-field-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.wg-style-swatch-input {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    border: 1px solid var(--wg-outline-strong);
+    padding: 2px;
+    background-color: var(--wg-surface);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.wg-style-swatch-input:focus-visible {
+    outline: 2px solid var(--wg-crimson);
+    outline-offset: 2px;
+}
+
+.wg-style-hex-input {
+    flex: 1;
+    min-width: 0;
+    height: 42px;
+    padding: 0 10px;
+    border-radius: 10px;
+    border: 1px solid var(--wg-outline-strong);
+    background-color: var(--wg-surface);
+    color: var(--wg-text-primary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.03em;
+    text-align: left;
+    transition: border-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wg-style-hex-input:focus-visible {
+    outline: none;
+    border-color: var(--wg-crimson);
+}
+
+.wg-style-hex-input.is-invalid {
+    border-color: var(--wg-danger);
+}
+
+.wg-style-field-err {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--wg-danger);
+    min-height: 15px;
+    line-height: 1.3;
+}
+
+.wg-style-preview-wrap {
+    border-radius: 12px;
+    background-color: var(--wg-surface-variant);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.wg-style-preview-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--wg-text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.wg-style-preview-card {
+    border-radius: 10px;
+    overflow: hidden;
+    border: 2px solid #1e3a8a;
+    background-color: #ffffff;
+    width: 100%;
+}
+
+.wg-style-preview-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.wg-style-preview-table td,
+.wg-style-preview-table th {
+    padding: 8px 10px;
+    border: 1px solid #1e3a8a;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.wg-style-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+

@@ -13,8 +13,19 @@
     /* ── Extra UI State stored cleanly under window.wgUi ── */
     const wgUi = window.wgUi = {
         isPreviewMode: false,
+        isLocalMode: false,
+        localMeta: null,
+        localMetaLoaded: false,
+        authTab: 'signin', // signin | signup | forgot
+        authForm: { name: '', email: '', password: '', confirm: '', showPass: false, loading: false, error: '', success: '' },
+        localConfirmModal: null,
+        mergePipeline: null,
+        accountDraftName: null,
+        accountSaving: false,
+        accountResetSending: false,
+        accountResetSent: false,
         openMenuId: null,
-        settingsSection: 'HUB', // HUB | COSTING_PROFILES | FABRIC_PROFILES | SEWING_PROFILES | TIMELINE | WIZARD | APPEARANCE | COMPANY | PNG_QUALITY | MODEL_COLORS | ACCOUNT
+        settingsSection: 'HUB', // HUB | COSTING_PROFILES | FABRIC_PROFILES | SEWING_PROFILES | TIMELINE | WIZARD | APPEARANCE | COMPANY | PNG_QUALITY | MODEL_COLORS | STORAGE | ACCOUNT
         settingsHistory: [],
         // History screens
         fxRange: 'THREE_YEARS',
@@ -75,6 +86,11 @@
             if (wgUi.periodDetailModal) { wgUi.periodDetailModal = null; changed = true; }
             if (wgUi.repriceModal) { wgUi.repriceModal = null; changed = true; }
             if (wgUi.customerModal) { wgUi.customerModal = null; changed = true; }
+            if (wgUi.localConfirmModal) { wgUi.localConfirmModal = null; changed = true; }
+            if (wgUi.mergePipeline && wgUi.mergePipeline.stage !== 'committing' && wgUi.mergePipeline.stage !== 'scanning') {
+                wgUi.mergePipeline = null;
+                changed = true;
+            }
             if (changed && typeof render === 'function') render();
         }
     });
@@ -110,13 +126,14 @@
         wgUi.fxError = '';
         render();
         try {
-            const live = await E().ExchangeRateManager.refreshLiveAnd10Days(wgUi.isPreviewMode);
+            const isLocalOrPreview = !!(wgUi.isLocalMode || wgUi.isPreviewMode);
+            const live = await E().ExchangeRateManager.refreshLiveAnd10Days(isLocalOrPreview);
             wgUi.fxState = live;
             if (force3Y || (live.fullHistory || []).length < 950) {
-                const full = await E().ExchangeRateManager.fetchFull3YearHistory(wgUi.isPreviewMode, force3Y);
+                const full = await E().ExchangeRateManager.fetchFull3YearHistory(isLocalOrPreview, force3Y);
                 wgUi.fxState = { ...wgUi.fxState, ...full };
             }
-            if (!wgUi.isPreviewMode && live.hasLiveRate && typeof showToast === 'function') {
+            if (!isLocalOrPreview && live.hasLiveRate && typeof showToast === 'function') {
                 showToast('تم تحديث سعر صرف الدولار بنجاح', 'success');
             }
         } catch (err) {
@@ -131,7 +148,7 @@
     async function ensureFxLoadedForHistory() {
         const st = getFxState();
         if (wgUi.fxLoading) return;
-        if (wgUi.isPreviewMode) {
+        if (wgUi.isLocalMode || wgUi.isPreviewMode) {
             if (!st.fullHistory || st.fullHistory.length < 1000) {
                 await refreshExchangeRates(false);
             }
@@ -146,7 +163,7 @@
         const st = getFxState();
         const today = E().toDayKey(new Date());
         if (wgUi.fxLoading) return;
-        if (wgUi.isPreviewMode) {
+        if (wgUi.isLocalMode || wgUi.isPreviewMode) {
             if (!st.history10Days || st.history10Days.length < 10 || st.sourceName !== 'وضع المعاينة التجريبي') {
                 wgUi.fxState = null;
                 E().ExchangeRateManager.refreshLiveAnd10Days(true).then(res => {
@@ -164,33 +181,194 @@
         }
     }
 
-    /* ── Preview Mode Entry / Exit ── */
-    async function enterPreviewMode() {
-        wgUi.isPreviewMode = true;
+    /* ── IndexedDB Local Mode Helpers & Unsaved-Export Guard ── */
+    async function refreshLocalSummary() {
+        if (!window.WGLocalDB?.getSummary) {
+            wgUi.localMeta = null;
+            wgUi.localMetaLoaded = true;
+            return null;
+        }
+        const summary = await window.WGLocalDB.getSummary();
+        wgUi.localMeta = summary;
+        wgUi.localMetaLoaded = true;
+        return summary;
+    }
+
+    async function activateLocalModeWorkspace() {
+        wgUi.isLocalMode = true;
+        wgUi.isPreviewMode = false;
         wgUi._autoHomeFxTried = false;
         appState.isAuthenticated = true;
         appState.storageMode = 'local';
-        appState.currentUser = { email: 'preview@whitegold.local', name: 'معاينة محلية', photoUrl: '', source: 'preview' };
+        appState.currentUser = {
+            email: 'local@whitegold.device',
+            name: 'الوضع المحلي (IndexedDB)',
+            photoUrl: '',
+            providerIds: ['local'],
+            source: 'local',
+        };
         appState.currentView = 'dashboard';
-        // Load isolated sample data into state without overwriting user's Drive backup
-        const sample = E().buildSampleWorkspaceData();
-        if (window._dataHandler?.onDataChanged) {
-            window._dataHandler.onDataChanged(sample);
-        } else if (typeof dataHandler !== 'undefined') {
-            dataHandler.onDataChanged(sample);
-        }
+        window.dataSdk = window.WGLocalDB.createLocalDataSdk();
+        const handler = window._dataHandler || (typeof dataHandler !== 'undefined' ? dataHandler : null);
+        if (handler) await window.dataSdk.init(handler);
+        await refreshLocalSummary();
         wgUi.fxState = await E().ExchangeRateManager.refreshLiveAnd10Days(true);
         render();
-        showToast('تم فتح وضع المعاينة التجريبي (بيانات محلية مؤقتة)', 'info');
+    }
+
+    async function resumeLocalMode() {
+        if (!window.WGLocalDB) return showToast('تخزين IndexedDB غير متاح', 'error');
+        const summary = await refreshLocalSummary();
+        if (!summary?.exists) return showToast('لا توجد بيانات محلية محفوظة حالياً', 'info');
+        await activateLocalModeWorkspace();
+        showToast('تم فتح البيانات المحلية المحفوظة في IndexedDB', 'success');
+    }
+
+    async function executeStartSeedLocal() {
+        if (!window.WGLocalDB) return showToast('تخزين IndexedDB غير متاح', 'error');
+        const sample = E().buildSampleWorkspaceData();
+        await window.WGLocalDB.seedWorkspace(sample);
+        await activateLocalModeWorkspace();
+        showToast('تم بدء الوضع المحلي ببيانات تجريبية (محفوظة في IndexedDB)', 'info');
+    }
+
+    async function startLocalSeedFlow() {
+        const summary = await refreshLocalSummary();
+        if (summary?.exists) {
+            wgUi.localConfirmModal = {
+                action: 'seed',
+                title: summary.dirtySinceExport ? 'لديك تعديلات غير مصدّرة' : 'استبدال البيانات المحلية؟',
+                desc: summary.dirtySinceExport
+                    ? 'بدء بيانات تجريبية جديدة سيستبدل بياناتك المحلية الحالية غير المصدّرة. يُنصح بتصدير JSON أولاً.'
+                    : 'توجد بيانات محلية محفوظة بالفعل في IndexedDB. هل تريد استبدالها ببيانات تجريبية؟',
+            };
+            render();
+            return;
+        }
+        await executeStartSeedLocal();
+    }
+
+    function startLocalJsonUploadFlow() {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.json,application/json';
+        input.onchange = async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            try {
+                const text = await file.text();
+                const validated = window.WGLocalDB?.validateImportJson
+                    ? window.WGLocalDB.validateImportJson(text)
+                    : { ok: false, error: 'مدقق JSON غير متاح.' };
+                if (!validated.ok) {
+                    wgUi.authForm.error = validated.error;
+                    showToast(validated.error, 'error');
+                    render();
+                    return;
+                }
+                const summary = await refreshLocalSummary();
+                if (summary?.exists) {
+                    wgUi.localConfirmModal = {
+                        action: 'json',
+                        pendingData: validated.data,
+                        fileName: file.name,
+                        skippedInvalidCount: validated.skippedInvalidCount || 0,
+                        title: summary.dirtySinceExport ? 'لديك تعديلات غير مصدّرة' : 'استبدال البيانات المحلية بملف JSON؟',
+                        desc: `تم التحقق من الملف (schemaVersion: 1) بنجاح. هل تريد استبدال البيانات المحلية الحالية بـ ${validated.data.length} سجل من "${file.name}"؟`,
+                    };
+                    render();
+                    return;
+                }
+                await window.WGLocalDB.loadFromJsonData(validated.data, file.name);
+                await activateLocalModeWorkspace();
+                wgUi.authForm.error = '';
+                showToast(
+                    validated.skippedInvalidCount > 0
+                        ? `تم تحميل ${validated.data.length} سجل (تخطي ${validated.skippedInvalidCount} غير صالح)`
+                        : `تم تحميل ${validated.data.length} سجل إلى الوضع المحلي (IndexedDB)`,
+                    'success'
+                );
+            } catch (err) {
+                console.error('[WGViews] Local JSON upload error:', err);
+                showToast('تعذر قراءة ملف JSON', 'error');
+            }
+        };
+        input.click();
+    }
+
+    function doExitLocalModeNow() {
+        wgUi.isLocalMode = false;
+        wgUi.isPreviewMode = false;
+        wgUi.localConfirmModal = null;
+        wgUi.fxState = null;
+        wgUi.openMenuId = null;
+        wgUi.settingsSection = 'HUB';
+        wgUi.settingsHistory = [];
+        if (window.WGLocalDB?.setLocalModeActive) window.WGLocalDB.setLocalModeActive(false);
+        appState.isAuthenticated = false;
+        appState.storageMode = 'local';
+        appState.currentUser = null;
+        appState.currentView = 'login';
+        window.dataSdk = null;
+        refreshLocalSummary().then(() => render());
+        render();
+    }
+
+    function requestExitLocalMode() {
+        const meta = window.WGLocalDB?.getMetaCached?.() || wgUi.localMeta || {};
+        if (meta.dirtySinceExport) {
+            wgUi.localConfirmModal = {
+                action: 'exit',
+                title: 'تعديلات غير مصدّرة في الوضع المحلي',
+                desc: 'لديك تغييرات لم يتم تصديرها إلى ملف JSON بعد. بياناتك ستبقى محفوظة في IndexedDB على هذا المتصفح، ولكن يُنصح بتصدير نسخة احتياطية أولاً (خصوصاً على الهاتف).',
+            };
+            render();
+            return;
+        }
+        doExitLocalModeNow();
+    }
+
+    async function confirmLocalActionProceed() {
+        const m = wgUi.localConfirmModal;
+        if (!m) return;
+        wgUi.localConfirmModal = null;
+        if (m.action === 'exit') {
+            doExitLocalModeNow();
+        } else if (m.action === 'seed') {
+            await executeStartSeedLocal();
+        } else if (m.action === 'json' && m.pendingData) {
+            await window.WGLocalDB.loadFromJsonData(m.pendingData, m.fileName || '');
+            await activateLocalModeWorkspace();
+            wgUi.authForm.error = '';
+            showToast(`تم تحميل ${m.pendingData.length} سجل إلى الوضع المحلي (IndexedDB)`, 'success');
+        } else if (m.action === 'clear') {
+            await window.WGLocalDB.clearAll();
+            await refreshLocalSummary();
+            showToast('تم مسح البيانات المحلية من IndexedDB', 'info');
+            if (wgUi.isLocalMode) doExitLocalModeNow();
+            else render();
+        }
+    }
+
+    function enterPreviewMode() {
+        return startLocalSeedFlow();
     }
 
     function exitPreviewMode() {
-        wgUi.isPreviewMode = false;
-        wgUi.fxState = null;
-        wgUi.openMenuId = null;
+        return requestExitLocalMode();
+    }
+
+    function startUpgradeFromLocalToAccount() {
+        wgUi.authTab = 'signin';
+        wgUi.authForm.error = '';
+        wgUi.authForm.success = 'سجّل دخولك بحساب Firebase لبدء نقل ودمج بياناتك المحلية بأمان دون حذف بيانات الحساب.';
+        if (window.WGLocalDB?.setLocalModeActive) window.WGLocalDB.setLocalModeActive(false);
+        wgUi.isLocalMode = false;
         appState.isAuthenticated = false;
         appState.currentUser = null;
         appState.currentView = 'login';
+        window.dataSdk = null;
+        refreshLocalSummary().then(() => render());
         render();
     }
 
@@ -200,19 +378,19 @@
         let syncHtml = '';
         if (showSync) {
             const fbStatus = window.WGFirebaseStatus || {};
-            const isFirestore = appState.storageMode === 'firestore';
-            const dotClass = wgUi.isPreviewMode
+            const isLocal = Boolean(wgUi.isLocalMode);
+            const isFirestore = !isLocal && appState.storageMode === 'firestore';
+            const isOffline = isFirestore && (fbStatus.online === false || (typeof navigator !== 'undefined' && navigator.onLine === false));
+            const dotClass = isLocal
                 ? 'amber'
+                : (isFirestore ? (isOffline ? 'red' : (fbStatus.hasPendingWrites ? 'amber' : '')) : 'muted');
+            const label = isLocal
+                ? 'الوضع المحلي · IndexedDB'
                 : (isFirestore
-                    ? (fbStatus.hasPendingWrites || fbStatus.fromCache || fbStatus.error ? 'amber' : '')
-                    : 'muted');
-            const label = wgUi.isPreviewMode
-                ? 'وضع المعاينة المحلي'
-                : (isFirestore
-                    ? (fbStatus.hasPendingWrites
-                        ? 'جاري مزامنة التغييرات...'
-                        : (fbStatus.fromCache ? 'وضع عدم الاتصال (مؤقت)' : 'Cloud Firestore متصل'))
-                    : 'تخزين محلي نشط');
+                    ? (isOffline
+                        ? 'غير متصل بالإنترنت (يتطلب اتصالاً مباشراً)'
+                        : (fbStatus.hasPendingWrites ? 'جاري المزامنة المباشرة...' : 'Cloud Firestore متصل ومباشر'))
+                    : 'غير متصل');
             syncHtml = `<div class="wg-sync-row"><span class="wg-sync-dot ${dotClass}"></span><span>${esc(label)}</span></div>`;
         }
         const backBtn = showBack
@@ -270,6 +448,13 @@
     function pushSettingsSection(section) {
         wgUi.settingsHistory.push(wgUi.settingsSection);
         wgUi.settingsSection = section;
+        if (section === 'ACCOUNT') {
+            wgUi.accountDraftName = null;
+            wgUi.accountResetSent = false;
+        }
+        if (section === 'STORAGE') {
+            refreshLocalSummary().then(() => render());
+        }
         render();
     }
 
@@ -286,13 +471,12 @@
         render();
     }
 
-    /* ── 5-Tab Navigation Definitions ── */
+    /* ── 4-Tab Primary Navigation (Storage moved into Settings) ── */
     const WG_NAV_TABS = [
         { view: 'dashboard', icon: 'dashboard', label: 'الرئيسية' },
         { view: 'pricing', icon: 'pricing', label: 'التسعير' },
         { view: 'bills', icon: 'bills', label: 'الفواتير' },
-        { view: 'customers', icon: 'user', label: 'العملاء' },
-        { view: 'storage', icon: 'storage', label: 'التخزين' }
+        { view: 'customers', icon: 'user', label: 'العملاء' }
     ];
 
     function isTabActive(tabView) {
@@ -304,51 +488,219 @@
         return v === tabView;
     }
 
-    /* ── Override Auth / Login Screen (Heritage Crimson Gradient) ── */
+    function setAuthTab(tab) {
+        wgUi.authTab = ['signin', 'signup', 'forgot'].includes(tab) ? tab : 'signin';
+        wgUi.authForm.error = '';
+        wgUi.authForm.success = '';
+        render();
+    }
+
+    async function submitEmailAuthForm(ev) {
+        if (ev && ev.preventDefault) ev.preventDefault();
+        const tab = wgUi.authTab || 'signin';
+        const f = wgUi.authForm;
+        f.error = '';
+        f.success = '';
+        const email = String(document.getElementById('wg-auth-email')?.value ?? f.email).trim();
+        const password = String(document.getElementById('wg-auth-pass')?.value ?? f.password);
+        const confirmPass = String(document.getElementById('wg-auth-confirm')?.value ?? f.confirm);
+        const displayName = String(document.getElementById('wg-auth-name')?.value ?? f.name).trim();
+        f.email = email;
+        f.password = password;
+        f.confirm = confirmPass;
+        f.name = displayName;
+
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            f.error = 'يرجى إدخال بريد إلكتروني صحيح.';
+            render();
+            return;
+        }
+        if (tab === 'signup') {
+            if (!displayName) {
+                f.error = 'يرجى إدخال الاسم الكامل.';
+                render();
+                return;
+            }
+            if (password.length < 6) {
+                f.error = 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.';
+                render();
+                return;
+            }
+            if (password !== confirmPass) {
+                f.error = 'كلمتا المرور غير متطابقتين.';
+                render();
+                return;
+            }
+        } else if (tab === 'signin' && !password) {
+            f.error = 'يرجى إدخال كلمة المرور.';
+            render();
+            return;
+        }
+
+        if (!window.WGFirebase) {
+            f.error = 'تعذر تحميل خدمة Firebase — يرجى تحديث الصفحة والمحاولة مجدداً.';
+            render();
+            return;
+        }
+
+        f.loading = true;
+        render();
+        try {
+            if (tab === 'signin') {
+                const res = await window.WGFirebase.signInWithEmail(email, password);
+                if (!res?.isOk) f.error = res?.message || 'تعذر تسجيل الدخول.';
+                else { f.password = ''; f.confirm = ''; }
+            } else if (tab === 'signup') {
+                const res = await window.WGFirebase.signUpWithEmail(displayName, email, password);
+                if (!res?.isOk) f.error = res?.message || 'تعذر إنشاء الحساب.';
+                else { f.password = ''; f.confirm = ''; }
+            } else if (tab === 'forgot') {
+                const res = await window.WGFirebase.sendPasswordReset(email);
+                if (res?.isOk) {
+                    f.success = `تم إرسال رابط استعادة كلمة المرور إلى ${email}. راجع بريدك الوارد أو مجلد الرسائل غير المرغوب فيها.`;
+                } else {
+                    f.error = res?.message || 'تعذر إرسال رابط الاستعادة.';
+                }
+            }
+        } finally {
+            f.loading = false;
+            render();
+        }
+    }
+
+    /* ── Auth & Mode Screen (Login Mode: Email/Pass + Sign Up + Reset + Google | Local Mode: IndexedDB) ── */
     window.renderLogin = function () {
+        if (!wgUi.localMetaLoaded && window.WGLocalDB?.getSummary) {
+            wgUi.localMetaLoaded = true;
+            refreshLocalSummary().then(() => {
+                if (appState.currentView === 'login') render();
+            });
+        }
         const sess = E().SessionManager.get();
         const expired = E().SessionManager.isExpired();
+        const tab = wgUi.authTab || 'signin';
+        const f = wgUi.authForm;
+        const lm = wgUi.localMeta;
+        const hasLocal = Boolean(lm?.exists);
+        const lc = lm?.counts || {};
+        const fbStatus = window.WGFirebaseStatus || {};
+
+        const unauthorizedBanner = fbStatus.authErrorCode === 'auth/unauthorized-domain' ? (() => {
+            const host = fbStatus.unauthorizedHost || (typeof window !== 'undefined' ? window.location?.hostname : '') || '';
+            const projId = fbStatus.projectId || 'white-gold-494421';
+            const consoleUrl = `https://console.firebase.google.com/project/${encodeURIComponent(projId)}/authentication/settings`;
+            return `
+                <div style="margin-bottom:14px; padding:12px 13px; border-radius:12px; background:var(--wg-gold-soft); border:1px solid var(--wg-gold-border); color:var(--wg-gold-text); font-size:12px; line-height:1.6;">
+                    <div style="font-weight:800; margin-bottom:4px;">يتطلب تفعيل هذا النطاق لتسجيل الدخول بـ Google</div>
+                    <div style="margin-bottom:8px;">أضف النطاق التالي في <strong>Authentication ← Settings ← Authorized domains</strong> للمشروع <strong dir="ltr" class="wg-ltr">${esc(projId)}</strong>:</div>
+                    ${host ? `
+                    <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">
+                        <code dir="ltr" class="wg-ltr" style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:6px 8px; border-radius:8px; background:var(--wg-surface); border:1px solid var(--wg-outline); color:var(--wg-text-primary); font-size:11px; font-weight:700;">${esc(host)}</code>
+                        <button type="button" onclick="wgViews.copyUnauthorizedHost();" class="wg-btn wg-btn-outlined wg-btn-sm" style="min-height:32px; padding:0 10px; white-space:nowrap;">نسخ</button>
+                    </div>` : ''}
+                    <a href="${consoleUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:4px; color:var(--wg-crimson); font-weight:800; text-decoration:underline;">فتح إعدادات Authorized Domains</a>
+                </div>`;
+        })() : '';
+
         return `
             <div class="wg-auth-bg">
                 <div class="wg-auth-card">
                     <div class="wg-auth-gold-bar"></div>
-                    <div style="padding: 28px 24px 24px;">
-                        <div style="text-align:center; margin-bottom:22px;">
-                            <div style="width:96px; height:96px; margin:0 auto 14px; border-radius:20px; background:#FFFFFF; border:1.5px solid rgba(255,215,0,0.7); padding:6px; box-shadow:0 6px 18px rgba(0,0,0,0.1); display:flex; align-items:center; justify-content:center;">
+                    <div style="padding: 24px 22px 22px;">
+                        <div style="text-align:center; margin-bottom:18px;">
+                            <div style="width:76px; height:76px; margin:0 auto 10px; border-radius:18px; background:#FFFFFF; border:1.5px solid rgba(255,215,0,0.7); padding:5px; box-shadow:0 4px 12px rgba(0,0,0,0.08); display:flex; align-items:center; justify-content:center;">
                                 <img src="${getLogoSource()}" alt="White Gold Logo" style="width:100%; height:100%; object-fit:contain;" />
                             </div>
-                            <h1 style="font-size:26px; font-weight:800; color:var(--wg-text-primary); margin:0 0 4px;">الذهب الأبيض</h1>
-                            <p style="font-size:13px; color:var(--wg-text-secondary); margin:0;">نظام إدارة مصنع الملابس والتسعير والفواتير</p>
+                            <h1 style="font-size:22px; font-weight:800; color:var(--wg-text-primary); margin:0 0 2px;">إدارة الذهب الأبيض</h1>
+                            <p style="font-size:12.5px; color:var(--wg-text-secondary); margin:0;">دخول مباشر إلى حساب Firebase أو العمل في الوضع المحلي (IndexedDB)</p>
                         </div>
 
                         ${expired ? `
-                        <div style="margin-bottom:14px; padding:10px 12px; border-radius:12px; background:var(--wg-danger-soft); border:1px solid var(--wg-danger-border); color:var(--wg-danger); font-size:12px; font-weight:700;">
+                        <div style="margin-bottom:12px; padding:10px 12px; border-radius:11px; background:var(--wg-danger-soft); border:1px solid var(--wg-danger-border); color:var(--wg-danger); font-size:12px; font-weight:700;">
                             انتهت مدة الجلسة (90 يوماً). يرجى تسجيل الدخول مجدداً.
                         </div>` : ''}
 
-                        <div style="margin-bottom:16px; padding:12px 14px; border-radius:14px; background:var(--wg-surface-variant); border:1px solid var(--wg-outline); display:flex; align-items:center; justify-content:space-between; gap:10px;">
-                            <div>
-                                <div style="font-size:13px; font-weight:700; color:var(--wg-text-primary);">حفظ الجلسة لمدة 90 يوماً</div>
-                                <div style="font-size:11px; color:var(--wg-text-secondary);">فتح مباشر دون تكرار تسجيل الدخول يومياً</div>
-                            </div>
-                            <label style="position:relative; display:inline-block; width:44px; height:24px; flex-shrink:0; cursor:pointer;">
-                                <input type="checkbox" ${sess.keepSignedIn90d ? 'checked' : ''} onchange="WGEngine.SessionManager.setKeepSignedIn(this.checked);" style="opacity:0; width:0; height:0;">
-                                <span style="position:absolute; inset:0; border-radius:999px; background:${sess.keepSignedIn90d ? 'var(--wg-btn-primary-bg)' : 'var(--wg-outline-strong)'}; transition:0.2s;">
-                                    <span style="position:absolute; top:3px; ${sess.keepSignedIn90d ? 'left:3px;' : 'right:3px;'} width:18px; height:18px; border-radius:50%; background:#FFFFFF; transition:0.2s;"></span>
-                                </span>
-                            </label>
+                        ${unauthorizedBanner}
+
+                        <div class="wg-auth-tabs" role="tablist" aria-label="خيارات الحساب">
+                            <button type="button" class="wg-auth-tab ${tab === 'signin' ? 'active' : ''}" onclick="wgViews.setAuthTab('signin');">تسجيل الدخول</button>
+                            <button type="button" class="wg-auth-tab ${tab === 'signup' ? 'active' : ''}" onclick="wgViews.setAuthTab('signup');">حساب جديد</button>
+                            <button type="button" class="wg-auth-tab ${tab === 'forgot' ? 'active' : ''}" onclick="wgViews.setAuthTab('forgot');">نسيت كلمة المرور</button>
                         </div>
 
-                        <div style="display:flex; flex-direction:column; gap:10px;">
-                            <button type="button" onclick="signInWithGoogle();" ${isLoading('login') ? 'disabled' : ''} class="wg-btn wg-btn-outlined" style="width:100%; min-height:50px;">
-                                ${isLoading('login')
-                                    ? '<div class="loading-spinner" style="width:18px;height:18px;"></div><span>جاري فتح نافذة Google...</span>'
-                                    : `${ic('google', 20)}<span>تسجيل الدخول بحساب Google</span>`}
-                            </button>
+                        ${f.error ? `<div style="margin-bottom:12px; padding:9px 12px; border-radius:10px; background:var(--wg-danger-soft); border:1px solid var(--wg-danger-border); color:var(--wg-danger); font-size:12px; font-weight:700;">${esc(f.error)}</div>` : ''}
+                        ${f.success ? `<div style="margin-bottom:12px; padding:9px 12px; border-radius:10px; background:var(--wg-success-bg); border:1px solid var(--wg-success-border); color:var(--wg-success-text); font-size:12px; font-weight:700;">${esc(f.success)}</div>` : ''}
 
-                            <button type="button" onclick="wgViews.enterPreviewMode();" class="wg-btn wg-btn-soft-crimson" style="width:100%; min-height:48px;">
-                                ${ic('sliders', 18)}
-                                <span>وضع المعاينة التجريبي (محلي)</span>
+                        <form onsubmit="wgViews.submitEmailAuthForm(event);" style="display:flex; flex-direction:column; gap:10px;">
+                            ${tab === 'signup' ? `
+                            <div>
+                                <label class="wg-label" for="wg-auth-name">الاسم الكامل</label>
+                                <input id="wg-auth-name" type="text" class="wg-input" value="${esc(f.name)}" oninput="wgUi.authForm.name=this.value;" placeholder="مثال: علي محمد" autocomplete="name" required />
+                            </div>` : ''}
+
+                            <div>
+                                <label class="wg-label" for="wg-auth-email">البريد الإلكتروني</label>
+                                <input id="wg-auth-email" type="email" dir="ltr" class="wg-input wg-ltr" value="${esc(f.email)}" oninput="wgUi.authForm.email=this.value;" placeholder="name@example.com" autocomplete="email" required />
+                            </div>
+
+                            ${tab !== 'forgot' ? `
+                            <div>
+                                <label class="wg-label" for="wg-auth-pass">كلمة المرور</label>
+                                <div class="wg-pass-wrap">
+                                    <input id="wg-auth-pass" type="${f.showPass ? 'text' : 'password'}" dir="ltr" class="wg-input wg-ltr" value="${esc(f.password)}" oninput="wgUi.authForm.password=this.value;" placeholder="${tab === 'signup' ? '6 أحرف على الأقل' : '••••••••'}" autocomplete="${tab === 'signup' ? 'new-password' : 'current-password'}" required />
+                                    <button type="button" class="wg-pass-toggle" onclick="wgUi.authForm.showPass=!wgUi.authForm.showPass; render();" aria-label="${f.showPass ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}">${ic(f.showPass ? 'view' : 'view', 16)}</button>
+                                </div>
+                            </div>` : ''}
+
+                            ${tab === 'signup' ? `
+                            <div>
+                                <label class="wg-label" for="wg-auth-confirm">تأكيد كلمة المرور</label>
+                                <input id="wg-auth-confirm" type="${f.showPass ? 'text' : 'password'}" dir="ltr" class="wg-input wg-ltr" value="${esc(f.confirm)}" oninput="wgUi.authForm.confirm=this.value;" placeholder="أعد كتابة كلمة المرور" autocomplete="new-password" required />
+                            </div>` : ''}
+
+                            <button type="submit" ${f.loading ? 'disabled' : ''} class="wg-btn wg-btn-primary" style="width:100%; min-height:46px; margin-top:4px;">
+                                ${f.loading
+                                    ? '<div class="loading-spinner" style="width:17px;height:17px;"></div><span>جاري التنفيذ...</span>'
+                                    : (tab === 'signin' ? 'تسجيل الدخول المباشر' : tab === 'signup' ? 'إنشاء حساب والدخول' : 'إرسال رابط الاستعادة')}
+                            </button>
+                        </form>
+
+                        ${tab === 'signin' ? `
+                        <div style="display:flex; align-items:center; justify-content:space-between; margin-top:10px; font-size:12px;">
+                            <label style="display:inline-flex; align-items:center; gap:6px; color:var(--wg-text-secondary); cursor:pointer;">
+                                <input type="checkbox" ${sess.keepSignedIn90d ? 'checked' : ''} onchange="WGEngine.SessionManager.setKeepSignedIn(this.checked);" style="width:15px; height:15px; accent-color:var(--wg-btn-primary-bg);" />
+                                <span>حفظ الجلسة 90 يوماً</span>
+                            </label>
+                            <button type="button" onclick="wgViews.setAuthTab('forgot');" style="background:none; border:none; color:var(--wg-crimson); font-weight:700; cursor:pointer;">نسيت كلمة المرور؟</button>
+                        </div>
+
+                        <div class="wg-auth-divider">أو</div>
+
+                        <button type="button" onclick="signInWithGoogle();" ${isLoading('login') ? 'disabled' : ''} class="wg-btn wg-btn-outlined" style="width:100%; min-height:46px;">
+                            ${isLoading('login')
+                                ? '<div class="loading-spinner" style="width:17px;height:17px;"></div><span>جاري فتح نافذة Google...</span>'
+                                : `${ic('google', 18)}<span>المتابعة بحساب Google</span>`}
+                        </button>` : ''}
+
+                        <div class="wg-auth-divider">الوضع المحلي (IndexedDB)</div>
+
+                        ${hasLocal ? `
+                        <button type="button" onclick="wgViews.resumeLocalMode();" class="wg-btn wg-btn-emerald" style="width:100%; min-height:44px; margin-bottom:8px;">
+                            ${ic('storage', 17)}
+                            <span>متابعة البيانات المحلية</span>
+                        </button>
+                        <div style="text-align:center; font-size:11.5px; color:var(--wg-text-secondary); margin-bottom:8px;" class="wg-tabular">
+                            ${lc.activeModels || 0} نموذج · ${lc.bills || 0} فاتورة · ${lc.customers || 0} عميل${lm.dirtySinceExport ? ' · <strong style="color:var(--wg-gold-text);">تعديلات غير مصدّرة</strong>' : ''}
+                        </div>` : ''}
+
+                        <div class="wg-local-grid">
+                            <button type="button" onclick="wgViews.startLocalSeedFlow();" class="wg-btn wg-btn-soft-crimson wg-btn-sm" style="min-height:44px;">
+                                ${ic('sliders', 16)}
+                                <span>بيانات تجريبية</span>
+                            </button>
+                            <button type="button" onclick="wgViews.startLocalJsonUploadFlow();" class="wg-btn wg-btn-outlined wg-btn-sm" style="min-height:44px;">
+                                ${ic('upload', 16)}
+                                <span>رفع ملف JSON</span>
                             </button>
                         </div>
 
@@ -362,19 +714,31 @@
             </div>`;
     };
 
-    /* ── Override Dashboard Shell (5-Tab Bottom Nav + NavigationRail >= 840px) ── */
+    /* ── Dashboard Shell (4-Tab Bottom Nav + NavigationRail >= 840px) ── */
     window.renderDashboardLayout = function (initialViewHtml = null) {
-        const reauthBanner = _driveAuthExpired ? `
-            <div style="background:var(--wg-gold-soft); border-bottom:1px solid var(--wg-gold-border); color:var(--wg-gold-text); padding:8px 16px; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:10px;">
-                <span>انتهت صلاحية جلسة Google Drive — البيانات الجديدة تُحفظ محلياً حتى إعادة الربط.</span>
-                <button type="button" onclick="signInWithGoogle();" class="wg-btn wg-btn-amber wg-btn-sm">إعادة الربط</button>
-            </div>` : '';
+        const isLocal = Boolean(wgUi.isLocalMode);
+        const lm = wgUi.localMeta || window.WGLocalDB?.getMetaCached?.() || {};
+        const fbStatus = window.WGFirebaseStatus || {};
+        const isOfflineLive = !isLocal && appState.storageMode === 'firestore' && (fbStatus.online === false || (typeof navigator !== 'undefined' && navigator.onLine === false));
 
-        const previewBanner = wgUi.isPreviewMode ? `
-            <div class="wg-preview-banner">
-                <span class="flex items-center gap-1.5">${ic('warning', 15)}<span>وضع المعاينة التجريبي • بيانات محلية مؤقتة</span></span>
-                <button type="button" onclick="wgViews.exitPreviewMode();" class="wg-btn wg-btn-outlined wg-btn-sm" style="min-height:30px; padding:2px 10px;">خروج</button>
-            </div>` : '';
+        const topBanner = isLocal ? `
+            <div class="wg-local-banner no-print">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                    <span>${ic('storage', 15)}</span>
+                    <span>الوضع المحلي (IndexedDB)</span>
+                    <span aria-hidden="true">·</span>
+                    <span>${lm.source === 'json' ? `ملف: ${esc(lm.sourceFileName || 'JSON')}` : 'بيانات تجريبية'}</span>
+                    ${lm.dirtySinceExport ? `<span aria-hidden="true">·</span><span style="color:var(--wg-danger);">تعديلات غير مصدّرة</span>` : ''}
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <button type="button" onclick="storageExportJSON();" class="wg-btn wg-btn-emerald wg-btn-sm" style="min-height:30px; padding:2px 10px;">تصدير JSON</button>
+                    <button type="button" onclick="wgViews.requestExitLocalMode();" class="wg-btn wg-btn-outlined wg-btn-sm" style="min-height:30px; padding:2px 10px;">خروج</button>
+                </div>
+            </div>` : (isOfflineLive ? `
+            <div class="wg-live-alert no-print">
+                <span>لا يوجد اتصال بالإنترنت — وضع الدخول يتطلب اتصالاً مباشراً بـ Cloud Firestore (بدون وضع أوفلاين).</span>
+                <button type="button" onclick="window.WGFirebase && window.WGFirebase.fetchFullUnifiedRaw().then(() => render());" class="wg-btn wg-btn-outlined wg-btn-sm" style="min-height:30px; padding:2px 10px;">إعادة المحاولة</button>
+            </div>` : '');
 
         const railButtons = WG_NAV_TABS.map(tab => {
             const active = isTabActive(tab.view);
@@ -409,8 +773,7 @@
                 </aside>
 
                 <div class="wg-main-col">
-                    ${previewBanner}
-                    <div id="wg-reauth-slot" data-auth-expired="${_driveAuthExpired ? 'true' : 'false'}">${reauthBanner}</div>
+                    ${topBanner}
                     <main id="wg-main-scroll" class="wg-main-scroll">
                         <div id="wg-content-wrap" class="wg-content-wrap">
                             ${initialViewHtml !== null ? initialViewHtml : renderCurrentView()}
@@ -440,18 +803,6 @@
             const nextModals = renderGlobalModals();
             if (modalsRoot.innerHTML !== nextModals) {
                 modalsRoot.innerHTML = nextModals;
-            }
-        }
-        const reauthSlot = document.getElementById('wg-reauth-slot');
-        if (reauthSlot) {
-            const expiredStr = _driveAuthExpired ? 'true' : 'false';
-            if (reauthSlot.dataset.authExpired !== expiredStr) {
-                reauthSlot.dataset.authExpired = expiredStr;
-                reauthSlot.innerHTML = _driveAuthExpired ? `
-                    <div style="background:var(--wg-gold-soft); border-bottom:1px solid var(--wg-gold-border); color:var(--wg-gold-text); padding:8px 16px; font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:space-between; gap:10px;">
-                        <span>انتهت صلاحية جلسة Google Drive — البيانات الجديدة تُحفظ محلياً حتى إعادة الربط.</span>
-                        <button type="button" onclick="signInWithGoogle();" class="wg-btn wg-btn-amber wg-btn-sm">إعادة الربط</button>
-                    </div>` : '';
             }
         }
     };
@@ -664,8 +1015,8 @@
             { k: 'YEARLY', l: 'سنوي' }
         ].map(t => `<button type="button" class="wg-seg-btn ${wgUi.fxGranularity === t.k ? 'active' : ''}" onclick="wgUi.fxGranularity='${t.k}'; render();">${t.l}</button>`).join('');
 
-        const quotesHtml = wgUi.isPreviewMode
-            ? `<div style="padding:10px 12px; border-radius:12px; background:var(--wg-gold-soft); border:1px solid var(--wg-gold-border); color:var(--wg-gold-text); font-size:12px; font-weight:700;">وضع المعاينة التجريبي غير متصل بالإنترنت — مقارنة المصادر الحية تتطلب تسجيل الدخول بحساب Google.</div>`
+        const quotesHtml = (wgUi.isLocalMode || wgUi.isPreviewMode)
+            ? `<div style="padding:10px 12px; border-radius:12px; background:var(--wg-gold-soft); border:1px solid var(--wg-gold-border); color:var(--wg-gold-text); font-size:12px; font-weight:700;">الوضع المحلي يعرض بيانات مرجعية — مقارنة المصادر الحية متاحة عند تسجيل الدخول بحساب Firebase.</div>`
             : ((fx.providerQuotes || []).length > 0 ? `
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px;">
                     ${fx.providerQuotes.map(q => `
@@ -1752,7 +2103,7 @@
                     </div>
                 `}
             </div>
-            ${renderFab('نموذج جديد', 'plus', 'wgUi.newModelStep=1; appState.newModelName=""; appState._newModelNameDraft=null; appState.newModelHeaders=[...WGEngine.DEFAULT_CATEGORIES_LTR]; openCreateModelView();')}`;
+            ${renderFab('نموذج جديد', 'plus', "wgUi.newModelStep=1; appState.newModelName=''; appState._newModelNameDraft=null; appState.newModelHeaders=[...WGEngine.DEFAULT_CATEGORIES_LTR]; openCreateModelView();")}`;
     };
 
     async function archiveModel(mid) {
@@ -1838,115 +2189,115 @@
         render();
     }
 
-    /* ── Storage Screen (Cloud Firestore Live Sync + One-Way Drive Backup + Safe JSON Import + Archive Restore) ── */
-    window.renderStorage = function () {
+    /* ── Minimal Storage View (Status + Counts + Export JSON v1 + Local→Account Upgrade) ── */
+    function renderStoragePanelBody() {
         const fbStatus = window.WGFirebaseStatus || {};
-        const isFirestore = appState.storageMode === 'firestore';
-        const isPreview = !!wgUi.isPreviewMode;
-        const driveBackup = window.WGDriveBackupStatus || {};
-        const drivePrefs = E().DrivePrefsManager.get();
+        const isLocal = !!wgUi.isLocalMode || appState.storageMode === 'local';
+        const isFirestore = !isLocal && appState.storageMode === 'firestore';
+        const isOnline = fbStatus.online !== false && (typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+        const localMeta = (window.WGLocalDB?.getMetaCached?.() || wgUi.localMeta || {});
+        const hasLocalCopy = !!localMeta.exists || (isLocal && ((appState.pricingModels || []).length + (appState.bills || []).length + (appState.customers || []).length > 0));
+        const isDirty = isLocal && !!localMeta.dirtySinceExport;
         const archivedModels = appState.archivedPricingModels || [];
-        const backingUp = typeof isLoading === 'function' && isLoading('driveBackup');
-        const importing = typeof isLoading === 'function' && isLoading('storageImport');
 
-        const iconColor = isPreview
-            ? 'var(--wg-amber)'
-            : (isFirestore ? (fbStatus.fromCache ? 'var(--wg-amber)' : 'var(--wg-emerald)') : 'var(--wg-text-secondary)');
-        const statusBg = isPreview
-            ? 'var(--wg-gold-soft)'
-            : (isFirestore ? (fbStatus.fromCache ? 'var(--wg-gold-soft)' : 'var(--wg-success-bg)') : 'var(--wg-surface-variant)');
-        const statusBorder = isPreview
-            ? 'var(--wg-gold-border)'
-            : (isFirestore ? (fbStatus.fromCache ? 'var(--wg-gold-border)' : 'var(--wg-success-border)') : 'var(--wg-outline)');
-        const statusLabel = isPreview
-            ? 'وضع المعاينة المحلي (منفصل عن السحابة)'
+        const iconColor = isLocal
+            ? (isDirty ? 'var(--wg-amber)' : 'var(--wg-emerald)')
+            : (isFirestore ? (isOnline ? 'var(--wg-emerald)' : 'var(--wg-crimson)') : 'var(--wg-text-secondary)');
+        const statusBg = isLocal
+            ? (isDirty ? 'var(--wg-gold-soft)' : 'var(--wg-success-bg)')
+            : (isFirestore ? (isOnline ? 'var(--wg-success-bg)' : 'var(--wg-crimson-soft)') : 'var(--wg-surface-variant)');
+        const statusBorder = isLocal
+            ? (isDirty ? 'var(--wg-gold-border)' : 'var(--wg-success-border)')
+            : (isFirestore ? (isOnline ? 'var(--wg-success-border)' : 'var(--wg-crimson-border)') : 'var(--wg-outline)');
+        const statusTitle = isLocal ? 'الوضع المحلي (IndexedDB)' : 'Cloud Firestore (مباشر فقط)';
+        const statusLabel = isLocal
+            ? (isDirty ? 'لديك تعديلات محلية غير مصدّرة إلى JSON' : 'محفوظ محلياً على هذا المتصفح (لا توجد تعديلات معلقة)')
             : (isFirestore
-                ? (fbStatus.hasPendingWrites
-                    ? 'جاري مزامنة التعديلات المعلقة...'
-                    : (fbStatus.fromCache ? 'متصل (قراءة من الذاكرة المؤقتة دون إنترنت)' : 'متزامن لحظياً مع Cloud Firestore'))
-                : 'غير متصل بحساب Google');
-        const lastSyncText = fbStatus.lastSyncedAt
+                ? (!isOnline
+                    ? 'غير متصل بالإنترنت — وضع الدخول يتطلب اتصالاً مباشراً'
+                    : (fbStatus.hasPendingWrites ? 'جاري حفظ التعديلات على السحابة...' : 'متصل ومتزامن لحظياً (بدون ذاكرة دون إنترنت)'))
+                : 'غير متصل بحساب Firebase');
+        const lastSyncText = isFirestore && fbStatus.lastSyncedAt
             ? new Date(fbStatus.lastSyncedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
-            : '';
+            : (isLocal && localMeta.lastExportedAt
+                ? `آخر تصدير: ${new Date(localMeta.lastExportedAt).toLocaleString('ar-EG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+                : '');
 
         return `
-            <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
-                ${renderTopHeader('التخزين والنسخ الاحتياطي')}
-
-                <!-- Primary Database: Cloud Firestore -->
-                <section class="wg-card" style="padding:16px; display:flex; flex-direction:column; gap:12px;">
-                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px; border-radius:14px; background:${statusBg}; border:1px solid ${statusBorder};">
-                        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-                            <span style="color:${iconColor}; display:flex;">${ic(isFirestore ? 'cloud' : 'cloudOff', 26, iconColor)}</span>
-                            <div style="min-width:0;">
-                                <div style="font-size:15px; font-weight:800; color:var(--wg-text-primary);">Cloud Firestore</div>
-                                <div style="font-size:12px; font-weight:700; color:${iconColor};">${esc(statusLabel)}${lastSyncText ? ` • ${esc(lastSyncText)}` : ''}</div>
-                                ${isFirestore && fbStatus.projectId ? `<div class="wg-ltr" style="font-size:11px; color:var(--wg-text-secondary); margin-top:2px;">${esc(fbStatus.projectId)}</div>` : ''}
-                            </div>
-                        </div>
-                        ${isFirestore
-                            ? `<button type="button" onclick="window.WGFirebase && window.WGFirebase.fetchFullUnifiedRaw().then(() => { showToast('تم تحديث البيانات من Cloud Firestore','success'); render(); });" class="wg-btn wg-btn-emerald wg-btn-sm">${ic('refresh', 16)} تحديث</button>`
-                            : (!isPreview ? `<button type="button" onclick="signInWithGoogle();" class="wg-btn wg-btn-primary wg-btn-sm">تسجيل الدخول بـ Google</button>` : '')}
-                    </div>
-                </section>
-
-                <!-- KPIs -->
-                <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px;">
-                    <div class="wg-card-compact"><div style="font-size:12px; color:var(--wg-text-secondary);">نماذج نشطة</div><div class="wg-tabular font-extrabold" style="font-size:22px; color:var(--wg-crimson);">${(appState.pricingModels || []).length}</div></div>
-                    <div class="wg-card-compact">
-                        <div style="font-size:12px; color:var(--wg-text-secondary);">نماذج مؤرشفة</div>
-                        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-                            <div class="wg-tabular font-extrabold" style="font-size:22px; color:var(--wg-amber);">${archivedModels.length}</div>
-                            ${isFirestore && !fbStatus.archivedLoaded ? `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="window.WGFirebase.loadArchivedModels({force:true});">عرض</button>` : ''}
+            <!-- Storage Status -->
+            <section class="wg-card" style="padding:16px; display:flex; flex-direction:column; gap:12px;">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px; border-radius:14px; background:${statusBg}; border:1px solid ${statusBorder};">
+                    <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                        <span style="color:${iconColor}; display:flex;">${ic(isLocal ? 'layers' : (isFirestore && isOnline ? 'cloud' : 'cloudOff'), 24, iconColor)}</span>
+                        <div style="min-width:0;">
+                            <div style="font-size:15px; font-weight:800; color:var(--wg-text-primary);">${esc(statusTitle)}</div>
+                            <div style="font-size:12px; font-weight:700; color:${iconColor};">${esc(statusLabel)}${lastSyncText ? ` • ${esc(lastSyncText)}` : ''}</div>
+                            ${isFirestore && fbStatus.projectId ? `<div class="wg-ltr" style="font-size:11px; color:var(--wg-text-secondary); margin-top:2px;">${esc(fbStatus.projectId)}</div>` : ''}
                         </div>
                     </div>
-                    <div class="wg-card-compact"><div style="font-size:12px; color:var(--wg-text-secondary);">الفواتير</div><div class="wg-tabular font-extrabold" style="font-size:22px; color:var(--wg-emerald);">${(appState.bills || []).length}</div></div>
-                    <div class="wg-card-compact"><div style="font-size:12px; color:var(--wg-text-secondary);">العملاء</div><div class="wg-tabular font-extrabold" style="font-size:22px;">${(appState.customers || []).length}</div></div>
+                    ${isFirestore
+                        ? `<button type="button" ${!isOnline ? 'disabled' : ''} onclick="window.WGFirebase && window.WGFirebase.fetchFullUnifiedRaw().then(() => { showToast('تم تحديث البيانات من Cloud Firestore','success'); render(); });" class="wg-btn wg-btn-emerald wg-btn-sm">${ic('refresh', 16)} تحديث</button>`
+                        : ''}
                 </div>
+            </section>
 
-                <!-- Optional One-Way Google Drive Backup -->
-                <section class="wg-card" style="padding:16px; display:flex; flex-direction:column; gap:12px;">
-                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
-                        <div>
-                            <h2 style="font-size:15px; font-weight:800; margin:0;">Google Drive (نسخ احتياطي أحادي الاتجاه)</h2>
-                            <p style="font-size:12px; color:var(--wg-text-secondary); margin:4px 0 0;">يتم رفع نسخة JSON كاملة (بما فيها الأرشيف وملفات التكلفة) إلى Drive فقط عند الضغط — لا تتم القراءة منه كقاعدة بيانات.</p>
-                            ${driveBackup.lastBackupAt ? `<div style="font-size:11px; color:var(--wg-emerald); font-weight:700; margin-top:4px;">آخر نسخة مرفوعة: ${esc(new Date(driveBackup.lastBackupAt).toLocaleString('ar-EG'))}</div>` : ''}
-                        </div>
-                        <button type="button" ${!isFirestore || backingUp ? 'disabled' : ''} onclick="window.WGFirebase && window.WGFirebase.uploadOneWayDriveBackup();" class="wg-btn wg-btn-primary wg-btn-sm">
-                            ${backingUp ? '<div class="loading-spinner" style="width:15px;height:15px;"></div>' : ic('upload', 16)}
-                            <span>رفع نسخة إلى Drive</span>
-                        </button>
+            <!-- Summary Counts -->
+            <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px;">
+                <div class="wg-card-compact"><div style="font-size:12px; color:var(--wg-text-secondary);">نماذج نشطة</div><div class="wg-tabular font-extrabold" style="font-size:22px; color:var(--wg-crimson);">${(appState.pricingModels || []).length}</div></div>
+                <div class="wg-card-compact">
+                    <div style="font-size:12px; color:var(--wg-text-secondary);">نماذج مؤرشفة</div>
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                        <div class="wg-tabular font-extrabold" style="font-size:22px; color:var(--wg-amber);">${archivedModels.length}</div>
+                        ${isFirestore && !fbStatus.archivedLoaded ? `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="window.WGFirebase.loadArchivedModels({force:true});">عرض</button>` : ''}
                     </div>
-                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">
-                        <div>
-                            <label class="wg-label">معرّف ملف مخصص (اختياري)</label>
-                            <input type="text" id="wg-drive-file-id" class="wg-input wg-ltr" value="${esc(drivePrefs.customFileId)}" placeholder="ID أو رابط الملف" />
-                        </div>
-                        <div>
-                            <label class="wg-label">معرّف مجلد مخصص (اختياري)</label>
-                            <input type="text" id="wg-drive-folder-id" class="wg-input wg-ltr" value="${esc(drivePrefs.customFolderId)}" placeholder="ID أو رابط المجلد" />
-                        </div>
+                </div>
+                <div class="wg-card-compact"><div style="font-size:12px; color:var(--wg-text-secondary);">الفواتير</div><div class="wg-tabular font-extrabold" style="font-size:22px; color:var(--wg-emerald);">${(appState.bills || []).length}</div></div>
+                <div class="wg-card-compact"><div style="font-size:12px; color:var(--wg-text-secondary);">العملاء</div><div class="wg-tabular font-extrabold" style="font-size:22px;">${(appState.customers || []).length}</div></div>
+            </div>
+
+            <!-- Export JSON (Available in Both Local Mode and Login Mode) -->
+            <section class="wg-card" style="padding:16px; display:flex; flex-direction:column; gap:10px;">
+                <div>
+                    <h2 style="font-size:15px; font-weight:800; margin:0;">تصدير نسخة احتياطية (JSON)</h2>
+                    <p style="font-size:12px; color:var(--wg-text-secondary); margin:4px 0 0;">يتم حفظ ملف JSON متوافق مع <span class="wg-ltr" style="font-weight:700;">schemaVersion: 1</span> يتضمن كافة النماذج والفواتير والعملاء والإعدادات. الاستيراد متاح فقط عند فتح الوضع المحلي.</p>
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                    <button type="button" class="wg-btn wg-btn-emerald" onclick="storageExportJSON();">${ic('download', 17)}<span>تصدير JSON</span></button>
+                    ${(isLocal || hasLocalCopy) ? `<button type="button" class="wg-btn wg-btn-outlined" style="color:var(--wg-crimson); border-color:var(--wg-crimson-border);" onclick="wgViews.clearLocalDataPrompt();">${ic('trash', 16)}<span>مسح البيانات المحلية</span></button>` : ''}
+                </div>
+            </section>
+
+            <!-- Upgrade / Merge Local Data to Account -->
+            ${isLocal ? `
+                <section class="wg-card" style="padding:16px; display:flex; flex-direction:column; gap:10px; border-color:var(--wg-gold-border); background:var(--wg-gold-soft);">
+                    <div>
+                        <h2 style="font-size:15px; font-weight:800; margin:0; color:var(--wg-gold-text);">نقل بياناتي المحلية إلى حسابي</h2>
+                        <p style="font-size:12px; color:var(--wg-text-secondary); margin:4px 0 0;">سجّل دخولك بحساب Firebase لتشغيل مسار الدمج الآمن: يتم فحص كل سجل ومراجعة أي تعارض دون حذف أي بيانات موجودة في الحساب.</p>
                     </div>
-                    <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" style="align-self:flex-start;" onclick="wgViews.saveDriveIds();">حفظ معرّفات Drive</button>
+                    <button type="button" class="wg-btn wg-btn-primary" style="align-self:flex-start;" onclick="wgViews.startUpgradeFromLocalToAccount();">
+                        ${ic('cloud', 17)}<span>تسجيل الدخول ونقل بياناتي</span>
+                    </button>
                 </section>
-
-                <!-- Local JSON Backup & Safe One-Time Import -->
-                <section class="wg-card" style="padding:16px;">
-                    <h2 style="font-size:15px; font-weight:800; margin:0 0 6px;">النسخ الاحتياطي المحلي والاستيراد الآمن (JSON)</h2>
-                    <p style="font-size:12px; color:var(--wg-text-secondary); margin:0 0 12px;">يعرض الاستيراد معاينة كاملة قبل الحفظ ولا يكتب فوق أي سجل أحدث محفوظ من تطبيق الأندرويد.</p>
-                    <div style="display:flex; flex-wrap:wrap; gap:8px;">
-                        <button type="button" class="wg-btn wg-btn-emerald" onclick="storageExportJSON();">${ic('download', 17)} تصدير white_gold_app_data.json</button>
-                        <button type="button" ${importing ? 'disabled' : ''} class="wg-btn wg-btn-amber" onclick="storageImportJSON();">${ic('upload', 17)} ${importing ? 'جاري التحليل...' : 'استيراد نسخة JSON (معاينة أولاً)'}</button>
+            ` : (hasLocalCopy ? `
+                <section class="wg-card" style="padding:16px; display:flex; flex-direction:column; gap:10px; border-color:var(--wg-gold-border); background:var(--wg-gold-soft);">
+                    <div>
+                        <h2 style="font-size:15px; font-weight:800; margin:0; color:var(--wg-gold-text);">تم اكتشاف بيانات محلية محفوظة</h2>
+                        <p style="font-size:12px; color:var(--wg-text-secondary); margin:4px 0 0;">توجد بيانات محفوظة على هذا المتصفح في IndexedDB. يمكنك فتح مسار الدمج لمراجعتها ونقلها إلى حسابك دون حذف أي بيانات سحابية.</p>
                     </div>
+                    <button type="button" class="wg-btn wg-btn-primary" style="align-self:flex-start;" onclick="wgViews.openMergePipeline();">
+                        ${ic('upload', 17)}<span>بدء مسار الدمج الآمن</span>
+                    </button>
                 </section>
+            ` : '')}
 
-                <!-- Archived Pricing Models (Lazy-loaded on demand) -->
+            <!-- Archived Models Restore (shown when loaded or present) -->
+            ${(archivedModels.length > 0 || (isFirestore && fbStatus.archivedLoaded)) ? `
                 <section class="wg-card" style="padding:16px;">
                     <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
                         <h2 style="font-size:15px; font-weight:800; margin:0;">أرشيف نماذج التسعير (${archivedModels.length})</h2>
-                        ${isFirestore ? `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="window.WGFirebase.loadArchivedModels({force:true}).then(() => showToast('تم تحميل النماذج المؤرشفة','success'));">${ic('refresh', 15)} ${fbStatus.archivedLoaded ? 'تحديث الأرشيف' : 'تحميل الأرشيف'}</button>` : ''}
+                        ${isFirestore ? `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="window.WGFirebase.loadArchivedModels({force:true}).then(() => showToast('تم تحديث النماذج المؤرشفة','success'));">${ic('refresh', 15)} تحديث</button>` : ''}
                     </div>
-                    ${archivedModels.length === 0 ? `<div style="font-size:13px; color:var(--wg-text-secondary);">${isFirestore && !fbStatus.archivedLoaded ? 'اضغط «تحميل الأرشيف» لعرض النماذج المؤرشفة.' : 'لا توجد نماذج مؤرشفة حالياً.'}</div>` : `
+                    ${archivedModels.length === 0 ? `<div style="font-size:13px; color:var(--wg-text-secondary);">لا توجد نماذج مؤرشفة حالياً.</div>` : `
                         <div style="display:flex; flex-direction:column; gap:8px;">
                             ${archivedModels.map(m => {
                                 const mid = esc(m.__backendId);
@@ -1964,81 +2315,143 @@
                             }).join('')}
                         </div>`}
                 </section>
+            ` : ''}`;
+    }
+
+    window.renderStorage = function () {
+        return `
+            <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
+                ${renderTopHeader('التخزين والنسخ الاحتياطي', {
+                    showBack: true,
+                    onBack: "wgViews.openSettingsHub();"
+                })}
+                ${renderStoragePanelBody()}
             </div>`;
     };
 
-    function saveDriveIds() {
-        const rawFile = document.getElementById('wg-drive-file-id')?.value || '';
-        const rawFolder = document.getElementById('wg-drive-folder-id')?.value || '';
-        const customFileId = E().DrivePrefsManager.extractDriveId(rawFile);
-        const customFolderId = E().DrivePrefsManager.extractDriveId(rawFolder);
-        E().DrivePrefsManager.save({ customFileId, customFolderId });
-        showToast('تم حفظ معرّفات Google Drive', 'success');
+    function clearLocalDataPrompt() {
+        wgUi.localConfirmModal = {
+            action: 'clear',
+            title: 'مسح البيانات المحلية نهائياً؟',
+            desc: 'سيتم حذف جميع السجلات المحفوظة في IndexedDB على هذا المتصفح. لن يؤثر ذلك على أي بيانات محفوظة في حساب Firebase.',
+        };
         render();
-    }
-
-    async function commitBackupImport() {
-        const m = wgUi.backupImportModal;
-        if (!m || m.committing || !window.WGFirebase?.importBackupJson) return;
-        m.committing = true;
-        render();
-        try {
-            const res = await window.WGFirebase.importBackupJson(m.rawData, { dryRun: false });
-            wgUi.backupImportModal = null;
-            showToast(`تم استيراد ${res.totalWrites} سجل بنجاح (تخطي ${res.skippedNewer} سجل أحدث)`, 'success');
-            render();
-        } catch (err) {
-            console.error('Backup import commit failed:', err);
-            m.committing = false;
-            showToast(err?.message || 'حدث خطأ أثناء الاستيراد', 'error');
-            render();
-        }
     }
 
     function resolveAccountDisplay() {
-        const isPreview = !!wgUi.isPreviewMode || appState.currentUser?.source === 'preview';
-        const isFirestore = !isPreview && appState.storageMode === 'firestore';
+        const isLocal = !!wgUi.isLocalMode || appState.storageMode === 'local' || appState.currentUser?.source === 'local';
+        const isFirestore = !isLocal && appState.storageMode === 'firestore';
         const fbStatus = window.WGFirebaseStatus || {};
+        const isOnline = fbStatus.online !== false && (typeof navigator === 'undefined' ? true : navigator.onLine !== false);
         const rawEmail = String(appState.currentUser?.email || '').trim();
-        const cachedProfile = !isPreview ? E().SessionManager.getProfile?.() : null;
-        const email = isPreview
-            ? 'preview@whitegold.local'
-            : ((rawEmail && rawEmail !== 'preview@whitegold.local' ? rawEmail : '') || cachedProfile?.email || '');
+        const cachedProfile = !isLocal ? E().SessionManager.getProfile?.() : null;
+        const email = isLocal
+            ? 'local@whitegold.device'
+            : ((rawEmail && rawEmail !== 'local@whitegold.device' && rawEmail !== 'preview@whitegold.local' ? rawEmail : '') || cachedProfile?.email || '');
         const rawName = String(appState.currentUser?.name || '').trim();
-        const name = isPreview
-            ? 'معاينة محلية'
-            : ((rawName && rawName !== 'مدير النظام' && rawName !== 'معاينة محلية' ? rawName : '') || cachedProfile?.name || (isFirestore ? 'حساب Google' : 'حساب محلي'));
-        const rawPhoto = isPreview
+        const name = isLocal
+            ? 'الوضع المحلي (IndexedDB)'
+            : ((rawName && rawName !== 'مدير النظام' && rawName !== 'معاينة محلية' && rawName !== 'الوضع المحلي (IndexedDB)' ? rawName : '') || cachedProfile?.name || (email ? email.split('@')[0] : 'حساب Firebase'));
+        const rawPhoto = isLocal
             ? ''
             : (String(appState.currentUser?.photoUrl || '').trim() || cachedProfile?.photoUrl || '');
         const photoUrl = /^https?:\/\//i.test(rawPhoto) ? rawPhoto : '';
+        const providerIds = isLocal
+            ? ['local']
+            : (window.WGFirebase?.getProviderIds?.() || appState.currentUser?.providerIds || cachedProfile?.providerIds || []);
+        const hasPasswordProvider = providerIds.includes('password');
+        const hasGoogleProvider = providerIds.includes('google.com');
+        const providerLabel = isLocal
+            ? 'تخزين محلي (IndexedDB)'
+            : (hasPasswordProvider && hasGoogleProvider
+                ? 'بريد إلكتروني و Google'
+                : (hasGoogleProvider ? 'حساب Google' : 'بريد إلكتروني وكلمة مرور'));
 
-        const initialsSource = (name && name !== 'حساب Google' && name !== 'حساب محلي' ? name : email) || 'WG';
+        const initialsSource = (name && name !== 'حساب Firebase' && name !== 'الوضع المحلي (IndexedDB)' ? name : email) || 'WG';
         const parts = initialsSource.replace(/[@._-]+/g, ' ').trim().split(/\s+/).filter(Boolean);
         const initials = parts.length >= 2
             ? (Array.from(parts[0])[0] + Array.from(parts[1])[0]).toUpperCase()
             : Array.from(initialsSource).slice(0, 2).join('').toUpperCase();
 
-        const isDrive = isFirestore;
-        const driveExpired = false;
         let statusLabel = 'تخزين محلي';
         let statusBadgeClass = 'wg-badge-neutral';
         let statusIcon = 'cloudOff';
-        if (isPreview) {
-            statusLabel = 'وضع المعاينة المحلي';
+        if (isLocal) {
+            statusLabel = 'الوضع المحلي (IndexedDB)';
             statusBadgeClass = 'wg-badge-gold';
-            statusIcon = 'shield';
+            statusIcon = 'layers';
         } else if (isFirestore) {
-            statusLabel = fbStatus.fromCache ? 'متصل (ذاكرة مؤقتة دون إنترنت)' : 'متزامن مع Cloud Firestore';
-            statusBadgeClass = fbStatus.fromCache ? 'wg-badge-gold' : 'wg-badge-success';
-            statusIcon = 'cloud';
+            statusLabel = isOnline ? 'متصل مباشرة بـ Cloud Firestore' : 'غير متصل بالإنترنت';
+            statusBadgeClass = isOnline ? 'wg-badge-success' : 'wg-badge-danger';
+            statusIcon = isOnline ? 'cloud' : 'cloudOff';
         }
 
-        const hubSubtitle = isPreview
-            ? 'معاينة محلية (بيانات مؤقتة)'
-            : (email || (isFirestore ? 'متصل بـ Cloud Firestore' : 'حساب محلي (غير متصل)'));
+        const hubSubtitle = isLocal
+            ? 'محلي (IndexedDB)'
+            : (email || (isFirestore ? 'حساب Firebase' : 'غير مسجّل'));
 
-        return { isPreview, isDrive, isFirestore, driveExpired, email, name, photoUrl, initials, statusLabel, statusBadgeClass, statusIcon, hubSubtitle };
+        return {
+            isLocal,
+            isPreview: isLocal,
+            isFirestore,
+            isOnline,
+            providerIds,
+            hasPasswordProvider,
+            hasGoogleProvider,
+            providerLabel,
+            email,
+            name,
+            photoUrl,
+            initials,
+            statusLabel,
+            statusBadgeClass,
+            statusIcon,
+            hubSubtitle
+        };
+    }
+
+    async function saveAccountDisplayName(ev) {
+        if (ev) ev.preventDefault();
+        const input = document.getElementById('wg-account-name-input');
+        const nextName = String(input?.value ?? wgUi.accountDraftName ?? '').trim();
+        if (!nextName) return showToast('يرجى إدخال اسم العرض', 'error');
+        if (!window.WGFirebase?.updateDisplayName) return showToast('تحديث الاسم غير متاح حالياً', 'error');
+        wgUi.accountSaving = true;
+        wgUi.accountDraftName = nextName;
+        render();
+        try {
+            const res = await window.WGFirebase.updateDisplayName(nextName);
+            if (!res?.isOk) {
+                showToast(res?.message || 'تعذر تحديث الاسم', 'error');
+            } else {
+                wgUi.accountDraftName = null;
+                showToast('تم تحديث اسم العرض بنجاح', 'success');
+            }
+        } finally {
+            wgUi.accountSaving = false;
+            render();
+        }
+    }
+
+    async function sendAccountPasswordReset() {
+        const acct = resolveAccountDisplay();
+        if (!acct.email || acct.isLocal) return;
+        if (!window.WGFirebase?.sendPasswordReset) return showToast('الخدمة غير متاحة حالياً', 'error');
+        wgUi.accountResetSending = true;
+        wgUi.accountResetSent = false;
+        render();
+        try {
+            const res = await window.WGFirebase.sendPasswordReset(acct.email);
+            if (!res?.isOk) {
+                showToast(res?.message || 'تعذر إرسال رابط إعادة التعيين', 'error');
+            } else {
+                wgUi.accountResetSent = true;
+                showToast('تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني', 'success');
+            }
+        } finally {
+            wgUi.accountResetSending = false;
+            render();
+        }
     }
 
     /* ── Settings Hub + Unified Costing & Production Profiles + Timelines + Wizards ── */
@@ -2097,6 +2510,15 @@
                         <div style="flex:1; min-width:0;">
                             <div style="font-size:15px; font-weight:800;">ألوان تصدير نماذج التسعير</div>
                             <div style="font-size:12px; color:var(--wg-text-secondary);">تخصيص A / B / C / D والافتراضي</div>
+                        </div>
+                        ${ic('chevronLeft', 18, 'var(--wg-text-secondary)')}
+                    </button>
+
+                    <button type="button" class="wg-hub-row" onclick="wgViews.pushSettingsSection('STORAGE');">
+                        <span class="wg-hub-icon" style="background:var(--wg-gold-soft); color:var(--wg-gold-text);">${ic('cloud', 22)}</span>
+                        <div style="flex:1; min-width:0;">
+                            <div style="font-size:15px; font-weight:800;">التخزين والنسخ الاحتياطي</div>
+                            <div style="font-size:12px; color:var(--wg-text-secondary);">${esc(acct.isLocal ? 'الوضع المحلي (IndexedDB) • تصدير JSON' : 'Cloud Firestore • تصدير JSON')}</div>
                         </div>
                         ${ic('chevronLeft', 18, 'var(--wg-text-secondary)')}
                     </button>
@@ -2326,22 +2748,26 @@
                 </div>`;
         }
 
+        if (sec === 'STORAGE') {
+            return `
+                <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
+                    ${renderTopHeader('التخزين والنسخ الاحتياطي', { showBack: true, onBack: 'wgViews.goBackSettings();' })}
+                    ${renderStoragePanelBody()}
+                </div>`;
+        }
+
         if (sec === 'ACCOUNT') {
             const acct = resolveAccountDisplay();
             const sess = E().SessionManager.get();
             const remDays = E().SessionManager.remainingDays();
             const remPct = Math.round(E().SessionManager.remainingFraction() * 100);
+            const draftName = wgUi.accountDraftName !== null ? wgUi.accountDraftName : acct.name;
             const emailHtml = acct.email
                 ? `<div class="wg-ltr-block wg-account-email truncate">${esc(acct.email)}</div>`
-                : `<div class="wg-account-email">${acct.isDrive ? 'لم يتم جلب البريد الإلكتروني بعد' : 'غير متصل بحساب Google'}</div>`;
+                : `<div class="wg-account-email">غير مرتبط ببريد إلكتروني</div>`;
             const avatarHtml = acct.photoUrl
                 ? `<img src="${esc(acct.photoUrl)}" alt="${esc(acct.name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';" /><span class="wg-account-avatar-initials" style="display:none;">${esc(acct.initials)}</span>`
                 : `<span class="wg-account-avatar-initials">${esc(acct.initials)}</span>`;
-            const secondaryActionHtml = acct.isFirestore
-                ? `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="window.fetchGoogleDriveProfile && window.fetchGoogleDriveProfile({ showFeedback: true });">${ic('refresh', 16)}<span>تحديث بيانات الحساب</span></button>`
-                : (!acct.isPreview
-                    ? `<button type="button" class="wg-btn wg-btn-emerald wg-btn-sm" onclick="signInWithGoogle();">${ic('cloud', 16)}<span>تسجيل الدخول بـ Google</span></button>`
-                    : '');
             return `
                 <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
                     ${renderTopHeader('الحساب والجلسة', { showBack: true, onBack: 'wgViews.goBackSettings();' })}
@@ -2351,38 +2777,75 @@
                             <div class="wg-account-meta">
                                 <div class="wg-account-name truncate">${esc(acct.name)}</div>
                                 ${emailHtml}
-                                <div style="margin-top:4px; display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                                <div style="margin-top:4px; display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
                                     <span class="wg-badge ${acct.statusBadgeClass}" style="gap:5px;">
                                         ${ic(acct.statusIcon, 14)}
                                         <span>${esc(acct.statusLabel)}</span>
                                     </span>
+                                    <span class="wg-badge wg-badge-neutral">${esc(acct.providerLabel)}</span>
                                 </div>
                             </div>
                         </div>
 
-                        ${secondaryActionHtml ? `<div style="display:flex; flex-wrap:wrap; gap:8px;">${secondaryActionHtml}</div>` : ''}
-
-                        <div class="wg-card-nested" style="padding:12px;">
-                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                                <span style="font-size:13px; font-weight:800;">جلسة الـ 90 يوماً</span>
-                                <span class="wg-badge wg-badge-gold wg-tabular">${fmt().daysCount(remDays)} متبقية</span>
+                        ${acct.isLocal ? `
+                            <div class="wg-card-nested" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
+                                <div style="font-size:13px; font-weight:800;">أنت تعمل في الوضع المحلي</div>
+                                <div style="font-size:12px; color:var(--wg-text-secondary);">البيانات محفوظة محلياً في IndexedDB على هذا المتصفح. يمكنك تسجيل الدخول بحساب Firebase لنقل بياناتك بأمان ومزامنتها عبر جميع الأجهزة.</div>
+                                <button type="button" class="wg-btn wg-btn-primary wg-btn-sm" style="align-self:flex-start;" onclick="wgViews.startUpgradeFromLocalToAccount();">
+                                    ${ic('cloud', 16)}<span>تسجيل الدخول ونقل بياناتي</span>
+                                </button>
                             </div>
-                            <div style="height:8px; border-radius:99px; background:var(--wg-surface); border:1px solid var(--wg-outline); overflow:hidden;">
-                                <div style="width:${remPct}%; height:100%; background:var(--wg-btn-primary-bg);"></div>
-                            </div>
-                            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;">
-                                <button type="button" class="wg-btn wg-btn-emerald wg-btn-sm" onclick="WGEngine.SessionManager.startOrRenew(); showToast('تم تجديد الجلسة لمدة 90 يوماً','success'); render();">تجديد الجلسة (90 يوماً)</button>
-                            </div>
-                        </div>
+                        ` : `
+                            <!-- Edit Display Name -->
+                            <form class="wg-card-nested" style="padding:12px; display:flex; flex-direction:column; gap:8px;" onsubmit="wgViews.saveAccountDisplayName(event);">
+                                <label class="wg-label" for="wg-account-name-input" style="margin:0;">تعديل اسم العرض</label>
+                                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                                    <input id="wg-account-name-input" type="text" class="wg-input" style="flex:1; min-width:160px;" value="${esc(draftName)}" oninput="wgUi.accountDraftName=this.value;" placeholder="الاسم المعروض" required />
+                                    <button type="submit" class="wg-btn wg-btn-emerald wg-btn-sm" ${wgUi.accountSaving ? 'disabled' : ''}>
+                                        ${wgUi.accountSaving ? '<div class="loading-spinner" style="width:14px;height:14px;"></div>' : ic('check', 16)}
+                                        <span>حفظ الاسم</span>
+                                    </button>
+                                </div>
+                            </form>
 
-                        <div style="display:flex; align-items:center; justify-content:space-between;">
-                            <span style="font-size:13px; font-weight:700;">حفظ الجلسة لمدة 90 يوماً</span>
-                            <input type="checkbox" ${sess.keepSignedIn90d ? 'checked' : ''} onchange="WGEngine.SessionManager.setKeepSignedIn(this.checked); render();" style="width:20px; height:20px; accent-color:var(--wg-btn-primary-bg);" />
-                        </div>
+                            <!-- Password Reset -->
+                            <div class="wg-card-nested" style="padding:12px; display:flex; flex-direction:column; gap:8px;">
+                                <div style="font-size:13px; font-weight:800;">كلمة المرور</div>
+                                ${acct.hasPasswordProvider ? `
+                                    <div style="font-size:12px; color:var(--wg-text-secondary);">أرسل رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني <span class="wg-ltr">${esc(acct.email)}</span>.</div>
+                                    ${wgUi.accountResetSent ? `<div style="font-size:12px; font-weight:700; color:var(--wg-emerald);">تم إرسال رابط إعادة التعيين بنجاح — راجع بريدك الإلكتروني.</div>` : ''}
+                                    <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" style="align-self:flex-start;" ${wgUi.accountResetSending ? 'disabled' : ''} onclick="wgViews.sendAccountPasswordReset();">
+                                        ${wgUi.accountResetSending ? '<div class="loading-spinner" style="width:14px;height:14px;border-top-color:var(--wg-crimson);"></div>' : ic('shield', 16)}
+                                        <span>إرسال رابط إعادة تعيين كلمة المرور</span>
+                                    </button>
+                                ` : `
+                                    <div style="font-size:12px; color:var(--wg-text-secondary);">هذا الحساب مسجّل عبر Google. تتم إدارة كلمة المرور مباشرة من إعدادات حساب Google الخاص بك.</div>
+                                `}
+                            </div>
 
-                        <button type="button" class="wg-btn wg-btn-danger" onclick="${acct.isPreview ? 'wgViews.exitPreviewMode();' : 'logout();'}">
+                            <!-- 90-day session -->
+                            <div class="wg-card-nested" style="padding:12px;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                                    <span style="font-size:13px; font-weight:800;">جلسة الـ 90 يوماً</span>
+                                    <span class="wg-badge wg-badge-gold wg-tabular">${fmt().daysCount(remDays)} متبقية</span>
+                                </div>
+                                <div style="height:8px; border-radius:99px; background:var(--wg-surface); border:1px solid var(--wg-outline); overflow:hidden;">
+                                    <div style="width:${remPct}%; height:100%; background:var(--wg-btn-primary-bg);"></div>
+                                </div>
+                                <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;">
+                                    <button type="button" class="wg-btn wg-btn-emerald wg-btn-sm" onclick="WGEngine.SessionManager.startOrRenew(); showToast('تم تجديد الجلسة لمدة 90 يوماً','success'); render();">تجديد الجلسة (90 يوماً)</button>
+                                </div>
+                            </div>
+
+                            <div style="display:flex; align-items:center; justify-content:space-between;">
+                                <span style="font-size:13px; font-weight:700;">حفظ الجلسة لمدة 90 يوماً</span>
+                                <input type="checkbox" ${sess.keepSignedIn90d ? 'checked' : ''} onchange="WGEngine.SessionManager.setKeepSignedIn(this.checked); render();" style="width:20px; height:20px; accent-color:var(--wg-btn-primary-bg);" />
+                            </div>
+                        `}
+
+                        <button type="button" class="wg-btn wg-btn-danger" onclick="${acct.isLocal ? 'wgViews.requestExitLocalMode();' : 'logout();'}">
                             ${ic('logout', 18)}
-                            <span>${acct.isPreview ? 'الخروج من وضع المعاينة' : 'تسجيل الخروج'}</span>
+                            <span>${acct.isLocal ? 'الخروج من الوضع المحلي' : 'تسجيل الخروج'}</span>
                         </button>
                     </div>
                 </div>`;
@@ -2762,47 +3225,364 @@
             html += renderExcelImportModal();
         }
 
-        // 6. One-Time Backup JSON Import Preview Modal
-        if (wgUi.backupImportModal) {
-            const m = wgUi.backupImportModal;
-            const p = m.preview || {};
+        // 6. Local Mode Unsaved-Changes / Overwrite Confirmation Modal
+        if (wgUi.localConfirmModal) {
+            const m = wgUi.localConfirmModal;
+            const showExportFirst = m.action === 'exit' || m.action === 'seed' || m.action === 'json';
+            const proceedLabel = m.action === 'exit'
+                ? 'الخروج على أي حال'
+                : (m.action === 'clear' ? 'نعم، مسح البيانات' : 'متابعة واستبدال');
+            const proceedCls = m.action === 'clear' ? 'wg-btn-danger' : 'wg-btn-amber';
             html += `
-                <div class="wg-modal-backdrop" onclick="if(!wgUi.backupImportModal?.committing){wgUi.backupImportModal=null; render();}">
-                    <div class="wg-modal-card" onclick="event.stopPropagation();" style="max-width:480px;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-                            <h3 style="font-size:17px; font-weight:800; margin:0;">معاينة استيراد النسخة الاحتياطية</h3>
-                            <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" ${m.committing ? 'disabled' : ''} onclick="wgUi.backupImportModal=null; render();">إغلاق</button>
-                        </div>
-                        <div class="wg-ltr" style="font-size:12px; color:var(--wg-text-secondary); margin-bottom:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(m.fileName || '')}</div>
-                        <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; margin-bottom:12px;">
-                            <div class="wg-card-compact"><div style="font-size:11px; color:var(--wg-text-secondary);">نماذج نشطة</div><div class="wg-tabular font-extrabold" style="font-size:18px; color:var(--wg-crimson);">${p.activeModels || 0}</div></div>
-                            <div class="wg-card-compact"><div style="font-size:11px; color:var(--wg-text-secondary);">نماذج مؤرشفة</div><div class="wg-tabular font-extrabold" style="font-size:18px; color:var(--wg-amber);">${p.archivedModels || 0}</div></div>
-                            <div class="wg-card-compact"><div style="font-size:11px; color:var(--wg-text-secondary);">الفواتير</div><div class="wg-tabular font-extrabold" style="font-size:18px; color:var(--wg-emerald);">${p.bills || 0}</div></div>
-                            <div class="wg-card-compact"><div style="font-size:11px; color:var(--wg-text-secondary);">العملاء</div><div class="wg-tabular font-extrabold" style="font-size:18px;">${p.customers || 0}</div></div>
-                        </div>
-                        <div class="wg-card-nested" style="padding:10px; font-size:12px; display:flex; flex-direction:column; gap:4px; margin-bottom:14px;">
-                            <div>إعدادات الشركة: <strong>${p.settings || 0}</strong> • ملفات قماش/خياطة: <strong>${(p.fabricProfiles || 0) + (p.sewingProfiles || 0)}</strong></div>
-                            <div>سجلات تم تصحيح إجماليها تلقائياً (bt): <strong>${p.staleTotalsFixed || 0}</strong></div>
-                            <div>سجلات سيتم تخطيها (أحدث في Firestore): <strong>${p.skippedNewer || 0}</strong></div>
-                            <div>إجمالي عمليات الدمج الآمن: <strong>${p.totalWrites || 0}</strong></div>
-                        </div>
-                        <div style="display:flex; gap:8px;">
-                            <button type="button" class="wg-btn wg-btn-outlined" style="flex:1;" ${m.committing ? 'disabled' : ''} onclick="wgUi.backupImportModal=null; render();">إلغاء</button>
-                            <button type="button" class="wg-btn wg-btn-emerald" style="flex:1;" ${m.committing || !p.totalWrites ? 'disabled' : ''} onclick="wgViews.commitBackupImport();">
-                                ${m.committing ? '<div class="loading-spinner" style="width:16px;height:16px;"></div> جاري الاستيراد...' : 'بدء الاستيراد الآمن'}
-                            </button>
+                <div class="wg-modal-backdrop" onclick="wgUi.localConfirmModal=null; render();">
+                    <div class="wg-modal-card" onclick="event.stopPropagation();" style="max-width:440px;">
+                        <h3 style="font-size:17px; font-weight:800; margin:0 0 8px;">${esc(m.title || 'تأكيد الإجراء')}</h3>
+                        <p style="font-size:13px; color:var(--wg-text-secondary); line-height:1.65; margin:0 0 16px;">${esc(m.desc || '')}</p>
+                        <div style="display:flex; flex-direction:column; gap:8px;">
+                            ${showExportFirst ? `
+                                <button type="button" class="wg-btn wg-btn-emerald" style="width:100%;" onclick="if(typeof storageExportJSON==='function') storageExportJSON(); wgUi.localConfirmModal=null; render();">
+                                    ${ic('download', 17)}<span>تصدير JSON أولاً (موصى به)</span>
+                                </button>` : ''}
+                            <div style="display:flex; gap:8px;">
+                                <button type="button" class="wg-btn wg-btn-outlined" style="flex:1;" onclick="wgUi.localConfirmModal=null; render();">إلغاء</button>
+                                <button type="button" class="wg-btn ${proceedCls}" style="flex:1;" onclick="wgViews.confirmLocalActionProceed();">${esc(proceedLabel)}</button>
+                            </div>
                         </div>
                     </div>
                 </div>`;
         }
 
+        // 7. GitHub-Style 4-Stage Local → Account Merge Pipeline Overlay
+        if (wgUi.mergePipeline) {
+            html += renderMergePipelineModal();
+        }
+
         return html;
+    }
+
+    /* ── GitHub-Style 4-Stage Local → Account Merge Pipeline ── */
+    async function openMergePipeline() {
+        if (!window.WGLocalDB?.loadRecords || !window.WGFirebase?.computeLocalToCloudMergePlan) {
+            return showToast('مسار الدمج غير متاح حالياً', 'error');
+        }
+        wgUi.mergePipeline = {
+            stage: 'scanning', // scanning | conflicts | committing | done
+            plan: null,
+            resolutions: {},
+            progressDone: 0,
+            progressTotal: 0,
+            summary: null,
+            error: '',
+        };
+        render();
+        try {
+            const localRecords = await window.WGLocalDB.loadRecords();
+            if (!Array.isArray(localRecords) || localRecords.length === 0) {
+                wgUi.mergePipeline = null;
+                showToast('لا توجد بيانات محلية لنقلها', 'info');
+                render();
+                return;
+            }
+            const plan = await window.WGFirebase.computeLocalToCloudMergePlan(localRecords);
+            if (!wgUi.mergePipeline) return;
+            wgUi.mergePipeline.plan = plan;
+            wgUi.mergePipeline.resolutions = {};
+            wgUi.mergePipeline.stage = 'conflicts';
+            render();
+        } catch (err) {
+            console.error('[WGViews] Merge scan error:', err);
+            if (!wgUi.mergePipeline) return;
+            wgUi.mergePipeline.error = err?.message || 'تعذر مقارنة البيانات المحلية مع السحابة — تحقق من اتصال الإنترنت.';
+            wgUi.mergePipeline.stage = 'conflicts';
+            render();
+        }
+    }
+
+    function closeMergePipeline() {
+        if (wgUi.mergePipeline?.stage === 'committing') return;
+        wgUi.mergePipeline = null;
+        render();
+    }
+
+    function setMergeResolution(conflictKey, action) {
+        const mp = wgUi.mergePipeline;
+        if (!mp || mp.stage !== 'conflicts') return;
+        mp.resolutions[conflictKey] = action;
+        render();
+    }
+
+    function resolveAllMergeConflicts(action) {
+        const mp = wgUi.mergePipeline;
+        const conflicts = mp?.plan?.conflicts || [];
+        if (!mp || !conflicts.length) return;
+        conflicts.forEach((c) => {
+            if (action === 'copy' && !c.allowCopy) {
+                mp.resolutions[c.key] = 'keep_account';
+            } else {
+                mp.resolutions[c.key] = action;
+            }
+        });
+        render();
+    }
+
+    async function commitMergePipeline() {
+        const mp = wgUi.mergePipeline;
+        if (!mp || !mp.plan || mp.stage === 'committing') return;
+        const conflicts = mp.plan.conflicts || [];
+        const unresolved = conflicts.filter((c) => !mp.resolutions[c.key]);
+        if (unresolved.length > 0) {
+            showToast(`يرجى حسم جميع التعارضات أولاً (${unresolved.length} متبقية)`, 'info');
+            return;
+        }
+        mp.stage = 'committing';
+        mp.error = '';
+        mp.progressDone = 0;
+        mp.progressTotal = (mp.plan.toCreate || []).length + conflicts.filter(c => mp.resolutions[c.key] !== 'keep_account').length;
+        render();
+        try {
+            const res = await window.WGFirebase.commitLocalToCloudMerge(mp.plan, mp.resolutions, {
+                onProgress: (done, total) => {
+                    if (!wgUi.mergePipeline) return;
+                    wgUi.mergePipeline.progressDone = done;
+                    wgUi.mergePipeline.progressTotal = total;
+                    render();
+                }
+            });
+            if (!wgUi.mergePipeline) return;
+            wgUi.mergePipeline.summary = res;
+            wgUi.mergePipeline.stage = 'done';
+            render();
+        } catch (err) {
+            console.error('[WGViews] Merge commit error:', err);
+            if (!wgUi.mergePipeline) return;
+            mp.error = err?.message || 'حدث خطأ أثناء تنفيذ الدمج — يمكنك المحاولة مجدداً (لم يتم حذف أي بيانات).';
+            mp.stage = 'conflicts';
+            render();
+        }
+    }
+
+    async function finishMergePipeline(clearLocal) {
+        if (clearLocal && window.WGLocalDB?.clearAll) {
+            await window.WGLocalDB.clearAll();
+            await refreshLocalSummary();
+            showToast('تم مسح النسخة المحلية من IndexedDB بنجاح', 'success');
+        } else {
+            await refreshLocalSummary();
+            showToast('تم الإبقاء على النسخة المحلية على هذا المتصفح', 'info');
+        }
+        wgUi.mergePipeline = null;
+        render();
+    }
+
+    function renderMergePipelineModal() {
+        const mp = wgUi.mergePipeline;
+        if (!mp) return '';
+        const plan = mp.plan || { toCreate: [], identical: [], conflicts: [] };
+        const conflicts = plan.conflicts || [];
+        const resolvedCount = conflicts.filter((c) => !!mp.resolutions[c.key]).length;
+        const allResolved = conflicts.length === 0 || resolvedCount === conflicts.length;
+        const stepOrder = { scanning: 1, conflicts: 2, committing: 3, done: 4 };
+        const curStep = stepOrder[mp.stage] || 1;
+        const steps = [
+            { n: 1, label: 'فحص ومقارنة' },
+            { n: 2, label: 'مراجعة التعارضات' },
+            { n: 3, label: 'تنفيذ الدمج' },
+            { n: 4, label: 'الإنهاء' }
+        ];
+        const stepperHtml = steps.map((s) => {
+            const cls = s.n < curStep ? 'done' : (s.n === curStep ? 'active' : '');
+            return `<div class="wg-merge-step ${cls}"><span class="wg-tabular">${s.n < curStep ? '✓' : s.n}</span><span>${s.label}</span></div>`;
+        }).join('');
+
+        let bodyHtml = '';
+        let footHtml = '';
+
+        if (mp.stage === 'scanning') {
+            bodyHtml = `
+                <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:44px 16px; text-align:center;">
+                    <div class="loading-spinner" style="width:36px; height:36px; border-width:3px; border-top-color:var(--wg-crimson);"></div>
+                    <div style="font-size:15px; font-weight:800;">جاري فحص البيانات المحلية ومقارنتها بحسابك...</div>
+                    <div style="font-size:12px; color:var(--wg-text-secondary);">المقارنة تتم بالمعرّف (ID) والمفاتيح الطبيعية (اسم النموذج، رقم الفاتورة، الاسم، التاريخ) دون حذف أي سجل سحابي.</div>
+                </div>`;
+        } else if (mp.stage === 'conflicts') {
+            const cardsHtml = conflicts.map((c) => {
+                const choice = mp.resolutions[c.key] || '';
+                const rowsHtml = (c.diffRows || []).map((r) => `
+                    <tr>
+                        <td style="font-weight:700; width:28%;">${esc(r.field)}</td>
+                        <td class="wg-merge-diff-cloud" style="width:36%;">${esc(r.cloud)}</td>
+                        <td class="wg-merge-diff-local" style="width:36%;">${esc(r.local)}</td>
+                    </tr>`).join('');
+                return `
+                    <div class="wg-merge-conflict-card ${choice ? 'is-resolved' : ''}">
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px;">
+                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0;">
+                                <span class="wg-badge wg-badge-gold">${esc(c.entityLabel)}</span>
+                                <span style="font-size:14px; font-weight:800; color:var(--wg-text-primary);">${esc(c.title)}</span>
+                            </div>
+                            <span class="wg-badge ${choice ? 'wg-badge-success' : 'wg-badge-danger'}">${choice ? 'تم الاختيار' : esc(c.matchReason)}</span>
+                        </div>
+                        <div style="font-size:11px; color:var(--wg-text-secondary); margin-bottom:8px;">سبب التطابق: <strong>${esc(c.matchReason)}</strong></div>
+                        ${rowsHtml ? `
+                            <div style="overflow-x:auto; border:1px solid var(--wg-outline); border-radius:10px; margin-bottom:10px;">
+                                <table class="wg-merge-diff-table">
+                                    <thead>
+                                        <tr>
+                                            <th>الحقل</th>
+                                            <th>بيانات الحساب (الحالي)</th>
+                                            <th>البيانات المحلية (الجديد)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>${rowsHtml}</tbody>
+                                </table>
+                            </div>` : ''}
+                        <div class="wg-merge-choice-bar">
+                            <button type="button" class="wg-merge-choice-btn ${choice === 'keep_account' ? 'active-keep' : ''}" onclick="wgViews.setMergeResolution('${esc(c.key)}', 'keep_account');">إبقاء الحساب</button>
+                            <button type="button" class="wg-merge-choice-btn ${choice === 'overwrite' ? 'active-overwrite' : ''}" onclick="wgViews.setMergeResolution('${esc(c.key)}', 'overwrite');">استبدال بالمحلي</button>
+                            ${c.allowCopy ? `<button type="button" class="wg-merge-choice-btn ${choice === 'copy' ? 'active-copy' : ''}" onclick="wgViews.setMergeResolution('${esc(c.key)}', 'copy');">حفظ كنسخة</button>` : ''}
+                        </div>
+                    </div>`;
+            }).join('');
+
+            bodyHtml = `
+                ${mp.error ? `<div class="wg-live-alert" style="margin-bottom:4px;">${esc(mp.error)}</div>` : ''}
+                ${mp.plan ? `
+                    <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px;">
+                        <div class="wg-card-compact" style="text-align:center;">
+                            <div style="font-size:11px; color:var(--wg-text-secondary); font-weight:700;">جديد سيُضاف</div>
+                            <div class="wg-tabular font-extrabold" style="font-size:20px; color:var(--wg-emerald);">${(plan.toCreate || []).length}</div>
+                        </div>
+                        <div class="wg-card-compact" style="text-align:center;">
+                            <div style="font-size:11px; color:var(--wg-text-secondary); font-weight:700;">متطابق (تخطي)</div>
+                            <div class="wg-tabular font-extrabold" style="font-size:20px; color:var(--wg-text-secondary);">${(plan.identical || []).length}</div>
+                        </div>
+                        <div class="wg-card-compact" style="text-align:center;">
+                            <div style="font-size:11px; color:var(--wg-text-secondary); font-weight:700;">تعارضات</div>
+                            <div class="wg-tabular font-extrabold" style="font-size:20px; color:${conflicts.length ? 'var(--wg-amber)' : 'var(--wg-emerald)'};">${conflicts.length}</div>
+                        </div>
+                    </div>
+                    ${conflicts.length > 0 ? `
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-radius:12px; background:var(--wg-surface-variant); border:1px solid var(--wg-outline);">
+                            <div style="font-size:12px; font-weight:800;">تم حسم <span class="wg-tabular">${resolvedCount}</span> من <span class="wg-tabular">${conflicts.length}</span> تعارض</div>
+                            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                                <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="wgViews.resolveAllMergeConflicts('keep_account');">إبقاء كل الحساب</button>
+                                <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="wgViews.resolveAllMergeConflicts('overwrite');">استبدال الكل</button>
+                                <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="wgViews.resolveAllMergeConflicts('copy');">نسخ الكل</button>
+                            </div>
+                        </div>
+                        <div style="display:flex; flex-direction:column; gap:10px;">${cardsHtml}</div>
+                    ` : `
+                        <div style="padding:18px; border-radius:14px; background:var(--wg-success-bg); border:1px solid var(--wg-success-border); color:var(--wg-emerald); font-size:13px; font-weight:800; text-align:center;">
+                            لا توجد أي تعارضات مع بيانات حسابك — يمكنك المتابعة لتنفيذ الدمج الآمن مباشرة.
+                        </div>
+                    `}
+                ` : `<div style="font-size:13px; color:var(--wg-text-secondary); text-align:center; padding:24px;">أغلق النافذة وحاول مجدداً من الإعدادات ← التخزين.</div>`}`;
+
+            footHtml = `
+                <button type="button" class="wg-btn wg-btn-outlined" onclick="wgViews.closeMergePipeline();">لاحقاً</button>
+                ${mp.plan ? `
+                    <button type="button" class="wg-btn wg-btn-emerald" ${!allResolved ? 'disabled' : ''} onclick="wgViews.commitMergePipeline();">
+                        ${ic('check', 17)}<span>${!allResolved ? `احسم التعارضات المتبقية (${conflicts.length - resolvedCount})` : 'تنفيذ الدمج الآمن'}</span>
+                    </button>` : `<button type="button" class="wg-btn wg-btn-primary" onclick="wgViews.openMergePipeline();">إعادة الفحص</button>`}`;
+        } else if (mp.stage === 'committing') {
+            const pct = mp.progressTotal > 0 ? Math.min(100, Math.round((mp.progressDone / mp.progressTotal) * 100)) : 100;
+            bodyHtml = `
+                <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:44px 16px; text-align:center;">
+                    <div class="loading-spinner" style="width:36px; height:36px; border-width:3px; border-top-color:var(--wg-emerald);"></div>
+                    <div style="font-size:15px; font-weight:800;">جاري تنفيذ الدمج الآمن إلى Cloud Firestore...</div>
+                    <div style="width:100%; max-width:360px; height:10px; border-radius:99px; background:var(--wg-surface-variant); border:1px solid var(--wg-outline); overflow:hidden;">
+                        <div style="width:${pct}%; height:100%; background:var(--wg-emerald); transition:width 0.2s ease;"></div>
+                    </div>
+                    <div class="wg-tabular" style="font-size:13px; color:var(--wg-text-secondary); font-weight:700;">${mp.progressDone} / ${mp.progressTotal} سجل (${pct}%)</div>
+                </div>`;
+        } else if (mp.stage === 'done') {
+            const s = mp.summary || {};
+            bodyHtml = `
+                <div style="display:flex; flex-direction:column; gap:14px; padding:12px 4px;">
+                    <div style="text-align:center; padding:16px; border-radius:14px; background:var(--wg-success-bg); border:1px solid var(--wg-success-border);">
+                        <div style="font-size:16px; font-weight:900; color:var(--wg-emerald);">اكتمل الدمج بنجاح دون حذف أي بيانات سحابية</div>
+                        <div style="font-size:12px; color:var(--wg-text-secondary); margin-top:4px;">تم تحديث حسابك مباشرة من Cloud Firestore.</div>
+                    </div>
+                    <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px;">
+                        <div class="wg-card-compact" style="text-align:center;"><div style="font-size:11px; color:var(--wg-text-secondary);">أُضيف جديداً</div><div class="wg-tabular font-extrabold" style="font-size:20px; color:var(--wg-emerald);">${s.added || 0}</div></div>
+                        <div class="wg-card-compact" style="text-align:center;"><div style="font-size:11px; color:var(--wg-text-secondary);">استُبدل بالمحلي</div><div class="wg-tabular font-extrabold" style="font-size:20px; color:var(--wg-crimson);">${s.overwritten || 0}</div></div>
+                        <div class="wg-card-compact" style="text-align:center;"><div style="font-size:11px; color:var(--wg-text-secondary);">حُفظ كنسخة</div><div class="wg-tabular font-extrabold" style="font-size:20px; color:var(--wg-amber);">${s.copied || 0}</div></div>
+                        <div class="wg-card-compact" style="text-align:center;"><div style="font-size:11px; color:var(--wg-text-secondary);">تُخطِّي</div><div class="wg-tabular font-extrabold" style="font-size:20px;">${s.skipped || 0}</div></div>
+                    </div>
+                    <div class="wg-card-nested" style="padding:12px; text-align:center;">
+                        <div style="font-size:13px; font-weight:800; margin-bottom:4px;">ماذا تريد أن تفعل بالنسخة المحلية (IndexedDB)؟</div>
+                        <div style="font-size:12px; color:var(--wg-text-secondary);">يمكنك مسحها لتنظيف هذا المتصفح أو الإبقاء عليها كنسخة احتياطية إضافية.</div>
+                    </div>
+                </div>`;
+            footHtml = `
+                <button type="button" class="wg-btn wg-btn-outlined" onclick="wgViews.finishMergePipeline(false);">الإبقاء على النسخة المحلية</button>
+                <button type="button" class="wg-btn wg-btn-danger" onclick="wgViews.finishMergePipeline(true);">${ic('trash', 16)}<span>مسح النسخة المحلية</span></button>`;
+        }
+
+        return `
+            <div class="wg-merge-overlay" role="dialog" aria-modal="true" aria-label="مسار نقل ودمج البيانات المحلية">
+                <div class="wg-merge-panel" onclick="event.stopPropagation();">
+                    <div class="wg-merge-head">
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+                            <div>
+                                <div style="font-size:16px; font-weight:900;">مسار نقل ودمج البيانات المحلية</div>
+                                <div style="font-size:11px; color:var(--wg-text-secondary);">دمج آمن على غرار GitHub — لا يتم حذف أي بيانات موجودة في الحساب</div>
+                            </div>
+                            ${mp.stage !== 'committing' && mp.stage !== 'scanning' ? `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="wgViews.closeMergePipeline();">إغلاق</button>` : ''}
+                        </div>
+                        <div class="wg-merge-stepper">${stepperHtml}</div>
+                    </div>
+                    <div class="wg-merge-body">${bodyHtml}</div>
+                    ${footHtml ? `<div class="wg-merge-foot">${footHtml}</div>` : ''}
+                </div>
+            </div>`;
+    }
+
+    async function copyUnauthorizedHost() {
+        const host = window.WGFirebaseStatus?.unauthorizedHost || window.location?.hostname || '';
+        if (!host) return;
+        try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                await navigator.clipboard.writeText(host);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = host;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            if (typeof showToast === 'function') showToast('تم نسخ النطاق بنجاح', 'success');
+        } catch {
+            if (typeof showToast === 'function') showToast('تعذر النسخ التلقائي — انسخ النطاق يدوياً', 'info');
+        }
     }
 
     /* ── Public Helpers ── */
     window.wgViews = {
         enterPreviewMode,
         exitPreviewMode,
+        setAuthTab,
+        submitEmailAuthForm,
+        refreshLocalSummary,
+        resumeLocalMode,
+        startLocalSeedFlow,
+        startLocalJsonUploadFlow,
+        requestExitLocalMode,
+        confirmLocalActionProceed,
+        startUpgradeFromLocalToAccount,
+        clearLocalDataPrompt,
+        openMergePipeline,
+        closeMergePipeline,
+        setMergeResolution,
+        resolveAllMergeConflicts,
+        commitMergePipeline,
+        finishMergePipeline,
+        saveAccountDisplayName,
+        sendAccountPasswordReset,
+        copyUnauthorizedHost,
         refreshExchangeRates,
         openExchangeHistory() { appState.currentView = 'exchangeHistory'; render(); },
         openCostingHistory() { appState.currentView = 'costingHistory'; render(); },
@@ -2823,8 +3603,6 @@
         archiveModel,
         openCustomerModal,
         saveCustomerModal,
-        saveDriveIds,
-        commitBackupImport,
         openSettingsHub,
         pushSettingsSection,
         goBackSettings,

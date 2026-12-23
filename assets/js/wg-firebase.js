@@ -14,13 +14,16 @@ import {
     GoogleAuthProvider,
     onAuthStateChanged,
     signInWithPopup,
+    signInWithEmailAndPassword,
+    createUserWithEmailAndPassword,
+    sendPasswordResetEmail,
+    updateProfile,
     signOut,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import {
     getFirestore,
     initializeFirestore,
-    persistentLocalCache,
-    persistentMultipleTabManager,
+    memoryLocalCache,
     collection,
     doc,
     query,
@@ -49,7 +52,6 @@ const OperationType = Object.freeze({
 const DEFAULT_SIZES = [22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56];
 const MAX_LOGO_CHARS = 400000;
 const BATCH_CHUNK_SIZE = 400;
-const DRIVE_BACKUP_FILE_NAME = 'white_gold_app_data.json';
 
 // Public Firebase Web client config fallback for static hosts (e.g. GitHub Pages / whitegold.page / static previews)
 const DEFAULT_FIREBASE_CONFIG = Object.freeze({
@@ -76,11 +78,6 @@ let _archivedLoading = false;
 let _pushTimer = null;
 let _authPopupInFlight = null;
 
-// In-memory Drive backup OAuth token (never written to storage)
-let _driveBackupToken = null;
-let _driveBackupClient = null;
-let _driveBackupStatus = { connected: false, lastBackupAt: '', lastBackupFileId: '', error: '' };
-
 // Live snapshot caches per subcollection (maps docId -> normalized firestore record)
 const _cache = {
     pricingModelsActive: new Map(),
@@ -96,8 +93,8 @@ const _cache = {
 const _status = {
     ready: false,
     connected: false,
+    online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
     authReady: false,
-    fromCache: false,
     hasPendingWrites: false,
     lastSyncedAt: '',
     uid: '',
@@ -105,10 +102,11 @@ const _status = {
     dbId: '',
     archivedLoaded: false,
     archivedCountKnown: false,
+    authErrorCode: '',
+    unauthorizedHost: '',
     error: '',
 };
 window.WGFirebaseStatus = _status;
-window.WGDriveBackupStatus = _driveBackupStatus;
 
 /* ── Structured Error Handling ── */
 function handleFirestoreError(error, operationType, path, { rethrow = true } = {}) {
@@ -738,33 +736,34 @@ async function ensureInitialized() {
         _googleProvider = new GoogleAuthProvider();
         _googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-        // CRITICAL: explicitly pass the Android named database ID with multi-tab offline persistence
-        // and experimentalAutoDetectLongPolling so restricted networks/proxies fall back cleanly.
+        // Strictly live online-only Firestore (memoryLocalCache — NO IndexedDB offline cache).
         try {
             _db = initializeFirestore(_app, {
-                localCache: persistentLocalCache({
-                    tabManager: persistentMultipleTabManager(),
-                }),
+                localCache: memoryLocalCache(),
                 experimentalAutoDetectLongPolling: true,
             }, cfg.firestoreDatabaseId);
-        } catch (persistErr) {
-            console.warn('[WGFirebase] Persistent cache fallback:', persistErr);
-            try {
-                _db = initializeFirestore(_app, {
-                    experimentalAutoDetectLongPolling: true,
-                }, cfg.firestoreDatabaseId);
-            } catch {
-                _db = getFirestore(_app, cfg.firestoreDatabaseId);
-            }
+        } catch (initErr) {
+            console.warn('[WGFirebase] initializeFirestore fallback:', initErr);
+            _db = getFirestore(_app, cfg.firestoreDatabaseId);
         }
 
         _status.ready = true;
-        // Run reachability check without blocking auth/popup user gesture
+        _status.online = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
         testConnection().catch(() => {});
         if (typeof window !== 'undefined' && !window.__wgOnlineListenerAttached) {
             window.__wgOnlineListenerAttached = true;
             window.addEventListener('online', () => {
+                _status.online = true;
+                _status.error = '';
                 if (_db) testConnection().catch(() => {});
+                if (_currentUid && _unsubscribers.length === 0) attachLiveListeners(_currentUid);
+                if (typeof window.render === 'function' && window.appState?.storageMode === 'firestore') window.render();
+            });
+            window.addEventListener('offline', () => {
+                _status.online = false;
+                _status.connected = false;
+                _status.error = 'يتطلب الاتصال بالإنترنت — الوضع المباشر فقط';
+                if (typeof window.render === 'function' && window.appState?.storageMode === 'firestore') window.render();
             });
         }
 
@@ -772,6 +771,8 @@ async function ensureInitialized() {
         onAuthStateChanged(_auth, (user) => {
             _status.authReady = true;
             if (user) {
+                // Only auto-restore into Firebase when user is not explicitly working inside Local Mode
+                if (window.appState?.storageMode === 'local' && window.wgUi?.isLocalMode) return;
                 handleAuthenticatedUser(user);
             } else if (_currentUid) {
                 detachListeners();
@@ -862,13 +863,13 @@ function detachListeners() {
 }
 
 function handleSnapshotMeta(snap) {
-    _status.connected = true;
-    _status.fromCache = Boolean(snap.metadata?.fromCache);
+    _status.online = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+    _status.connected = _status.online && !snap.metadata?.fromCache;
     _status.hasPendingWrites = Boolean(snap.metadata?.hasPendingWrites);
     if (!snap.metadata?.fromCache) {
         _status.lastSyncedAt = new Date().toISOString();
+        _status.error = '';
     }
-    _status.error = '';
 }
 
 function attachLiveListeners(uid) {
@@ -1201,188 +1202,447 @@ function createFirestoreDataSdk(uid) {
             }
         },
         loadArchivedModels,
-        importBackupJson: (rawArray, opts) => importBackupJson(rawArray, opts),
     };
 }
 
-/* ── Safe One-Time Backup JSON Importer (Preview + Timestamp-Aware Batched Merge) ── */
-async function importBackupJson(rawArray, { dryRun = true } = {}) {
-    if (!_currentUid || !_db) throw new Error('يرجى تسجيل الدخول بـ Google أولاً قبل الاستيراد.');
-    if (!Array.isArray(rawArray)) throw new Error('صيغة ملف النسخة الاحتياطية غير صالحة (يجب أن تكون مصفوفة JSON).');
+/* ── GitHub-Style Non-Destructive Local → Account Merge Pipeline ── */
+function normKey(val) {
+    return String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
 
-    const base = `users/${_currentUid}`;
-    // Refresh current docs from Firestore so conflict comparison is 100% accurate
-    await fetchFullUnifiedRaw();
-
-    const summary = {
-        activeModels: 0,
-        archivedModels: 0,
-        bills: 0,
-        customers: 0,
-        settings: 0,
-        fabricProfiles: 0,
-        sewingProfiles: 0,
-        costingEntries: 0,
-        staleTotalsFixed: 0,
-        skippedNewer: 0,
-        totalWrites: 0,
-        warnings: [],
-    };
-    const ops = [];
-    const importedModels = [];
-
-    // 1. Collect & normalize Pricing Models first (supports grouped and flat formats)
+function flattenUnifiedRecords(rawArray) {
+    const out = [];
+    if (!Array.isArray(rawArray)) return out;
     rawArray.forEach((entry) => {
-        if (!entry || entry.type !== 'pricingModel') return;
-        const versions = Array.isArray(entry.data) ? entry.data : [entry];
-        versions.forEach((v, idx) => {
-            const rawId = v.__backendId || entry.__backendId || `pm_${entry.pricingModelName || 'm'}_${idx}`;
-            const id = sanitizeDocId(rawId, 'pm');
-            const isArchived = Boolean(v.archived || v.isDeleted);
-            const incomingMs = toMillis(v.updatedAt || v.createdAt);
-            const existing = _cache.pricingModelsActive.get(id) || _cache.pricingModelsArchived.get(id);
-            const existingMs = existing ? toMillis(existing.updatedAt) : 0;
-
-            const payload = webModelToFirestore(_currentUid, {
-                ...v,
-                pricingModelName: entry.pricingModelName || v.pricingModelName || 'نموذج',
-                archived: isArchived,
-            }, { isCreate: !existing });
-            importedModels.push({ __backendId: id, ...payload });
-
-            if (existing && existingMs > incomingMs && incomingMs > 0) {
-                summary.skippedNewer++;
-                return;
-            }
-            if (isArchived) summary.archivedModels++;
-            else summary.activeModels++;
-            ops.push({
-                type: existing ? 'update' : 'set',
-                ref: doc(_db, base, 'pricingModels', id),
-                data: existing ? payload : { ...payload, createdAt: serverTimestamp() },
+        if (!entry || typeof entry !== 'object') return;
+        if (entry.type === 'pricingModel') {
+            const versions = Array.isArray(entry.data) ? entry.data : [entry];
+            versions.forEach((v) => {
+                if (!v || typeof v !== 'object') return;
+                out.push({
+                    ...v,
+                    type: 'pricingModel',
+                    pricingModelName: String(entry.pricingModelName || v.pricingModelName || 'نموذج').trim(),
+                    archived: Boolean(v.archived ?? v.isDeleted ?? false),
+                });
             });
+        } else if (typeof entry.type === 'string') {
+            out.push({ ...entry });
+        }
+    });
+    return out;
+}
+
+function canonicalModelSignature(item) {
+    const parsed = parseModelPayload(item.pricingModelData, item.categories || item.data);
+    return JSON.stringify({
+        n: String(item.pricingModelName || '').trim(),
+        u: item.unitSystem === 'piece' || item.unitSystem === 'package' ? item.unitSystem : parsed.unitSystem,
+        a: Boolean(item.archived ?? item.isDeleted ?? false),
+        s: parsed.sizes,
+        c: parsed.categories.map((cat) => ({
+            n: String(cat.name || '').trim(),
+            p: (cat.prices || []).map((pr) => [Number(pr.size) || 0, Number(pr.price) || 0]),
+        })),
+    });
+}
+
+function canonicalBillSignature(item, allModels) {
+    const normalized = webBillToFirestore('cmp', item, allModels, { isCreate: false });
+    return JSON.stringify({
+        bn: normalized.billNumber,
+        c: normalized.clientName,
+        m: normalized.modelName,
+        t: normalized.billTotal,
+        u: normalized.unitSystem,
+        du: normalized.displayUnitSystem,
+        i: normalized.items.map((it) => [it.category, it.size, it.quantity, it.unitPrice, it.isCustom]),
+    });
+}
+
+function canonicalCustomerSignature(item) {
+    return JSON.stringify({
+        n: String(item.name || '').trim(),
+        p: String(item.phone || '').trim(),
+        a: String(item.address || '').trim(),
+        no: String(item.notes || '').trim(),
+        m: String(item.defaultModelName || '').trim(),
+        u: String(item.defaultUnitSystem || '').trim(),
+    });
+}
+
+function canonicalSettingsSignature(item) {
+    return JSON.stringify({
+        n: String(item.companyName || '').trim(),
+        p: String(item.companyPhone || '').trim(),
+        a: String(item.companyAddress || '').trim(),
+        f: String(item.companyFooter || '').trim(),
+        q: String(item.pngQuality || 'high'),
+    });
+}
+
+function canonicalProfileSignature(item) {
+    const pts = Array.isArray(item.effectivePoints) ? item.effectivePoints : [];
+    return JSON.stringify({
+        t: item.type,
+        n: String(item.name || '').trim(),
+        d: Boolean(item.defaultProfile),
+        pts: pts.length,
+        r: item.type === 'fabricProfile'
+            ? [item.rawInputMode, Number(item.yarnPriceUsd) || 0, Number(item.weavingCostEgp) || 0, Number(item.directRawPriceEgp) || 0, Number(item.weightLossPercent) || 0, Number(item.dyeingCostPerKg) || 0]
+            : [Number(item.cuttingLossPercent) || 0, Number(item.sewingCostPerKg) || 0, item.traderMarginMode, Number(item.traderMarginValue) || 0],
+    });
+}
+
+function canonicalCostingSignature(item) {
+    return JSON.stringify({
+        dk: String(item.dayKey || item.dateLabel || '').trim(),
+        usd: Number(item.usdRateUsed) || 0,
+        raw: Number(item.rawFabricPrice) || 0,
+        fin: Number(item.finishedGarmentPrice) || 0,
+        tr: Number(item.traderSellingPrice) || 0,
+        no: String(item.notes || '').trim(),
+    });
+}
+
+function formatDiffVal(val) {
+    if (val === null || val === undefined || val === '') return '—';
+    return String(val);
+}
+
+function buildEntityDiffRows(type, cloudItem, localItem, allModels) {
+    const rows = [];
+    const add = (label, cVal, lVal) => {
+        const cs = formatDiffVal(cVal);
+        const ls = formatDiffVal(lVal);
+        if (cs !== ls) rows.push({ label, cloudVal: cs, localVal: ls });
+    };
+    if (type === 'pricingModel') {
+        const cp = parseModelPayload(cloudItem.pricingModelData, cloudItem.categories || cloudItem.data);
+        const lp = parseModelPayload(localItem.pricingModelData, localItem.categories || localItem.data);
+        add('اسم النموذج', cloudItem.pricingModelName, localItem.pricingModelName);
+        add('الحالة', cloudItem.archived || cloudItem.isDeleted ? 'مؤرشف' : 'نشط', localItem.archived || localItem.isDeleted ? 'مؤرشف' : 'نشط');
+        add('الوحدة', (cloudItem.unitSystem || cp.unitSystem) === 'piece' ? 'قطعة' : 'دستة', (localItem.unitSystem || lp.unitSystem) === 'piece' ? 'قطعة' : 'دستة');
+        add('عدد الفئات', cp.categories.length, lp.categories.length);
+        add('عدد المقاسات', cp.sizes.length, lp.sizes.length);
+    } else if (type === 'bill') {
+        const cb = webBillToFirestore('cmp', cloudItem, allModels, { isCreate: false });
+        const lb = webBillToFirestore('cmp', localItem, allModels, { isCreate: false });
+        add('رقم الفاتورة', cb.billNumber, lb.billNumber);
+        add('العميل', cb.clientName, lb.clientName);
+        add('النموذج', cb.modelName, lb.modelName);
+        add('الإجمالي', cb.billTotal, lb.billTotal);
+        add('عدد البنود', cb.items.length, lb.items.length);
+    } else if (type === 'customer') {
+        add('الاسم', cloudItem.name, localItem.name);
+        add('الهاتف', cloudItem.phone, localItem.phone);
+        add('العنوان', cloudItem.address, localItem.address);
+        add('النموذج الافتراضي', cloudItem.defaultModelName, localItem.defaultModelName);
+    } else if (type === 'settings') {
+        add('اسم الشركة', cloudItem.companyName, localItem.companyName);
+        add('الهاتف', cloudItem.companyPhone, localItem.companyPhone);
+        add('العنوان', cloudItem.companyAddress, localItem.companyAddress);
+        add('جودة PNG', cloudItem.pngQuality, localItem.pngQuality);
+    } else if (type === 'fabricProfile' || type === 'sewingProfile') {
+        add('اسم الملف', cloudItem.name, localItem.name);
+        add('افتراضي', cloudItem.defaultProfile ? 'نعم' : 'لا', localItem.defaultProfile ? 'نعم' : 'لا');
+        add('النقاط الزمنية', (cloudItem.effectivePoints || []).length, (localItem.effectivePoints || []).length);
+        if (type === 'fabricProfile') {
+            add('سعر الصباغة', cloudItem.dyeingCostPerKg, localItem.dyeingCostPerKg);
+            add('نسبة الهالك', cloudItem.weightLossPercent, localItem.weightLossPercent);
+        } else {
+            add('تكلفة الخياطة', cloudItem.sewingCostPerKg, localItem.sewingCostPerKg);
+            add('نسبة القص', cloudItem.cuttingLossPercent, localItem.cuttingLossPercent);
+        }
+    } else if (type === 'costingEntry') {
+        add('التاريخ', cloudItem.dayKey || cloudItem.dateLabel, localItem.dayKey || localItem.dateLabel);
+        add('سعر الدولار', cloudItem.usdRateUsed, localItem.usdRateUsed);
+        add('سعر البيع', cloudItem.traderSellingPrice, localItem.traderSellingPrice);
+        add('ملاحظات', cloudItem.notes, localItem.notes);
+    }
+    if (rows.length === 0) {
+        rows.push({
+            label: 'المحتوى',
+            cloudVal: cloudItem.updatedAt ? new Date(cloudItem.updatedAt).toLocaleDateString('ar-EG') : 'نسخة الحساب',
+            localVal: localItem.updatedAt ? new Date(localItem.updatedAt).toLocaleDateString('ar-EG') : 'نسخة محلية',
+        });
+    }
+    return rows;
+}
+
+function getEntityLabelAr(type) {
+    const map = {
+        pricingModel: 'نموذج تسعير',
+        bill: 'فاتورة',
+        customer: 'عميل',
+        settings: 'إعدادات الشركة',
+        fabricProfile: 'ملف قماش',
+        sewingProfile: 'ملف خياطة',
+        costingEntry: 'قيد تكلفة يومي',
+    };
+    return map[type] || type;
+}
+
+function getEntityTitle(type, item) {
+    if (type === 'pricingModel') return item.pricingModelName || 'نموذج';
+    if (type === 'bill') return item.bn || item.billNumber || 'فاتورة';
+    if (type === 'customer' || type === 'fabricProfile' || type === 'sewingProfile') return item.name || 'عنصر';
+    if (type === 'costingEntry') return item.dayKey || item.dateLabel || 'قيد يومي';
+    if (type === 'settings') return item.companyName || 'إعدادات الشركة';
+    return item.__backendId || 'عنصر';
+}
+
+function getEntitySub(type) {
+    const map = {
+        pricingModel: 'pricingModels',
+        bill: 'bills',
+        customer: 'customers',
+        settings: 'settings',
+        fabricProfile: 'fabricProfiles',
+        sewingProfile: 'sewingProfiles',
+        costingEntry: 'costingEntries',
+    };
+    return map[type] || '';
+}
+
+async function computeLocalToCloudMergePlan(localRawArray) {
+    if (!_currentUid || !_db) throw new Error('يرجى تسجيل الدخول بحساب Firebase أولاً.');
+    // Pull full live cloud snapshot (including archived pricing models)
+    const cloudRaw = await fetchFullUnifiedRaw();
+    const cloudFlat = flattenUnifiedRecords(cloudRaw);
+    const localFlat = flattenUnifiedRecords(localRawArray);
+
+    const cloudModels = cloudFlat.filter((x) => x.type === 'pricingModel');
+    const localModels = localFlat.filter((x) => x.type === 'pricingModel');
+    const allModels = [...cloudModels, ...localModels];
+
+    const byType = (arr, t) => arr.filter((x) => x.type === t);
+
+    const findCloudMatch = (localItem) => {
+        const type = localItem.type;
+        const pool = byType(cloudFlat, type);
+        if (pool.length === 0) return null;
+
+        if (type === 'settings') {
+            return { cloud: pool[0], reason: 'إعدادات الشركة الوحيدة' };
+        }
+        const lid = localItem.__backendId ? sanitizeDocId(localItem.__backendId, type) : '';
+        if (lid) {
+            const byId = pool.find((c) => sanitizeDocId(c.__backendId, type) === lid);
+            if (byId) return { cloud: byId, reason: 'تطابق معرّف السجل (ID)' };
+        }
+        if (type === 'pricingModel') {
+            const n = normKey(localItem.pricingModelName);
+            const m = pool.find((c) => normKey(c.pricingModelName) === n);
+            if (m) return { cloud: m, reason: 'تطابق اسم النموذج' };
+        } else if (type === 'bill') {
+            const bn = normKey(localItem.bn || localItem.billNumber);
+            if (bn) {
+                const m = pool.find((c) => normKey(c.bn || c.billNumber) === bn);
+                if (m) return { cloud: m, reason: 'تطابق رقم الفاتورة' };
+            }
+        } else if (type === 'customer' || type === 'fabricProfile' || type === 'sewingProfile') {
+            const n = normKey(localItem.name);
+            if (n) {
+                const m = pool.find((c) => normKey(c.name) === n);
+                if (m) return { cloud: m, reason: 'تطابق الاسم' };
+            }
+        } else if (type === 'costingEntry') {
+            const dk = normKey(localItem.dayKey || localItem.dateLabel);
+            if (dk) {
+                const m = pool.find((c) => normKey(c.dayKey || c.dateLabel) === dk);
+                if (m) return { cloud: m, reason: 'تطابق تاريخ القيد' };
+            }
+        }
+        return null;
+    };
+
+    const getSig = (item) => {
+        if (item.type === 'pricingModel') return canonicalModelSignature(item);
+        if (item.type === 'bill') return canonicalBillSignature(item, allModels);
+        if (item.type === 'customer') return canonicalCustomerSignature(item);
+        if (item.type === 'settings') return canonicalSettingsSignature(item);
+        if (item.type === 'fabricProfile' || item.type === 'sewingProfile') return canonicalProfileSignature(item);
+        if (item.type === 'costingEntry') return canonicalCostingSignature(item);
+        return JSON.stringify(item);
+    };
+
+    const toCreate = [];
+    const identical = [];
+    const conflicts = [];
+
+    localFlat.forEach((localItem, idx) => {
+        const type = localItem.type;
+        if (!getEntitySub(type)) return;
+        const match = findCloudMatch(localItem);
+        const key = `${type}_${idx}_${sanitizeDocId(localItem.__backendId || idx, 'm')}`;
+        if (!match) {
+            toCreate.push({
+                key,
+                entityType: type,
+                entityLabel: getEntityLabelAr(type),
+                title: getEntityTitle(type, localItem),
+                localItem,
+            });
+            return;
+        }
+        const localSig = getSig(localItem);
+        const cloudSig = getSig(match.cloud);
+        if (localSig === cloudSig) {
+            identical.push({
+                key,
+                entityType: type,
+                title: getEntityTitle(type, localItem),
+            });
+            return;
+        }
+        conflicts.push({
+            key,
+            entityType: type,
+            entityLabel: getEntityLabelAr(type),
+            title: getEntityTitle(type, localItem),
+            matchReason: match.reason,
+            allowCopy: type !== 'settings',
+            cloudDocId: match.cloud.__backendId,
+            cloudItem: match.cloud,
+            localItem,
+            diffRows: buildEntityDiffRows(type, match.cloud, localItem, allModels),
         });
     });
 
-    const modelPool = [...getAllCachedModelStubs(), ...importedModels];
+    return {
+        toCreate,
+        identical,
+        conflicts,
+        cloudCount: cloudFlat.length,
+        localCount: localFlat.length,
+        modelPool: allModels,
+    };
+}
 
-    // 2. Bills, Customers, Settings & Extended Android Costing Collections
-    rawArray.forEach((entry) => {
-        if (!entry || entry.type === 'pricingModel') return;
+function makeCopyLocalItem(type, localItem, suffixIndex = 1) {
+    const copy = JSON.parse(JSON.stringify(localItem));
+    copy.__backendId = sanitizeDocId(`${type}_copy_${Date.now()}_${suffixIndex}_${Math.random().toString(36).slice(2, 6)}`, type);
+    if (type === 'pricingModel') {
+        copy.pricingModelName = `${String(copy.pricingModelName || 'نموذج').trim()}-local`;
+    } else if (type === 'bill') {
+        const origBn = String(copy.bn || copy.billNumber || 'INV').trim();
+        copy.bn = `${origBn}-local`;
+        copy.billNumber = copy.bn;
+    } else if (type === 'customer' || type === 'fabricProfile' || type === 'sewingProfile') {
+        copy.name = `${String(copy.name || '').trim()} (نسخة محلية)`;
+    } else if (type === 'costingEntry') {
+        copy.notes = `${String(copy.notes || '').trim()} (نسخة محلية)`.trim();
+        copy.dateLabel = `${String(copy.dateLabel || copy.dayKey || '').trim()}-copy`;
+    }
+    return copy;
+}
 
-        if (entry.type === 'bill') {
-            const id = sanitizeDocId(entry.__backendId || entry.bn || entry.billNumber, 'bill');
-            const existing = _cache.bills.get(id);
-            const incomingMs = toMillis(entry.updatedAt || entry.bd || entry.billDate);
-            const existingMs = existing ? toMillis(existing.updatedAt) : 0;
+function buildFirestorePayloadForMerge(uid, type, item, modelPool, isCreate) {
+    if (type === 'pricingModel') return webModelToFirestore(uid, item, { isCreate });
+    if (type === 'bill') return webBillToFirestore(uid, item, modelPool, { isCreate });
+    if (type === 'customer') return webCustomerToFirestore(uid, item, { isCreate });
+    if (type === 'settings') return webSettingsToFirestore(uid, item, { isCreate });
+    if (type === 'fabricProfile' || type === 'sewingProfile') return webProfileToFirestore(uid, item, { isCreate });
+    if (type === 'costingEntry') return webCostingToFirestore(uid, item, { isCreate });
+    return null;
+}
 
-            // Detect stale legacy billTotal mismatch (e.g. bt: 2899 vs stale billTotal: 2552)
-            const btNum = toFiniteNum(entry.bt);
-            const billTotalNum = toFiniteNum(entry.billTotal);
-            if (btNum !== null && billTotalNum !== null && Math.abs(btNum - billTotalNum) > 0.01) {
-                summary.staleTotalsFixed++;
-            }
-            if (btNum !== null && btNum < 0) {
-                summary.warnings.push(`تم ضبط إجمالي الفاتورة السالب (${entry.bn || id}) إلى 0 لتوافق قواعد Firestore.`);
-            }
-            if (existing && existingMs > incomingMs && incomingMs > 0) {
-                summary.skippedNewer++;
-                return;
-            }
-            const payload = webBillToFirestore(_currentUid, entry, modelPool, {
-                isCreate: !existing,
-                isLegacyImport: true,
-            });
-            summary.bills++;
-            ops.push({
-                type: existing ? 'update' : 'set',
-                ref: doc(_db, base, 'bills', id),
-                data: existing ? payload : { ...payload, createdAt: serverTimestamp() },
-            });
-        } else if (entry.type === 'customer') {
-            const id = sanitizeDocId(entry.__backendId || entry.name, 'cust');
-            const existing = _cache.customers.get(id);
-            const incomingMs = toMillis(entry.updatedAt || entry.createdAt);
-            const existingMs = existing ? toMillis(existing.updatedAt) : 0;
-            if (existing && existingMs > incomingMs && incomingMs > 0) {
-                summary.skippedNewer++;
-                return;
-            }
-            const payload = webCustomerToFirestore(_currentUid, entry, { isCreate: !existing });
-            summary.customers++;
-            ops.push({
-                type: existing ? 'update' : 'set',
-                ref: doc(_db, base, 'customers', id),
-                data: existing ? payload : { ...payload, createdAt: serverTimestamp() },
-            });
-        } else if (entry.type === 'settings') {
-            const id = sanitizeDocId(entry.__backendId || 'company', 'settings');
-            const existing = _cache.settings.get(id);
-            const incomingMs = toMillis(entry.updatedAt || entry.createdAt);
-            const existingMs = existing ? toMillis(existing.updatedAt) : 0;
-            if (existing && existingMs > incomingMs && incomingMs > 0) {
-                summary.skippedNewer++;
-                return;
-            }
-            const payload = webSettingsToFirestore(_currentUid, entry, { isCreate: !existing });
-            summary.settings++;
-            ops.push({
-                type: existing ? 'update' : 'set',
-                ref: doc(_db, base, 'settings', id),
-                data: existing ? payload : { ...payload, createdAt: serverTimestamp() },
-            });
-        } else if (entry.type === 'fabricProfile' || entry.type === 'sewingProfile') {
-            const sub = entry.type === 'fabricProfile' ? 'fabricProfiles' : 'sewingProfiles';
-            const id = sanitizeDocId(entry.__backendId || entry.name, entry.type);
-            const existing = _cache[sub].get(id);
-            const incomingMs = toMillis(entry.updatedAt || entry.createdAt);
-            const existingMs = existing ? toMillis(existing.updatedAt) : 0;
-            if (existing && existingMs > incomingMs && incomingMs > 0) {
-                summary.skippedNewer++;
-                return;
-            }
-            const payload = webProfileToFirestore(_currentUid, entry, { isCreate: !existing });
-            if (entry.type === 'fabricProfile') summary.fabricProfiles++;
-            else summary.sewingProfiles++;
-            ops.push({
-                type: existing ? 'update' : 'set',
-                ref: doc(_db, base, sub, id),
-                data: existing ? payload : { ...payload, createdAt: serverTimestamp() },
-            });
-        } else if (entry.type === 'costingEntry') {
-            const id = sanitizeDocId(entry.__backendId || entry.dayKey || entry.dateLabel, 'cost');
-            const existing = _cache.costingEntries.get(id);
-            const incomingMs = toMillis(entry.updatedAt || entry.createdAt);
-            const existingMs = existing ? toMillis(existing.updatedAt) : 0;
-            if (existing && existingMs > incomingMs && incomingMs > 0) {
-                summary.skippedNewer++;
-                return;
-            }
-            const payload = webCostingToFirestore(_currentUid, entry, { isCreate: !existing });
-            summary.costingEntries++;
-            ops.push({
-                type: existing ? 'update' : 'set',
-                ref: doc(_db, base, 'costingEntries', id),
-                data: existing ? payload : { ...payload, createdAt: serverTimestamp() },
-            });
+async function commitLocalToCloudMerge(plan, resolutions = {}, { onProgress } = {}) {
+    if (!_currentUid || !_db) throw new Error('يرجى تسجيل الدخول بحساب Firebase أولاً.');
+    const base = `users/${_currentUid}`;
+    const ops = [];
+    const summary = { added: 0, overwritten: 0, copied: 0, skipped: plan.identical?.length || 0, totalWritten: 0 };
+    const modelPool = Array.isArray(plan.modelPool) ? plan.modelPool : getAllCachedModelStubs();
+
+    // 1. New records (safe additive creates — zero deletes)
+    (plan.toCreate || []).forEach((entry, idx) => {
+        const sub = getEntitySub(entry.entityType);
+        if (!sub) return;
+        const docId = sanitizeDocId(entry.localItem.__backendId || `${entry.entityType}_${Date.now()}_${idx}`, entry.entityType);
+        const payload = buildFirestorePayloadForMerge(_currentUid, entry.entityType, entry.localItem, modelPool, true);
+        if (!payload) return;
+        ops.push({ type: 'set', ref: doc(_db, base, sub, docId), data: payload });
+        summary.added++;
+    });
+
+    // 2. Conflicts resolved explicitly by user
+    (plan.conflicts || []).forEach((conflict, idx) => {
+        const action = resolutions[conflict.key] || 'keep_account';
+        if (action === 'keep_account') {
+            summary.skipped++;
+            return;
+        }
+        const sub = getEntitySub(conflict.entityType);
+        if (!sub) return;
+        if (action === 'overwrite') {
+            const docId = sanitizeDocId(conflict.cloudDocId, conflict.entityType);
+            const payload = buildFirestorePayloadForMerge(_currentUid, conflict.entityType, conflict.localItem, modelPool, false);
+            if (!payload) return;
+            ops.push({ type: 'set', ref: doc(_db, base, sub, docId), data: { ...payload, createdAt: serverTimestamp() } });
+            summary.overwritten++;
+        } else if (action === 'copy' && conflict.allowCopy) {
+            const copyItem = makeCopyLocalItem(conflict.entityType, conflict.localItem, idx + 1);
+            const payload = buildFirestorePayloadForMerge(_currentUid, conflict.entityType, copyItem, modelPool, true);
+            if (!payload) return;
+            ops.push({ type: 'set', ref: doc(_db, base, sub, copyItem.__backendId), data: payload });
+            summary.copied++;
         }
     });
 
-    summary.totalWrites = ops.length;
-    if (!dryRun && ops.length > 0) {
-        try {
-            await commitBatchedOps(ops);
-            // Reload cache to reflect newly imported docs immediately
-            await fetchFullUnifiedRaw();
-            schedulePushToUi();
-        } catch (err) {
-            handleFirestoreError(err, OperationType.WRITE, base);
-        }
+    summary.totalWritten = ops.length;
+    if (typeof onProgress === 'function') onProgress(0, ops.length);
+
+    let done = 0;
+    for (let i = 0; i < ops.length; i += BATCH_CHUNK_SIZE) {
+        const slice = ops.slice(i, i + BATCH_CHUNK_SIZE);
+        const batch = writeBatch(_db);
+        slice.forEach((op) => {
+            if (op.type === 'set') batch.set(op.ref, op.data, op.options || {});
+            else if (op.type === 'update') batch.update(op.ref, op.data);
+        });
+        await batch.commit();
+        done += slice.length;
+        if (typeof onProgress === 'function') onProgress(done, ops.length);
     }
-    return summary;
+
+    // Refresh live cache so UI reflects merged state immediately
+    await fetchFullUnifiedRaw();
+    schedulePushToUi();
+    return { isOk: true, ...summary };
 }
 
-/* ── Authentication Flow (Firebase Google Sign-In Popup) ── */
+/* ── Firebase Auth Error Mapper (Clear Arabic Messages) ── */
+function mapAuthErrorMessage(code, host = '') {
+    switch (code) {
+        case 'auth/invalid-email':
+            return 'صيغة البريد الإلكتروني غير صحيحة.';
+        case 'auth/invalid-credential':
+        case 'auth/wrong-password':
+        case 'auth/user-not-found':
+            return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+        case 'auth/email-already-in-use':
+            return 'هذا البريد الإلكتروني مسجّل بحساب آخر بالفعل.';
+        case 'auth/weak-password':
+            return 'كلمة المرور ضعيفة — يجب أن تتكون من 6 أحرف على الأقل.';
+        case 'auth/too-many-requests':
+            return 'عدد محاولات كبير جداً — يرجى الانتظار قليلاً ثم المحاولة.';
+        case 'auth/operation-not-allowed':
+            return 'تسجيل الدخول بالبريد وكلمة المرور غير مفعّل بعد في Firebase Console (Authentication ← Sign-in method).';
+        case 'auth/network-request-failed':
+            return 'تعذر الاتصال بخدمة Firebase — تحقق من اتصال الإنترنت (وضع الدخول يتطلب اتصالاً مباشراً).';
+        case 'auth/unauthorized-domain':
+            return host
+                ? `النطاق (${host}) غير مضاف في Authorized Domains داخل Firebase Console.`
+                : 'هذا النطاق غير مضاف في Authorized Domains داخل Firebase Console.';
+        case 'auth/requires-recent-login':
+            return 'يرجى تسجيل الدخول مجدداً لإتمام هذا الإجراء.';
+        default:
+            return 'تعذر إتمام العملية — يرجى المحاولة مرة أخرى.';
+    }
+}
+
+/* ── Authentication Flow (Live Firebase: Google + Email/Password) ── */
 async function handleAuthenticatedUser(user) {
     if (!user) return;
     if (window.WGEngine?.SessionManager?.isExpired?.()) {
@@ -1396,17 +1656,24 @@ async function handleAuthenticatedUser(user) {
     const alreadyAttached = _currentUid === user.uid && _unsubscribers.length > 0;
     _currentUid = user.uid;
     _status.uid = user.uid;
-    _status.connected = true;
+    _status.online = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+    _status.connected = _status.online;
 
+    const providerIds = (user.providerData || []).map((p) => p.providerId).filter(Boolean);
     const profile = {
-        name: String(user.displayName || '').trim() || 'حساب Google',
+        name: String(user.displayName || '').trim() || (user.email ? user.email.split('@')[0] : 'حساب Firebase'),
         email: String(user.email || '').trim(),
         photoUrl: String(user.photoURL || '').trim(),
         uid: user.uid,
+        providerIds,
         source: 'firebase',
     };
 
-    if (window.wgUi) window.wgUi.isPreviewMode = false;
+    if (window.WGLocalDB?.setLocalModeActive) window.WGLocalDB.setLocalModeActive(false);
+    if (window.wgUi) {
+        window.wgUi.isPreviewMode = false;
+        window.wgUi.isLocalMode = false;
+    }
     window.WGEngine?.SessionManager?.setProfile?.(profile);
     window.WGEngine?.SessionManager?.ensureStartedIfMissing?.();
 
@@ -1425,6 +1692,108 @@ async function handleAuthenticatedUser(user) {
         await window.dataSdk.init(window.dataHandler);
     }
     if (typeof window.render === 'function') window.render();
+}
+
+async function maybeOfferLocalMergeAfterLogin() {
+    try {
+        if (!window.WGLocalDB?.getSummary) return;
+        const summary = await window.WGLocalDB.getSummary();
+        if (summary?.exists && typeof window.wgViews?.openMergePipeline === 'function') {
+            window.wgViews.openMergePipeline();
+        }
+    } catch (err) {
+        console.warn('[WGFirebase] local merge check warning:', err);
+    }
+}
+
+async function signInWithEmail(email, password) {
+    try {
+        await ensureInitialized();
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            return { isOk: false, code: 'auth/network-request-failed', message: mapAuthErrorMessage('auth/network-request-failed') };
+        }
+        const cred = await signInWithEmailAndPassword(_auth, String(email || '').trim(), String(password || ''));
+        if (cred?.user) {
+            _status.authErrorCode = '';
+            _status.unauthorizedHost = '';
+            _status.error = '';
+            await handleAuthenticatedUser(cred.user);
+            if (typeof window.showToast === 'function') {
+                window.showToast('تم تسجيل الدخول والمزامنة المباشرة مع Cloud Firestore', 'success');
+            }
+            await maybeOfferLocalMergeAfterLogin();
+            return { isOk: true, user: cred.user };
+        }
+        return { isOk: false, message: 'تعذر تسجيل الدخول' };
+    } catch (err) {
+        const code = err?.code || '';
+        const msg = mapAuthErrorMessage(code);
+        console.warn('[WGFirebase] Email sign-in failed:', code);
+        return { isOk: false, code, message: msg, error: err };
+    }
+}
+
+async function signUpWithEmail(displayName, email, password) {
+    try {
+        await ensureInitialized();
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            return { isOk: false, code: 'auth/network-request-failed', message: mapAuthErrorMessage('auth/network-request-failed') };
+        }
+        const cleanName = String(displayName || '').trim().slice(0, 80);
+        const cred = await createUserWithEmailAndPassword(_auth, String(email || '').trim(), String(password || ''));
+        if (cred?.user) {
+            if (cleanName) {
+                try { await updateProfile(cred.user, { displayName: cleanName }); } catch { /* ignore */ }
+            }
+            _status.authErrorCode = '';
+            _status.unauthorizedHost = '';
+            _status.error = '';
+            await handleAuthenticatedUser(_auth.currentUser || cred.user);
+            if (typeof window.showToast === 'function') {
+                window.showToast('تم إنشاء الحساب وتسجيل الدخول بنجاح', 'success');
+            }
+            await maybeOfferLocalMergeAfterLogin();
+            return { isOk: true, user: _auth.currentUser || cred.user };
+        }
+        return { isOk: false, message: 'تعذر إنشاء الحساب' };
+    } catch (err) {
+        const code = err?.code || '';
+        const msg = mapAuthErrorMessage(code);
+        console.warn('[WGFirebase] Email sign-up failed:', code);
+        return { isOk: false, code, message: msg, error: err };
+    }
+}
+
+async function sendPasswordReset(email) {
+    try {
+        await ensureInitialized();
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            return { isOk: false, code: 'auth/network-request-failed', message: mapAuthErrorMessage('auth/network-request-failed') };
+        }
+        await sendPasswordResetEmail(_auth, String(email || '').trim());
+        return { isOk: true };
+    } catch (err) {
+        const code = err?.code || '';
+        const msg = mapAuthErrorMessage(code);
+        console.warn('[WGFirebase] Password reset failed:', code);
+        return { isOk: false, code, message: msg, error: err };
+    }
+}
+
+async function updateDisplayName(newName) {
+    await ensureInitialized();
+    const user = _auth?.currentUser;
+    if (!user) return { isOk: false, message: 'يجب تسجيل الدخول أولاً.' };
+    const clean = String(newName || '').trim().slice(0, 80);
+    if (!clean) return { isOk: false, message: 'يرجى إدخال اسم صحيح.' };
+    try {
+        await updateProfile(user, { displayName: clean });
+        await handleAuthenticatedUser(_auth.currentUser || user);
+        return { isOk: true, name: clean };
+    } catch (err) {
+        const code = err?.code || '';
+        return { isOk: false, code, message: mapAuthErrorMessage(code) };
+    }
 }
 
 async function signInWithGoogle() {
@@ -1450,10 +1819,14 @@ async function signInWithGoogle() {
 
             const cred = await popupPromise;
             if (cred?.user) {
+                _status.authErrorCode = '';
+                _status.unauthorizedHost = '';
+                _status.error = '';
                 await handleAuthenticatedUser(cred.user);
                 if (typeof window.showToast === 'function') {
-                    window.showToast('تم تسجيل الدخول والمزامنة مع Cloud Firestore بنجاح', 'success');
+                    window.showToast('تم تسجيل الدخول والمزامنة المباشرة مع Cloud Firestore', 'success');
                 }
+                await maybeOfferLocalMergeAfterLogin();
                 return { isOk: true, user: cred.user };
             }
             return { isOk: false };
@@ -1462,7 +1835,7 @@ async function signInWithGoogle() {
             if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
                 console.info('[WGFirebase] Sign-in popup closed or cancelled by user:', code);
                 if (typeof window.showToast === 'function') {
-                    window.showToast('تم إغلاق نافذة تسجيل الدخول — يمكنك المحاولة مجدداً أو تجربة وضع المعاينة', 'info');
+                    window.showToast('تم إغلاق نافذة تسجيل الدخول — يمكنك المحاولة مجدداً أو الدخول بالوضع المحلي', 'info');
                 }
                 return { isOk: false, cancelled: true, code };
             }
@@ -1475,15 +1848,22 @@ async function signInWithGoogle() {
                 return { isOk: false, blocked: true, code };
             }
 
-            console.error('[WGFirebase] Google Sign-In failed:', err);
-            let msg = 'تعذر تسجيل الدخول بحساب Google';
+            const host = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : '';
+            const msg = mapAuthErrorMessage(code, host);
             if (code === 'auth/unauthorized-domain') {
-                msg = 'هذا النطاق غير مضاف في Authorized Domains داخل Firebase Console';
-            } else if (code === 'auth/network-request-failed') {
-                msg = 'تعذر الاتصال بخدمة Google — تحقق من اتصال الإنترنت';
+                _status.authErrorCode = code;
+                _status.unauthorizedHost = host;
+                _status.error = host ? `auth/unauthorized-domain: ${host}` : code;
+                console.warn(
+                    `[WGFirebase] Google Sign-In blocked (auth/unauthorized-domain). Add "${host || 'this domain'}" to Firebase Console → Project "${_config?.projectId || 'white-gold-494421'}" → Authentication → Settings → Authorized domains.`
+                );
+            } else {
+                _status.authErrorCode = code;
+                _status.unauthorizedHost = '';
+                console.error('[WGFirebase] Google Sign-In failed:', err);
             }
             if (typeof window.showToast === 'function') window.showToast(msg, 'error');
-            return { isOk: false, error: err };
+            return { isOk: false, error: err, code, message: msg, unauthorizedHost: _status.unauthorizedHost || '' };
         } finally {
             _authPopupInFlight = null;
             if (typeof window.setLoading === 'function') window.setLoading('login', false);
@@ -1514,15 +1894,11 @@ async function refreshAccountProfile() {
 async function signOutFirebase() {
     detachListeners();
     clearCaches();
-    // Wipe in-memory Drive backup token
-    if (_driveBackupToken && window.google?.accounts?.oauth2) {
-        try { window.google.accounts.oauth2.revoke(_driveBackupToken, () => {}); } catch { /* ignore */ }
-    }
-    _driveBackupToken = null;
-    _driveBackupStatus.connected = false;
     _currentUid = null;
     _status.uid = '';
     _status.connected = false;
+    _status.authErrorCode = '';
+    _status.unauthorizedHost = '';
     try {
         if (_auth) await signOut(_auth);
     } catch (err) {
@@ -1530,138 +1906,29 @@ async function signOutFirebase() {
     }
 }
 
-/* ── Optional One-Way Google Drive JSON Backup Upload ONLY ── */
-async function requestDriveBackupToken() {
-    if (_driveBackupToken) return _driveBackupToken;
-    if (typeof window.loadScriptOnce === 'function') {
-        await window.loadScriptOnce('https://accounts.google.com/gsi/client');
-    }
-    if (!window.google?.accounts?.oauth2) {
-        throw new Error('مكتبة Google غير متاحة حالياً');
-    }
-    const clientId = window.GOOGLE_CLIENT_ID || '71408342464-oatd09ibjdkl0p3ua1ra9jpl5mrcip3o.apps.googleusercontent.com';
-    return new Promise((resolve, reject) => {
-        _driveBackupClient = window.google.accounts.oauth2.initTokenClient({
-            client_id: clientId,
-            scope: 'https://www.googleapis.com/auth/drive.file',
-            callback: (resp) => {
-                if (resp.error || !resp.access_token) {
-                    reject(new Error(resp.error || 'تعذر الحصول على إذن النسخ الاحتياطي'));
-                    return;
-                }
-                _driveBackupToken = resp.access_token;
-                _driveBackupStatus.connected = true;
-                _driveBackupStatus.error = '';
-                resolve(_driveBackupToken);
-            },
-            error_callback: (err) => reject(new Error(err?.message || 'تم إلغاء إذن Google Drive')),
-        });
-        _driveBackupClient.requestAccessToken({ prompt: '' });
-    });
-}
-
-async function uploadOneWayDriveBackup() {
-    if (!_currentUid || !_db) {
-        if (typeof window.showToast === 'function') window.showToast('يرجى تسجيل الدخول أولاً', 'error');
-        return { isOk: false };
-    }
-    try {
-        if (typeof window.setLoading === 'function') window.setLoading('driveBackup', true);
-        if (typeof window.render === 'function') window.render();
-
-        const token = await requestDriveBackupToken();
-        const fullSnapshot = await fetchFullUnifiedRaw();
-        const jsonBody = JSON.stringify(fullSnapshot);
-        const prefs = window.WGEngine?.DrivePrefsManager?.get?.() || {};
-
-        let fileId = prefs.customFileId || prefs.lastActiveFileId || '';
-        if (!fileId) {
-            const folderClause = prefs.customFolderId ? ` and '${prefs.customFolderId}' in parents` : '';
-            const q = encodeURIComponent(`name='${DRIVE_BACKUP_FILE_NAME}' and trashed=false${folderClause}`);
-            const sr = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive`, {
-                headers: { Authorization: `Bearer ${token}` },
-            });
-            if (sr.status === 401) {
-                _driveBackupToken = null;
-                _driveBackupStatus.connected = false;
-                throw new Error('انتهت صلاحية إذن Google Drive — يرجى المحاولة مجدداً');
-            }
-            const sd = await sr.json();
-            if (sd.files && sd.files.length > 0) fileId = sd.files[0].id;
-        }
-
-        if (fileId) {
-            const up = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media`, {
-                method: 'PATCH',
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                    'Content-Type': 'application/json',
-                },
-                body: jsonBody,
-            });
-            if (!up.ok) {
-                if (up.status === 401) {
-                    _driveBackupToken = null;
-                    _driveBackupStatus.connected = false;
-                }
-                throw new Error('فشل تحديث ملف النسخة الاحتياطية على Drive: HTTP ' + up.status);
-            }
-        } else {
-            const meta = { name: DRIVE_BACKUP_FILE_NAME, mimeType: 'application/json' };
-            if (prefs.customFolderId) meta.parents = [prefs.customFolderId];
-            const form = new FormData();
-            form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
-            form.append('file', new Blob([jsonBody], { type: 'application/json' }));
-            const cr = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${token}` },
-                body: form,
-            });
-            if (!cr.ok) throw new Error('فشل إنشاء ملف النسخة الاحتياطية على Drive: HTTP ' + cr.status);
-            const created = await cr.json();
-            fileId = created.id || '';
-        }
-
-        window.WGEngine?.DrivePrefsManager?.save?.({ lastActiveFileId: fileId });
-        _driveBackupStatus.lastBackupAt = new Date().toISOString();
-        _driveBackupStatus.lastBackupFileId = fileId;
-        _driveBackupStatus.error = '';
-        if (typeof window.showToast === 'function') {
-            window.showToast('تم رفع نسخة احتياطية كاملة (أحادية الاتجاه) إلى Google Drive بنجاح', 'success');
-        }
-        return { isOk: true, fileId, count: fullSnapshot.length };
-    } catch (err) {
-        console.error('[WGFirebase] One-way Drive backup failed:', err);
-        _driveBackupStatus.error = err?.message || String(err);
-        if (typeof window.showToast === 'function') {
-            window.showToast(err?.message || 'تعذر رفع النسخة الاحتياطية إلى Google Drive', 'error');
-        }
-        return { isOk: false, error: err };
-    } finally {
-        if (typeof window.setLoading === 'function') window.setLoading('driveBackup', false);
-        if (typeof window.render === 'function') window.render();
-    }
-}
-
 /* ── Global API Bridge ── */
 window.WGFirebase = {
     init: ensureInitialized,
     signInWithGoogle,
+    signInWithEmail,
+    signUpWithEmail,
+    sendPasswordReset,
+    updateDisplayName,
     signOut: signOutFirebase,
     refreshAccountProfile,
     loadArchivedModels,
     fetchFullUnifiedRaw,
-    importBackupJson,
-    uploadOneWayDriveBackup,
+    computeLocalToCloudMergePlan,
+    commitLocalToCloudMerge,
     getStatus: () => ({ ..._status }),
-    getDriveBackupStatus: () => ({ ..._driveBackupStatus }),
     getCurrentUser: () => _auth?.currentUser || null,
+    getProviderIds: () => (_auth?.currentUser?.providerData || []).map((p) => p.providerId).filter(Boolean),
     OperationType,
     handleFirestoreError,
     sanitizeDocId,
 };
 
-// Boot eagerly in browser so Auth restores seamlessly across page refreshes
+// Boot eagerly in browser so Auth state resolves seamlessly
 if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('wg-firebase-ready'));
     ensureInitialized().catch((err) => {
