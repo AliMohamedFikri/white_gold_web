@@ -3404,8 +3404,17 @@
                 direction: 'increase', // 'increase' | 'decrease'
                 value: '',
                 selectedIds: [],
-                customNames: {}
+                customNames: {},
+                searchQuery: ''
             },
+            _adjustPipeline: {
+                open: false,
+                mode: 'single', // 'single' | 'bulk'
+                activeStep: 0, // 0 = Edit Rules | 1 = Preview Diff | 2 = Confirm & Save
+                previewScope: 'changed', // 'changed' | 'full'
+                saving: false
+            },
+            _adjustChangedSummary: null,
             excelImport: {
                 open: false,
                 globalUnitSystem: 'package',
@@ -4524,6 +4533,15 @@
             if (scope === 'adjust') {
                 appState._adjustNewDate = draft.date;
                 appState._adjustNewModelName = composed;
+                if (typeof syncAdjustPipelineFooterOnly === 'function') syncAdjustPipelineFooterOnly();
+                const l3NewEl = document.getElementById('adj-l3-target-name');
+                if (l3NewEl) l3NewEl.textContent = composed || '—';
+                const l3WarnEl = document.getElementById('adj-l3-name-warning');
+                if (l3WarnEl && appState._adjustModalModel) {
+                    const msg = getSingleAdjustNameWarning(composed, appState._adjustModalModel);
+                    l3WarnEl.textContent = msg;
+                    l3WarnEl.style.display = msg ? 'block' : 'none';
+                }
             }
             const hiddenEl = document.getElementById(`${prefix}-key`);
             if (hiddenEl) hiddenEl.value = composed;
@@ -4717,251 +4735,65 @@
             }
         }
 
-        function openBulkAdjustModal() {
-            if (appState.pricingModels.length === 0) {
-                return showToast('لا توجد نماذج نشطة للتحديث الجماعي', 'error');
-            }
-            appState.bulkAdjust = {
-                open: true,
-                step: 'config',
-                newDate: getTodayDayMonth(),
-                mode: 'percent',
-                direction: 'increase',
-                value: '',
-                selectedIds: appState.pricingModels.map(m => m.__backendId), // all checked by default
-                customNames: {}
-            };
-            render();
-        }
+        // ============================================================
+        // UNIFIED PRICE UPDATE — ISOLATED 3-LAYER PIPELINE MODAL
+        // Supports both:
+        //   - Single mode: Cumulative rules (global % + category/size range),
+        //                  cell-level diff matrix, dated new model save
+        //   - Bulk mode:   Global rule only (% or fixed, +/-), multi-model
+        //                  checklist, conflict check, atomic archive + customer migration
+        // ============================================================
 
-        function closeBulkAdjustModal() {
-            appState.bulkAdjust.open = false;
-            render();
-        }
-
-        function toggleBulkModel(modelId, checked) {
-            const ids = new Set(appState.bulkAdjust.selectedIds || []);
-            if (checked) ids.add(modelId);
-            else ids.delete(modelId);
-            appState.bulkAdjust.selectedIds = Array.from(ids);
-            render();
-        }
-
-        function selectAllBulkModels(selectAll) {
-            appState.bulkAdjust.selectedIds = selectAll ? appState.pricingModels.map(m => m.__backendId) : [];
-            render();
-        }
-
-        function updateBulkField(field, value) {
-            appState.bulkAdjust[field] = value;
-            if (field === 'newDate') appState.bulkAdjust.customNames = {};
-            render();
-        }
-
-        function updateBulkCustomName(modelId, value) {
-            if (!appState.bulkAdjust.customNames) appState.bulkAdjust.customNames = {};
-            appState.bulkAdjust.customNames[modelId] = value;
-        }
-
-        function computeBulkAdjustPlan() {
-            const ba = appState.bulkAdjust;
-            const cleanDate = sanitizeTextInput(String(ba.newDate || '').trim());
-            const numVal = parseFloat(ba.value);
-            const selectedModels = appState.pricingModels.filter(m => (ba.selectedIds || []).includes(m.__backendId));
-            const activeNameSet = new Set(appState.pricingModels.map(m => m.pricingModelName));
-            const generatedNames = new Map();
-            let modifiedCells = 0;
-            let skippedEmptyCells = 0;
-            let conflicts = [];
-
-            const items = selectedModels.map(model => {
-                const customOverride = ba.customNames && Object.prototype.hasOwnProperty.call(ba.customNames, model.__backendId)
-                    ? sanitizeTextInput(String(ba.customNames[model.__backendId] || '').trim())
-                    : '';
-                const newName = customOverride || buildDatedModelName(model.pricingModelName, cleanDate);
-                const modelSizes = getModelSizes(model);
-                const sampleChanges = [];
-                let modelModified = 0;
-                let modelSkipped = 0;
-
-                const newData = normalizeModelData(JSON.parse(JSON.stringify(model.data)), modelSizes).map(cat => {
-                    const updatedPrices = (cat.prices || []).map(p => {
-                        const nextPrice = calculateAdjustedPrice(p.price, ba.mode, ba.direction, numVal);
-                        if (nextPrice === null) {
-                            modelSkipped++;
-                            return { ...p };
-                        }
-                        modelModified++;
-                        if (sampleChanges.length < 3 && nextPrice !== p.price) {
-                            sampleChanges.push({ category: cat.name, size: p.size, from: p.price, to: nextPrice });
-                        }
-                        return { ...p, price: nextPrice };
-                    });
-                    return { ...cat, prices: updatedPrices };
-                });
-
-                modifiedCells += modelModified;
-                skippedEmptyCells += modelSkipped;
-
-                const linkedCustomers = appState.customers.filter(c =>
-                    c.defaultModelId === model.__backendId ||
-                    (!c.defaultModelId && c.defaultModelName === model.pricingModelName)
-                );
-
-                const isSelfActiveConflict = activeNameSet.has(newName) && !selectedModels.some(sm => sm.pricingModelName === newName);
-                const isSameAsOld = newName === model.pricingModelName;
-                const duplicateTargetCount = (generatedNames.get(newName) || 0) + 1;
-                generatedNames.set(newName, duplicateTargetCount);
-                if (isSelfActiveConflict || isSameAsOld || duplicateTargetCount > 1) {
-                    conflicts.push({ oldName: model.pricingModelName, newName, reason: isSameAsOld ? 'same' : (duplicateTargetCount > 1 ? 'duplicate' : 'exists') });
-                }
-
-                return {
-                    model,
-                    modelSizes,
-                    newName,
-                    newData,
-                    modelModified,
-                    modelSkipped,
-                    sampleChanges,
-                    linkedCustomers
+        function ensureAdjustPipelineState() {
+            if (!appState._adjustPipeline) {
+                appState._adjustPipeline = {
+                    open: false,
+                    mode: 'single',
+                    activeStep: 0,
+                    previewScope: 'changed',
+                    saving: false
                 };
-            });
-
-            const totalLinkedCustomers = items.reduce((acc, item) => acc + item.linkedCustomers.length, 0);
-            return { items, modifiedCells, skippedEmptyCells, conflicts, totalLinkedCustomers, cleanDate, numVal };
+            }
+            return appState._adjustPipeline;
         }
 
-        function goToBulkStep(step) {
-            if (step === 'preview') {
-                const ba = appState.bulkAdjust;
-                const cleanDate = sanitizeTextInput(String(ba.newDate || '').trim());
-                if (!cleanDate) return showToast('الرجاء إدخال التاريخ الجديد للنماذج', 'error');
-                const numVal = parseFloat(ba.value);
-                if (!Number.isFinite(numVal) || numVal < 0) return showToast('الرجاء إدخال قيمة تعديل صحيحة', 'error');
-                if (!ba.selectedIds || ba.selectedIds.length === 0) return showToast('الرجاء تحديد نموذج واحد على الأقل', 'error');
-                ba.step = 'preview';
-            } else {
-                appState.bulkAdjust.step = 'config';
+        function ensureAdjustPipelineHost() {
+            let host = document.getElementById('wg-adjust-pipeline-host');
+            if (!host) {
+                host = document.createElement('div');
+                host.id = 'wg-adjust-pipeline-host';
+                document.body.appendChild(host);
             }
-            render();
-        }
-
-        async function applyBulkPriceUpdate() {
-            const plan = computeBulkAdjustPlan();
-            if (plan.items.length === 0) return showToast('لا توجد نماذج محددة', 'error');
-            if (!plan.cleanDate) return showToast('الرجاء إدخال التاريخ الجديد', 'error');
-            if (!Number.isFinite(plan.numVal) || plan.numVal < 0) return showToast('الرجاء إدخال قيمة تعديل صحيحة', 'error');
-            if (plan.conflicts.some(c => c.reason === 'same')) {
-                return showToast('يجب أن يختلف اسم النموذج الجديد عن القديم (غيّر التاريخ الجديد)', 'error');
-            }
-            if (plan.conflicts.some(c => c.reason === 'duplicate')) {
-                return showToast('يوجد اسمان متطابقان في القائمة الجديدة — يرجى تعديلهما', 'error');
-            }
-            if (isRateLimitExceeded('bulk_price_update', 'عدد كبير جداً من الطلبات. يرجى الانتظار قليلاً')) return;
-
-            setLoading('bulkPriceUpdate', true);
-            try {
-                const rawData = await window.dataSdk.getRawData();
-                const now = new Date().toISOString();
-                const idMigrationMap = {}; // oldId -> { newId, newName }
-                const oldNameMigrationMap = {}; // oldName -> { newId, newName }
-
-                plan.items.forEach((entry, idx) => {
-                    const oldModel = entry.model;
-                    const newId = generateUniqueId(idx + 1);
-                    const newSerialized = serializeModelPayload(entry.newData, entry.modelSizes, getModelUnitSystem(oldModel));
-
-                    // 1. Archive old version inside raw JSON (keeps it intact in file)
-                    const oldGroup = rawData.find(d => d.type === 'pricingModel' && d.pricingModelName === oldModel.pricingModelName);
-                    if (oldGroup && Array.isArray(oldGroup.data)) {
-                        const vIdx = oldGroup.data.findIndex(v => v.__backendId === oldModel.__backendId);
-                        if (vIdx >= 0) {
-                            oldGroup.data[vIdx] = { ...oldGroup.data[vIdx], isDeleted: true, updatedAt: now };
-                        }
-                    }
-
-                    // 2. Append new dated version
-                    const versionObj = {
-                        pricingModelData: newSerialized,
-                        createdAt: now,
-                        updatedAt: now,
-                        __backendId: newId
-                    };
-                    let targetGroup = rawData.find(d => d.type === 'pricingModel' && d.pricingModelName === entry.newName);
-                    if (targetGroup && Array.isArray(targetGroup.data)) {
-                        targetGroup.data.push(versionObj);
-                    } else {
-                        rawData.push({
-                            type: 'pricingModel',
-                            pricingModelName: entry.newName,
-                            data: [versionObj]
-                        });
-                    }
-
-                    idMigrationMap[oldModel.__backendId] = { newId, newName: entry.newName };
-                    oldNameMigrationMap[oldModel.pricingModelName] = { newId, newName: entry.newName };
-                });
-
-                // 3. Migrate customer defaults atomically
-                let migratedCustomersCount = 0;
-                rawData.forEach(record => {
-                    if (record.type === 'customer' && !record.isDeleted) {
-                        const byId = record.defaultModelId ? idMigrationMap[record.defaultModelId] : null;
-                        const byName = (!byId && record.defaultModelName) ? oldNameMigrationMap[record.defaultModelName] : null;
-                        const target = byId || byName;
-                        if (target) {
-                            record.defaultModelId = target.newId;
-                            record.defaultModelName = target.newName;
-                            record.updatedAt = now;
-                            migratedCustomersCount++;
-                        }
+            if (!window.__wgAdjustEscBound) {
+                window.__wgAdjustEscBound = true;
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && appState._adjustPipeline?.open && !appState._adjustPipeline?.saving) {
+                        closeAdjustPipelineModal();
                     }
                 });
-
-                const writeRes = await window.dataSdk.writeRawData(rawData);
-                if (writeRes?.isOk) {
-                    appState.bulkAdjust.open = false;
-                    appState.pricingTab = 'active';
-                    showToast(
-                        `تم إنشاء ${plan.items.length} نموذج بتاريخ ${plan.cleanDate}، أرشفة القديم، وتحديث ${migratedCustomersCount} عميل`,
-                        'success'
-                    );
-                } else {
-                    showToast('حدث خطأ أثناء حفظ التحديث الجماعي', 'error');
-                }
-            } catch (err) {
-                console.error('Bulk price update error:', err);
-                showToast('حدث خطأ أثناء التحديث الجماعي', 'error');
-            } finally {
-                setLoading('bulkPriceUpdate', false);
-                render();
             }
+            return host;
         }
 
-        // ============================================================
-        // PRICING MODEL ADVANCED FEATURES
-        // 1. Increase all prices by percentage
-        // 2. Increase specific section by amount or percentage (with size range)
-        // 3. Save as new model (original stays unchanged)
-        // 4. Excel export, Image export, Copy per category
-        // ============================================================
-
-        /** Open the price adjustment modal for a given model */
-        function openAdjustModal(modelId) {
-            const model = (appState.pricingModels || []).find(m => m.__backendId === modelId)
-                || (appState.allPricingModels || []).find(m => m.__backendId === modelId);
-            if (!model) return;
+        function initSingleAdjustDraft(model) {
+            if (!model) {
+                appState._adjustModalModel = null;
+                appState._adjustSteps = [];
+                appState._adjustPreview = null;
+                appState._adjustPreviewLabel = '';
+                appState._adjustChangedSummary = null;
+                return;
+            }
             const modelSizes = getModelSizes(model);
             const todayDM = getTodayDayMonth();
             appState._adjustModalModel = JSON.parse(JSON.stringify(model));
-            appState._adjustModalOpen = true;
             appState._adjustNewDate = todayDM;
             appState._adjustNameDraft = getModelNameDraftFromRaw(model.pricingModelName, todayDM);
             appState._adjustNewModelName = buildDatedModelName(model.pricingModelName, todayDM);
             appState._adjustSteps = [];
             appState._adjustPreview = null;
             appState._adjustPreviewLabel = '';
+            appState._adjustChangedSummary = null;
             appState._adjustAllPct = '';
             appState._adjustSectionForm = {
                 cat: '__ALL__',
@@ -4970,12 +4802,67 @@
                 type: 'amount',
                 value: ''
             };
-            render();
         }
 
-        /** Close the adjustment modal without saving */
-        function closeAdjustModal() {
+        function initBulkAdjustDraft() {
+            const active = appState.pricingModels || [];
+            appState.bulkAdjust = {
+                open: false,
+                step: 'config',
+                newDate: getTodayDayMonth(),
+                mode: 'percent',
+                direction: 'increase',
+                value: '',
+                selectedIds: active.map(m => m.__backendId),
+                customNames: {},
+                searchQuery: ''
+            };
+        }
+
+        function openBulkAdjustModal() {
+            const active = appState.pricingModels || [];
+            if (active.length === 0) {
+                return showToast('لا توجد نماذج نشطة للتحديث الجماعي', 'error');
+            }
+            const p = ensureAdjustPipelineState();
+            initBulkAdjustDraft();
+            // Seed a fallback single model so switching header mode to Single works instantly
+            initSingleAdjustDraft(active[0] || null);
+            p.open = true;
+            p.mode = 'bulk';
+            p.activeStep = 0;
+            p.previewScope = 'changed';
+            p.saving = false;
+            appState._adjustModalOpen = true;
+            appState.bulkAdjust.open = true;
+            mountAdjustPipelineModal();
+        }
+
+        function openAdjustModal(modelId) {
+            const model = (appState.pricingModels || []).find(m => m.__backendId === modelId)
+                || (appState.allPricingModels || []).find(m => m.__backendId === modelId);
+            if (!model) return;
+            const p = ensureAdjustPipelineState();
+            initSingleAdjustDraft(model);
+            initBulkAdjustDraft();
+            p.open = true;
+            p.mode = 'single';
+            p.activeStep = 0;
+            p.previewScope = 'changed';
+            p.saving = false;
+            appState._adjustModalOpen = true;
+            appState.bulkAdjust.open = true;
+            mountAdjustPipelineModal();
+        }
+
+        function closeAdjustPipelineModal() {
+            const p = ensureAdjustPipelineState();
+            if (p.saving) return;
+            p.open = false;
+            p.activeStep = 0;
+            p.saving = false;
             appState._adjustModalOpen = false;
+            if (appState.bulkAdjust) appState.bulkAdjust.open = false;
             appState._adjustModalModel = null;
             appState._adjustNewDate = '';
             appState._adjustNameDraft = null;
@@ -4983,14 +4870,72 @@
             appState._adjustSteps = [];
             appState._adjustPreview = null;
             appState._adjustPreviewLabel = '';
+            appState._adjustChangedSummary = null;
             appState._adjustAllPct = '';
             appState._adjustSectionForm = null;
-            render();
+            unmountAdjustPipelineModal();
         }
 
-        /** Deep-clone model data for preview */
+        function closeAdjustModal() {
+            closeAdjustPipelineModal();
+        }
+
+        function closeBulkAdjustModal() {
+            closeAdjustPipelineModal();
+        }
+
+        function unmountAdjustPipelineModal() {
+            const host = document.getElementById('wg-adjust-pipeline-host');
+            if (host) host.innerHTML = '';
+        }
+
         function cloneModelData(data) {
             return JSON.parse(JSON.stringify(data));
+        }
+
+        function getSingleAdjustNameWarning(newName, origModel) {
+            if (!newName) return 'الرجاء إدخال التاريخ الجديد (DD-MM).';
+            if (origModel && newName === origModel.pricingModelName) {
+                return 'اسم النموذج الجديد يطابق الأصل — يرجى تغيير التاريخ.';
+            }
+            if ((appState.pricingModels || []).some(m => m.pricingModelName === newName)) {
+                return 'يوجد نموذج نشط بهذا الاسم بالفعل — يرجى اختيار تاريخ مختلف.';
+            }
+            return '';
+        }
+
+        function computeAdjustChangedSummary(model, preview) {
+            if (!model || !preview) {
+                return { changedCount: 0, changedCatIndices: [], changedSizes: [], affectedCategoriesCount: 0 };
+            }
+            const modelSizes = getModelSizes(model);
+            const changedCatSet = new Set();
+            const changedSizeSet = new Set();
+            let changedCount = 0;
+
+            preview.forEach((cat, idx) => {
+                const origCat = model.data[idx] || { prices: [] };
+                (cat.prices || []).forEach(p => {
+                    const size = parseInt(p.size, 10);
+                    const origP = (origCat.prices || []).find(pr => parseInt(pr.size, 10) === size);
+                    const orig = origP ? Number(origP.price) || 0 : 0;
+                    const next = Number(p.price) || 0;
+                    if (orig > 0 && next !== orig) {
+                        changedCount++;
+                        changedCatSet.add(idx);
+                        if (Number.isFinite(size)) changedSizeSet.add(size);
+                    }
+                });
+            });
+
+            const changedSizes = modelSizes.filter(s => changedSizeSet.has(s));
+            const changedCatIndices = Array.from(changedCatSet).sort((a, b) => a - b);
+            return {
+                changedCount,
+                changedCatIndices,
+                changedSizes,
+                affectedCategoriesCount: changedCatIndices.length
+            };
         }
 
         /** Recompute cumulative preview sequentially from original model.data + _adjustSteps */
@@ -5000,6 +4945,7 @@
             if (!model || steps.length === 0) {
                 appState._adjustPreview = null;
                 appState._adjustPreviewLabel = '';
+                appState._adjustChangedSummary = null;
                 return;
             }
             const preview = cloneModelData(model.data);
@@ -5047,30 +4993,843 @@
             appState._adjustPreviewLabel = steps.length === 1
                 ? steps[0].label
                 : `${steps.length} تعديلات مُجمّعة`;
+            appState._adjustChangedSummary = computeAdjustChangedSummary(model, preview);
         }
 
+        function computeBulkAdjustPlan() {
+            const ba = appState.bulkAdjust || {};
+            const cleanDate = sanitizeTextInput(String(ba.newDate || '').trim());
+            const numVal = parseFloat(ba.value);
+            const activeModels = appState.pricingModels || [];
+            const selectedModels = activeModels.filter(m => (ba.selectedIds || []).includes(m.__backendId));
+            const activeNameSet = new Set(activeModels.map(m => m.pricingModelName));
+            const generatedNames = new Map();
+            let modifiedCells = 0;
+            let skippedEmptyCells = 0;
+            const conflicts = [];
+
+            const items = selectedModels.map(model => {
+                const customOverride = ba.customNames && Object.prototype.hasOwnProperty.call(ba.customNames, model.__backendId)
+                    ? sanitizeTextInput(String(ba.customNames[model.__backendId] || '').trim())
+                    : '';
+                const newName = customOverride || buildDatedModelName(model.pricingModelName, cleanDate);
+                const modelSizes = getModelSizes(model);
+                const sampleChanges = [];
+                let modelModified = 0;
+                let modelSkipped = 0;
+
+                const newData = normalizeModelData(JSON.parse(JSON.stringify(model.data)), modelSizes).map(cat => {
+                    const updatedPrices = (cat.prices || []).map(p => {
+                        const nextPrice = calculateAdjustedPrice(p.price, ba.mode, ba.direction, numVal);
+                        if (nextPrice === null) {
+                            modelSkipped++;
+                            return { ...p };
+                        }
+                        modelModified++;
+                        if (sampleChanges.length < 4 && nextPrice !== p.price) {
+                            sampleChanges.push({ category: cat.name, size: p.size, from: p.price, to: nextPrice });
+                        }
+                        return { ...p, price: nextPrice };
+                    });
+                    return { ...cat, prices: updatedPrices };
+                });
+
+                modifiedCells += modelModified;
+                skippedEmptyCells += modelSkipped;
+
+                const linkedCustomers = (appState.customers || []).filter(c =>
+                    c.defaultModelId === model.__backendId ||
+                    (!c.defaultModelId && c.defaultModelName === model.pricingModelName)
+                );
+
+                const isSelfActiveConflict = activeNameSet.has(newName) && !selectedModels.some(sm => sm.pricingModelName === newName);
+                const isSameAsOld = newName === model.pricingModelName;
+                const duplicateTargetCount = (generatedNames.get(newName) || 0) + 1;
+                generatedNames.set(newName, duplicateTargetCount);
+                let conflictReason = '';
+                if (isSameAsOld) conflictReason = 'same';
+                else if (duplicateTargetCount > 1) conflictReason = 'duplicate';
+                else if (isSelfActiveConflict) conflictReason = 'exists';
+                if (conflictReason) {
+                    conflicts.push({ modelId: model.__backendId, oldName: model.pricingModelName, newName, reason: conflictReason });
+                }
+
+                return {
+                    model,
+                    modelSizes,
+                    newName,
+                    newData,
+                    modelModified,
+                    modelSkipped,
+                    sampleChanges,
+                    linkedCustomers,
+                    conflictReason
+                };
+            });
+
+            const totalLinkedCustomers = items.reduce((acc, item) => acc + item.linkedCustomers.length, 0);
+            return { items, modifiedCells, skippedEmptyCells, conflicts, totalLinkedCustomers, cleanDate, numVal };
+        }
+
+        function validateBulkLayer1(showWarning = true) {
+            const ba = appState.bulkAdjust || {};
+            const cleanDate = sanitizeTextInput(String(ba.newDate || '').trim());
+            if (!cleanDate) {
+                if (showWarning) showToast('الرجاء إدخال التاريخ الجديد للنماذج', 'error');
+                return false;
+            }
+            const numVal = parseFloat(ba.value);
+            if (!Number.isFinite(numVal) || numVal < 0) {
+                if (showWarning) showToast('الرجاء إدخال قيمة تعديل صحيحة', 'error');
+                return false;
+            }
+            if (!ba.selectedIds || ba.selectedIds.length === 0) {
+                if (showWarning) showToast('الرجاء تحديد نموذج واحد على الأقل', 'error');
+                return false;
+            }
+            return true;
+        }
+
+        /* ── Pipeline HTML Builders (Mode-Aware, Zero Nested Card Clutter) ── */
+        function renderAdjustPipelineSingleChipsHtml() {
+            const steps = Array.isArray(appState._adjustSteps) ? appState._adjustSteps : [];
+            if (steps.length === 0) return '';
+            return steps.map((step, i) => `
+                <span class="adjust-rule-chip">
+                    <span>${i + 1}. ${escapeHtml(step.label)}</span>
+                    <button type="button" class="adjust-rule-chip-remove" onclick="removeAdjustStep(${i});" title="حذف هذه الخطوة" aria-label="حذف الخطوة ${i + 1}">×</button>
+                </span>`).join('');
+        }
+
+        function renderAdjustPipelineSingleMatrixHtml() {
+            const model = appState._adjustModalModel;
+            const preview = appState._adjustPreview;
+            if (!model || !preview) {
+                return `<div style="padding:28px 16px; text-align:center; color:var(--wg-text-secondary); font-size:0.85rem;">أضف قاعدة تعديل من الخطوة الأولى لمعاينة الفروق هنا.</div>`;
+            }
+            const summary = appState._adjustChangedSummary || computeAdjustChangedSummary(model, preview);
+            const scope = appState._adjustPipeline?.previewScope === 'full' ? 'full' : 'changed';
+            const allSizes = getModelSizes(model);
+            const displaySizes = scope === 'changed' ? summary.changedSizes : allSizes;
+            const displayCatIndices = scope === 'changed'
+                ? summary.changedCatIndices
+                : preview.map((_, idx) => idx);
+            const modelTheme = getModelTheme(model.pricingModelName);
+
+            if (scope === 'changed' && (displayCatIndices.length === 0 || displaySizes.length === 0)) {
+                return `
+                    <div style="padding:24px 16px; text-align:center; color:var(--wg-text-secondary); font-size:0.85rem;">
+                        <p style="margin:0 0 10px;">القواعد المضافة لم تُغيّر أي سعر فعلياً (تحقق من نطاق المقاسات أو قيمة التعديل).</p>
+                        <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="setAdjustPreviewScope('full');">عرض الجدول الكامل</button>
+                    </div>`;
+            }
+
+            return `
+                <div class="adjust-diff-table-wrap">
+                    <table class="adjust-diff-table">
+                        <thead>
+                            <tr>
+                                <th class="adjust-sticky-col">الفئة</th>
+                                ${displaySizes.map(s => `<th class="text-center">${formatSizeBadge(s, modelTheme, true)}</th>`).join('')}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${displayCatIndices.map(idx => {
+                                const cat = preview[idx];
+                                const origCat = model.data[idx] || { prices: [] };
+                                return `<tr>
+                                    <td class="adjust-sticky-col">
+                                        <div style="display:flex; align-items:center; gap:6px;">
+                                            ${getCategoryIcon(cat.name)}
+                                            <span style="font-size:0.78rem;">${escapeHtml(cat.name)}</span>
+                                        </div>
+                                    </td>
+                                    ${displaySizes.map(size => {
+                                        const p = (cat.prices || []).find(pr => parseInt(pr.size, 10) === size) || { price: 0 };
+                                        const origP = (origCat.prices || []).find(pr => parseInt(pr.size, 10) === size) || { price: 0 };
+                                        const orig = Number(origP.price) || 0;
+                                        const next = Number(p.price) || 0;
+                                        const changed = orig > 0 && next !== orig;
+                                        const cellCls = next > 0 ? (changed ? 'adjust-cell-changed' : 'adjust-cell-same') : 'adjust-cell-empty';
+                                        return `<td class="wg-tabular ${cellCls}" title="${changed ? orig + ' → ' + next : ''}">
+                                            ${changed ? `<span class="adjust-cell-old wg-ltr">${orig.toFixed(0)}</span>` : ''}
+                                            <span class="wg-ltr">${next > 0 ? next.toFixed(2).replace(/\.00$/, '') : '—'}</span>
+                                        </td>`;
+                                    }).join('')}
+                                </tr>`;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>`;
+        }
+
+        function renderAdjustPipelineBulkChecklistHtml() {
+            const ba = appState.bulkAdjust || {};
+            const activeModels = appState.pricingModels || [];
+            const q = String(ba.searchQuery || '').trim().toLowerCase();
+            const filtered = q
+                ? activeModels.filter(m => String(m.pricingModelName || '').toLowerCase().includes(q) || formatModelArabicLabel(m.pricingModelName).toLowerCase().includes(q))
+                : activeModels;
+            if (filtered.length === 0) {
+                return `<div style="padding:20px; text-align:center; color:var(--wg-text-secondary); font-size:0.82rem;">لا توجد نماذج مطابقة للبحث.</div>`;
+            }
+            const dateDraft = ba.newDate || getTodayDayMonth();
+            return filtered.map(m => {
+                const isChecked = (ba.selectedIds || []).includes(m.__backendId);
+                const targetName = buildDatedModelName(m.pricingModelName, dateDraft);
+                const linkedCount = (appState.customers || []).filter(c => c.defaultModelId === m.__backendId || (!c.defaultModelId && c.defaultModelName === m.pricingModelName)).length;
+                return `
+                    <label class="adjust-bulk-row ${isChecked ? 'is-selected' : ''}" style="cursor:pointer;" data-bulk-row-id="${escapeHtml(m.__backendId)}">
+                        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                            <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleBulkModel('${escapeHtml(m.__backendId)}', this.checked);" style="width:16px; height:16px; accent-color:var(--wg-crimson); flex-shrink:0;">
+                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0;">
+                                <strong dir="ltr" class="wg-ltr" style="font-size:0.84rem; color:var(--wg-text-primary);">${escapeHtml(m.pricingModelName)}</strong>
+                                <span style="font-size:0.74rem; color:var(--wg-text-secondary);">${escapeHtml(formatModelArabicLabel(m.pricingModelName))}</span>
+                            </div>
+                        </div>
+                        <div style="font-size:0.76rem; color:var(--wg-text-secondary); display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                            <span>←</span>
+                            <strong dir="ltr" class="wg-ltr" style="color:var(--wg-emerald);" data-bulk-orig-name="${escapeHtml(m.pricingModelName)}">${escapeHtml(targetName)}</strong>
+                            ${linkedCount > 0 ? `<span aria-hidden="true">·</span><span style="color:var(--wg-success-text); font-weight:700;">${linkedCount} عميل</span>` : ''}
+                        </div>
+                    </label>`;
+            }).join('');
+        }
+
+        function renderAdjustPipelineBulkStatsHtml(plan) {
+            return `
+                <div class="adjust-kpi-cell">
+                    <p class="adjust-kpi-label">نماذج جديدة</p>
+                    <p class="adjust-kpi-val wg-tabular">${plan.items.length}</p>
+                </div>
+                <div class="adjust-kpi-cell is-gold">
+                    <p class="adjust-kpi-label">أسعار ستُعدّل</p>
+                    <p class="adjust-kpi-val wg-tabular">${plan.modifiedCells}</p>
+                </div>
+                <div class="adjust-kpi-cell">
+                    <p class="adjust-kpi-label">أسعار فارغة مُتجاهلة</p>
+                    <p class="adjust-kpi-val wg-tabular">${plan.skippedEmptyCells}</p>
+                </div>
+                <div class="adjust-kpi-cell is-success">
+                    <p class="adjust-kpi-label">عملاء سيُحدّثون</p>
+                    <p class="adjust-kpi-val wg-tabular">${plan.totalLinkedCustomers}</p>
+                </div>`;
+        }
+
+        function renderAdjustPipelineBulkConflictsHtml(plan) {
+            if (!plan.conflicts || plan.conflicts.length === 0) return '';
+            return `
+                <div class="adjust-conflict-banner">
+                    <strong>تنبيه أسماء متعارضة (${plan.conflicts.length}):</strong>
+                    ${plan.conflicts.map(c => `<div style="margin-top:4px; font-size:0.76rem;">• <span dir="ltr" class="wg-ltr">${escapeHtml(c.oldName)}</span> ← <span dir="ltr" class="wg-ltr">${escapeHtml(c.newName)}</span> — ${c.reason === 'same' ? 'نفس الاسم القديم (غيّر التاريخ أو الاسم)' : c.reason === 'duplicate' ? 'اسم مكرر في الدفعة' : 'موجود بالفعل كنشط'}</div>`).join('')}
+                </div>`;
+        }
+
+        function renderAdjustPipelineBulkPreviewListHtml(plan) {
+            if (!plan.items || plan.items.length === 0) {
+                return `<div style="padding:20px; text-align:center; color:var(--wg-text-secondary); font-size:0.84rem;">لم يتم تحديد أي نموذج للتعديل الجماعي.</div>`;
+            }
+            return plan.items.map(item => `
+                <div class="adjust-bulk-row ${item.conflictReason ? 'is-conflict' : ''}" style="flex-direction:column; align-items:stretch;">
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0;">
+                            <span dir="ltr" class="wg-ltr" style="font-size:0.8rem; color:var(--wg-text-secondary); text-decoration:line-through; font-weight:700;">${escapeHtml(item.model.pricingModelName)}</span>
+                            <span style="color:var(--wg-text-secondary);">←</span>
+                            <input type="text" value="${escapeHtml(item.newName)}" oninput="updateBulkCustomName('${escapeHtml(item.model.__backendId)}', this.value);" dir="ltr" class="wg-input wg-ltr" style="min-height:36px; width:auto; min-width:150px; padding:4px 10px; font-size:0.8rem; font-weight:800;" aria-label="الاسم الجديد لنموذج ${escapeHtml(item.model.pricingModelName)}">
+                        </div>
+                        <span class="adjust-pane-meta wg-tabular">${item.modelModified} سعر · ${item.linkedCustomers.length} عميل${item.conflictReason ? ` · <strong style="color:var(--wg-danger);">تعارض</strong>` : ''}</span>
+                    </div>
+                    ${item.sampleChanges.length > 0 ? `
+                        <div style="font-size:0.75rem; color:var(--wg-text-secondary); line-height:1.6;">
+                            ${item.sampleChanges.map(sc => `<span>${escapeHtml(sc.category)} (${formatSizeLabel(sc.size)}): <span class="wg-tabular wg-ltr">${sc.from} → <strong style="color:var(--wg-emerald);">${sc.to}</strong></span></span>`).join(' <span aria-hidden="true">·</span> ')}
+                        </div>` : `<div style="font-size:0.75rem; color:var(--wg-text-secondary);">لا توجد أسعار غير فارغة لتعديلها</div>`}
+                </div>`).join('');
+        }
+
+        function renderAdjustPipelineLayer1Html() {
+            const p = ensureAdjustPipelineState();
+            if (p.mode === 'bulk') {
+                const ba = appState.bulkAdjust || {};
+                const activeModels = appState.pricingModels || [];
+                const selectedCount = (ba.selectedIds || []).length;
+                const modeLabel = ba.mode === 'fixed' ? 'ج.م' : '%';
+                return `
+                    <div class="adjust-pane-section">
+                        <div class="adjust-pane-section-head">
+                            <h3 class="adjust-pane-section-title">القاعدة العالمية للتحديث الجماعي</h3>
+                            <span class="adjust-pane-meta">قاعدة واحدة تُطبّق على كل النماذج المحددة</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div class="adjust-field">
+                                <label for="bulkNewDate">التاريخ الجديد (DD-MM)</label>
+                                <input type="text" id="bulkNewDate" value="${escapeHtml(ba.newDate || '')}" oninput="updateBulkDateInput(this.value);" placeholder="مثال: 25-12" dir="ltr" class="wg-ltr">
+                            </div>
+                            <div class="adjust-field">
+                                <label for="bulkMode">نوع التعديل</label>
+                                <select id="bulkMode" onchange="updateBulkField('mode', this.value);">
+                                    <option value="percent" ${ba.mode !== 'fixed' ? 'selected' : ''}>نسبة مئوية (%)</option>
+                                    <option value="fixed" ${ba.mode === 'fixed' ? 'selected' : ''}>مبلغ ثابت (ج.م)</option>
+                                </select>
+                            </div>
+                            <div class="adjust-field">
+                                <label>الاتجاه</label>
+                                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+                                    <button type="button" id="bulkDirIncBtn" onclick="updateBulkField('direction', 'increase');" class="wg-btn wg-btn-sm ${ba.direction !== 'decrease' ? 'wg-btn-emerald' : 'wg-btn-outlined'}" style="min-height:42px; padding:0 8px;">+ زيادة</button>
+                                    <button type="button" id="bulkDirDecBtn" onclick="updateBulkField('direction', 'decrease');" class="wg-btn wg-btn-sm ${ba.direction === 'decrease' ? 'wg-btn-danger' : 'wg-btn-outlined'}" style="min-height:42px; padding:0 8px;">- خفض</button>
+                                </div>
+                            </div>
+                            <div class="adjust-field">
+                                <label for="bulkValue" id="bulkValueLabel">القيمة (${modeLabel})</label>
+                                <input type="number" id="bulkValue" min="0" step="0.01" value="${escapeHtml(ba.value || '')}" oninput="updateBulkValueInput(this.value);" placeholder="${ba.mode === 'fixed' ? 'مثال: 15' : 'مثال: 10'}" dir="ltr" class="wg-ltr">
+                            </div>
+                        </div>
+                        <p class="adjust-helper-text" style="margin-bottom:0;">قواعد التقريب: تجاهل الأسعار الفارغة (0) · السعر أكبر من 100 يُقرَّب لعدد صحيح · 100 أو أقل يُقرَّب لمنزلتين عشريتين · يحتفظ كل نموذج بنوعه ووسمه.</p>
+                    </div>
+
+                    <div class="adjust-pane-section">
+                        <div class="adjust-pane-section-head">
+                            <h3 class="adjust-pane-section-title">النماذج المشمولة <span id="adj-bulk-count-meta" class="adjust-pane-meta wg-tabular">(${selectedCount} من ${activeModels.length})</span></h3>
+                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                                <input type="search" id="bulkModelSearch" value="${escapeHtml(ba.searchQuery || '')}" oninput="filterBulkChecklist(this.value);" placeholder="بحث بالاسم..." class="wg-input" style="min-height:36px; width:150px; padding:4px 10px; font-size:0.78rem;">
+                                <button type="button" onclick="selectAllBulkModels(true);" class="wg-btn wg-btn-outlined wg-btn-sm" style="min-height:36px; padding:0 10px;">تحديد الكل</button>
+                                <button type="button" onclick="selectAllBulkModels(false);" class="wg-btn wg-btn-outlined wg-btn-sm" style="min-height:36px; padding:0 10px;">إلغاء الكل</button>
+                            </div>
+                        </div>
+                        <div id="adj-bulk-checklist" class="adjust-bulk-list">
+                            ${renderAdjustPipelineBulkChecklistHtml()}
+                        </div>
+                    </div>`;
+            }
+
+            // Single Mode Layer 1
+            const model = appState._adjustModalModel;
+            const activeModels = appState.pricingModels || [];
+            if (!model) {
+                return `<div class="adjust-pane-section" style="text-align:center; padding:32px 16px; color:var(--wg-text-secondary);">لا يوجد نموذج نشط محدد حالياً.</div>`;
+            }
+            const modelSizes = getModelSizes(model);
+            const firstSize = modelSizes[0] || 22;
+            const lastSize = modelSizes[modelSizes.length - 1] || 56;
+            const sectionForm = appState._adjustSectionForm || { cat: '__ALL__', from: firstSize, to: lastSize, type: 'amount', value: '' };
+            const stepsCount = Array.isArray(appState._adjustSteps) ? appState._adjustSteps.length : 0;
+
+            return `
+                ${activeModels.length > 1 ? `
+                <div class="adjust-pane-section" style="padding:12px 16px;">
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+                        <label for="adj-single-model-select" style="font-size:0.8rem; font-weight:700; color:var(--wg-text-secondary); margin:0;">النموذج الأساسي للتعديل:</label>
+                        <select id="adj-single-model-select" onchange="changeAdjustSingleModel(this.value);" class="wg-select" style="width:auto; min-width:220px; min-height:38px; padding:4px 10px; font-size:0.82rem;">
+                            ${activeModels.map(m => `<option value="${escapeHtml(m.__backendId)}" ${m.__backendId === model.__backendId ? 'selected' : ''}>${escapeHtml(m.pricingModelName)} — ${escapeHtml(formatModelArabicLabel(m.pricingModelName))}</option>`).join('')}
+                        </select>
+                    </div>
+                </div>` : ''}
+
+                <div class="adjust-pane-section">
+                    <div class="adjust-pane-section-head">
+                        <h3 class="adjust-pane-section-title">1. تعديل شامل لجميع الأسعار بنسبة مئوية</h3>
+                        <span class="adjust-pane-meta">${stepsCount > 0 ? `${stepsCount} قواعد مضافة في الانتظار` : 'النموذج الأصلي يبقى دون تغيير'}</span>
+                    </div>
+                    <div class="adjust-row">
+                        <div class="adjust-field flex-1" style="min-width:190px;">
+                            <label for="adj-all-pct">النسبة المئوية (%)</label>
+                            <input type="number" id="adj-all-pct" value="${escapeHtml(appState._adjustAllPct || '')}" oninput="appState._adjustAllPct=this.value;" placeholder="مثال: 10 للزيادة أو -5 للخفض" step="0.1" dir="ltr" class="wg-ltr">
+                        </div>
+                        <button type="button" onclick="previewIncreaseAll();" class="wg-btn wg-btn-primary wg-btn-sm" style="min-height:42px; padding:0 18px;">إضافة للمعاينة</button>
+                    </div>
+                    <p class="adjust-helper-text" style="margin-bottom:0;">يمكنك إضافة أكثر من قاعدة متتالية؛ سيتم تجميعها والانتقال تلقائياً لمعاينة الفروق.</p>
+                </div>
+
+                <div class="adjust-pane-section">
+                    <div class="adjust-pane-section-head">
+                        <h3 class="adjust-pane-section-title">2. تعديل فئة محددة أو جميع الفئات بنطاق مقاسات</h3>
+                        <span class="adjust-pane-meta">مبلغ ثابت أو نسبة مئوية</span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+                        <div class="adjust-field">
+                            <label for="adj-section-cat">الفئة</label>
+                            <select id="adj-section-cat" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.cat=this.value;">
+                                <option value="__ALL__" ${sectionForm.cat === '__ALL__' ? 'selected' : ''}>جميع الفئات</option>
+                                ${model.data.map(c => `<option value="${escapeHtml(c.name)}" ${sectionForm.cat === c.name ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div class="adjust-field">
+                            <label for="adj-section-from">من مقاس</label>
+                            <select id="adj-section-from" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.from=parseInt(this.value,10);">
+                                ${modelSizes.map(s => `<option value="${s}" ${s === Number(sectionForm.from) ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div class="adjust-field">
+                            <label for="adj-section-to">إلى مقاس</label>
+                            <select id="adj-section-to" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.to=parseInt(this.value,10);">
+                                ${modelSizes.map(s => `<option value="${s}" ${s === Number(sectionForm.to) ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="adjust-row">
+                        <div class="adjust-field flex-1" style="min-width:160px;">
+                            <label for="adj-section-type">نوع التعديل</label>
+                            <select id="adj-section-type" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.type=this.value;">
+                                <option value="amount" ${sectionForm.type !== 'percentage' ? 'selected' : ''}>مبلغ ثابت (ج.م)</option>
+                                <option value="percentage" ${sectionForm.type === 'percentage' ? 'selected' : ''}>نسبة مئوية (%)</option>
+                            </select>
+                        </div>
+                        <div class="adjust-field flex-1" style="min-width:160px;">
+                            <label for="adj-section-value">القيمة</label>
+                            <input type="number" id="adj-section-value" value="${escapeHtml(sectionForm.value || '')}" oninput="if(appState._adjustSectionForm)appState._adjustSectionForm.value=this.value;" placeholder="مثال: 5 أو -5" step="0.1" dir="ltr" class="wg-ltr">
+                        </div>
+                        <button type="button" onclick="previewSectionAdjust();" class="wg-btn wg-btn-amber wg-btn-sm" style="min-height:42px; padding:0 18px;">إضافة للمعاينة</button>
+                    </div>
+                    <p class="adjust-helper-text" style="margin-bottom:0;">مثال: أضف +5 من مقاس 22 إلى 38 ثم +10 من 40 إلى 56 وسيتم دمج القاعدتين تراكمياً.</p>
+                </div>`;
+        }
+
+        function renderAdjustPipelineLayer2Html() {
+            const p = ensureAdjustPipelineState();
+            if (p.mode === 'bulk') {
+                const plan = computeBulkAdjustPlan();
+                const ba = appState.bulkAdjust || {};
+                const dirLabel = ba.direction === 'decrease' ? 'خفض' : 'زيادة';
+                const modeLabel = ba.mode === 'fixed' ? 'ج.م' : '%';
+                return `
+                    <div id="adj-bulk-stats" class="adjust-kpi-strip">
+                        ${renderAdjustPipelineBulkStatsHtml(plan)}
+                    </div>
+                    <div id="adj-bulk-conflicts">
+                        ${renderAdjustPipelineBulkConflictsHtml(plan)}
+                    </div>
+                    <div class="adjust-pane-section">
+                        <div class="adjust-pane-section-head">
+                            <h3 class="adjust-pane-section-title">معاينة النماذج والأسماء الجديدة</h3>
+                            <span class="adjust-pane-meta">${dirLabel} ${escapeHtml(ba.value || '0')} ${modeLabel} · تاريخ <span dir="ltr" class="wg-ltr">${escapeHtml(plan.cleanDate || '—')}</span></span>
+                        </div>
+                        <div id="adj-bulk-preview-list" class="adjust-bulk-list" style="max-height:330px;">
+                            ${renderAdjustPipelineBulkPreviewListHtml(plan)}
+                        </div>
+                    </div>`;
+            }
+
+            // Single Mode Layer 2
+            const scope = p.previewScope === 'full' ? 'full' : 'changed';
+            const steps = Array.isArray(appState._adjustSteps) ? appState._adjustSteps : [];
+            const summary = appState._adjustChangedSummary || { changedCount: 0, affectedCategoriesCount: 0, changedSizes: [] };
+            return `
+                <div class="adjust-pane-section">
+                    <div class="adjust-pane-section-head">
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+                            <div class="adjust-scope-tabs" role="tablist" aria-label="نطاق المعاينة">
+                                <button type="button" id="adj-scope-changed-btn" class="adjust-scope-btn ${scope === 'changed' ? 'active' : ''}" onclick="setAdjustPreviewScope('changed');">المتغيّر فقط (${summary.changedCount})</button>
+                                <button type="button" id="adj-scope-full-btn" class="adjust-scope-btn ${scope === 'full' ? 'active' : ''}" onclick="setAdjustPreviewScope('full');">الجدول الكامل</button>
+                            </div>
+                            <span id="adj-l2-summary-meta" class="adjust-pane-meta wg-tabular">${summary.affectedCategoriesCount} فئة · ${summary.changedSizes.length} مقاس</span>
+                        </div>
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                            <button type="button" onclick="undoAdjustStep();" ${steps.length === 0 ? 'disabled' : ''} class="wg-btn wg-btn-outlined wg-btn-sm" style="min-height:36px; padding:0 10px;">تراجع عن الأخير</button>
+                            <button type="button" onclick="resetAdjustPreview();" ${steps.length === 0 ? 'disabled' : ''} class="wg-btn wg-btn-danger wg-btn-sm" style="min-height:36px; padding:0 10px;">مسح الكل</button>
+                        </div>
+                    </div>
+                    <div id="adj-l2-chips" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:${steps.length ? '12px' : '0'};">
+                        ${renderAdjustPipelineSingleChipsHtml()}
+                    </div>
+                    <div id="adj-l2-matrix">
+                        ${renderAdjustPipelineSingleMatrixHtml()}
+                    </div>
+                </div>`;
+        }
+
+        function renderAdjustPipelineLayer3Html() {
+            const p = ensureAdjustPipelineState();
+            if (p.mode === 'bulk') {
+                const plan = computeBulkAdjustPlan();
+                const ba = appState.bulkAdjust || {};
+                const dirLabel = ba.direction === 'decrease' ? 'خفض' : 'زيادة';
+                const modeLabel = ba.mode === 'fixed' ? 'ج.م' : '%';
+                return `
+                    <div class="adjust-pane-section">
+                        <div class="adjust-pane-section-head">
+                            <h3 class="adjust-pane-section-title">ملخص الدفعة الجماعية قبل التنفيذ</h3>
+                            <span class="adjust-pane-meta">سيُؤرشف القديم ويُحفظ قابل للاستعادة</span>
+                        </div>
+                        <ul class="adjust-summary-list">
+                            <li><span>القاعدة المطبّقة</span><strong class="wg-tabular">${dirLabel} ${escapeHtml(ba.value || '0')} ${modeLabel}</strong></li>
+                            <li><span>التاريخ الجديد للدفعة</span><strong id="adj-bulk-l3-date" dir="ltr" class="wg-ltr">${escapeHtml(plan.cleanDate || '—')}</strong></li>
+                            <li><span>النماذج الجديدة التي ستُنشأ</span><strong class="wg-tabular">${plan.items.length} نموذج</strong></li>
+                            <li><span>إجمالي الأسعار المعدّلة</span><strong class="wg-tabular" style="color:var(--wg-gold-text);">${plan.modifiedCells} سعر</strong></li>
+                            <li><span>العملاء المرتبطون (تحديث تلقائي)</span><strong class="wg-tabular" style="color:var(--wg-emerald);">${plan.totalLinkedCustomers} عميل</strong></li>
+                        </ul>
+                    </div>
+                    <div id="adj-bulk-l3-conflicts">
+                        ${renderAdjustPipelineBulkConflictsHtml(plan)}
+                    </div>
+                    <div class="adjust-pane-section">
+                        <div class="adjust-pane-section-head">
+                            <h3 class="adjust-pane-section-title">تأكيد التاريخ الجديد</h3>
+                            <span class="adjust-pane-meta">يُحدّث تلقائياً أي نموذج بدون اسم مخصص</span>
+                        </div>
+                        <div class="adjust-field" style="max-width:260px;">
+                            <label for="bulkConfirmDate">التاريخ الجديد (DD-MM)</label>
+                            <input type="text" id="bulkConfirmDate" value="${escapeHtml(ba.newDate || '')}" oninput="updateBulkDateInput(this.value, 'confirm');" placeholder="مثال: 25-12" dir="ltr" class="wg-ltr">
+                        </div>
+                        <p class="adjust-helper-text" style="margin-bottom:0;">بالضغط على تأكيد وإنشاء النماذج الجديدة، سيتم حفظ الإصدارات الجديدة وأرشفة النماذج السابقة وتحديث النموذج الافتراضي للعملاء المرتبطين ذرياً.</p>
+                    </div>`;
+            }
+
+            // Single Mode Layer 3
+            const model = appState._adjustModalModel;
+            const steps = Array.isArray(appState._adjustSteps) ? appState._adjustSteps : [];
+            const summary = appState._adjustChangedSummary || { changedCount: 0, affectedCategoriesCount: 0, changedSizes: [] };
+            const currentTarget = appState._adjustNewModelName || (model ? buildDatedModelName(model.pricingModelName, appState._adjustNewDate || getTodayDayMonth()) : '');
+            const warningMsg = model ? getSingleAdjustNameWarning(currentTarget, model) : '';
+            return `
+                <div class="adjust-pane-section">
+                    <div class="adjust-pane-section-head">
+                        <h3 class="adjust-pane-section-title">ملخص التغييرات</h3>
+                        <span class="adjust-pane-meta wg-tabular">${steps.length} تعديلات · ${summary.changedCount} سعر متغيّر · ${summary.affectedCategoriesCount} فئة</span>
+                    </div>
+                    ${steps.length > 0 ? `
+                        <ul class="adjust-summary-list">
+                            ${steps.map((step, i) => `<li><span>${i + 1}. ${escapeHtml(step.label)}</span><span class="adjust-pane-meta wg-tabular">${step.affectedCount || 0} خلية</span></li>`).join('')}
+                        </ul>` : `<p style="margin:0; font-size:0.84rem; color:var(--wg-text-secondary);">لم تتم إضافة أي قاعدة تعديل بعد.</p>`}
+                </div>
+
+                <div class="adjust-pane-section">
+                    <div class="adjust-pane-section-head">
+                        <h3 class="adjust-pane-section-title">اسم النموذج الجديد (تغيير التاريخ فقط)</h3>
+                        <span class="adjust-pane-meta">النوع والوسم ثابتان · الأصل لن يتأثر</span>
+                    </div>
+                    ${renderModelNameBuilderHtml('adjust', 'adj-model', { dateOnly: true, hiddenId: 'adj-new-model-name' })}
+                    <p id="adj-l3-name-warning" style="display:${warningMsg ? 'block' : 'none'}; margin:10px 0 0; font-size:0.8rem; font-weight:700; color:var(--wg-danger);">${escapeHtml(warningMsg)}</p>
+                </div>`;
+        }
+
+        function getAdjustFooterMetaText() {
+            const p = ensureAdjustPipelineState();
+            if (p.mode === 'bulk') {
+                const ba = appState.bulkAdjust || {};
+                const selectedCount = (ba.selectedIds || []).length;
+                if (selectedCount === 0) return 'لم يتم تحديد أي نموذج';
+                const hasVal = Number.isFinite(parseFloat(ba.value)) && parseFloat(ba.value) >= 0;
+                if (!hasVal) return `${selectedCount} نموذج محدد · أدخل قيمة التعديل`;
+                const plan = computeBulkAdjustPlan();
+                const conflictNote = plan.conflicts.length > 0 ? ` · ${plan.conflicts.length} تعارض` : '';
+                return `${plan.items.length} نماذج · ${plan.modifiedCells} سعر · ${plan.totalLinkedCustomers} عميل${conflictNote}`;
+            }
+            const steps = Array.isArray(appState._adjustSteps) ? appState._adjustSteps : [];
+            if (steps.length === 0) return 'أضف قاعدة تعديل واحدة على الأقل للبدء';
+            const summary = appState._adjustChangedSummary || { changedCount: 0, affectedCategoriesCount: 0 };
+            return `${steps.length} تعديلات · ${summary.changedCount} سعر متغيّر · ${summary.affectedCategoriesCount} فئة`;
+        }
+
+        function mountAdjustPipelineModal() {
+            const host = ensureAdjustPipelineHost();
+            const p = ensureAdjustPipelineState();
+            const singleModel = appState._adjustModalModel;
+            const subtitle = p.mode === 'bulk'
+                ? `تطبيق قاعدة واحدة على ${(appState.bulkAdjust?.selectedIds || []).length} نموذج نشط`
+                : (singleModel ? `النموذج: ${escapeHtml(singleModel.pricingModelName)} · ${escapeHtml(formatModelArabicLabel(singleModel.pricingModelName))}` : 'اختر نموذجاً للبدء');
+
+            host.innerHTML = `
+                <div class="adjust-pipeline-overlay" onclick="if(event.target===this)closeAdjustPipelineModal();">
+                    <div class="adjust-pipeline-panel" role="dialog" aria-modal="true" aria-labelledby="adjust-pipeline-title">
+                        <div class="adjust-pipeline-header">
+                            <div class="adjust-pipeline-header-top">
+                                <div class="adjust-pipeline-title-group">
+                                    <h2 id="adjust-pipeline-title" class="adjust-pipeline-title">تعديل الأسعار المتقدم</h2>
+                                    <div id="adj-header-subtitle" class="adjust-pipeline-subtitle">${subtitle}</div>
+                                </div>
+                                <div class="adjust-pipeline-header-actions">
+                                    <div class="adjust-mode-switch" role="tablist" aria-label="وضع التعديل">
+                                        <button type="button" id="adj-mode-single-btn" class="adjust-mode-btn ${p.mode === 'single' ? 'active' : ''}" onclick="setAdjustPipelineMode('single');">نموذج واحد</button>
+                                        <button type="button" id="adj-mode-bulk-btn" class="adjust-mode-btn ${p.mode === 'bulk' ? 'active' : ''}" onclick="setAdjustPipelineMode('bulk');">تحديث جماعي</button>
+                                    </div>
+                                    <button type="button" id="adj-close-btn" onclick="closeAdjustPipelineModal();" class="wg-modal-close" aria-label="إغلاق">
+                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="adjust-pipeline-stepper" role="tablist" aria-label="خطوات التعديل">
+                                <button type="button" id="adj-step-btn-0" class="adjust-step-btn" onclick="setAdjustPipelineStep(0);">
+                                    <span class="adjust-step-num">1</span>
+                                    <span class="adjust-step-label">قواعد التعديل</span>
+                                </button>
+                                <button type="button" id="adj-step-btn-1" class="adjust-step-btn" onclick="setAdjustPipelineStep(1);">
+                                    <span class="adjust-step-num">2</span>
+                                    <span class="adjust-step-label">معاينة الفروق</span>
+                                </button>
+                                <button type="button" id="adj-step-btn-2" class="adjust-step-btn" onclick="setAdjustPipelineStep(2);">
+                                    <span class="adjust-step-num">3</span>
+                                    <span class="adjust-step-label">التأكيد والحفظ</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="adjust-pipeline-viewport">
+                            <div id="adj-pipeline-track" class="adjust-pipeline-track" data-active-step="${p.activeStep}">
+                                <div id="adj-pane-0" class="adjust-pipeline-pane">${renderAdjustPipelineLayer1Html()}</div>
+                                <div id="adj-pane-1" class="adjust-pipeline-pane">${renderAdjustPipelineLayer2Html()}</div>
+                                <div id="adj-pane-2" class="adjust-pipeline-pane">${renderAdjustPipelineLayer3Html()}</div>
+                            </div>
+                        </div>
+
+                        <div class="adjust-pipeline-footer">
+                            <div id="adj-footer-meta" class="adjust-footer-meta wg-tabular">${escapeHtml(getAdjustFooterMetaText())}</div>
+                            <div id="adj-footer-actions" class="adjust-footer-actions"></div>
+                        </div>
+                    </div>
+                </div>`;
+            syncAdjustPipelineChrome();
+        }
+
+        function canAdvanceAdjustPipeline(mode) {
+            if (mode === 'bulk') {
+                return validateBulkLayer1(false);
+            }
+            return Boolean(appState._adjustPreview && Array.isArray(appState._adjustSteps) && appState._adjustSteps.length > 0);
+        }
+
+        function syncAdjustPipelineFooterOnly() {
+            const metaEl = document.getElementById('adj-footer-meta');
+            if (metaEl) metaEl.textContent = getAdjustFooterMetaText();
+            const actionsEl = document.getElementById('adj-footer-actions');
+            if (!actionsEl) return;
+
+            const p = ensureAdjustPipelineState();
+            const isBulk = p.mode === 'bulk';
+            const canNext = canAdvanceAdjustPipeline(p.mode);
+            const isSaving = Boolean(p.saving);
+            const spinner = '<div class="loading-spinner" style="width:15px;height:15px;border-width:2px;"></div>';
+            const saveLabel = isBulk ? 'تأكيد وإنشاء النماذج' : 'حفظ النموذج الجديد';
+            const saveFn = isBulk ? 'applyBulkPriceUpdate();' : 'saveAdjustedModel();';
+
+            let html = '';
+            if (p.activeStep === 0) {
+                html += `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" ${isSaving ? 'disabled' : ''} onclick="closeAdjustPipelineModal();">إلغاء</button>`;
+                if (isBulk) {
+                    html += `<button type="button" class="wg-btn wg-btn-primary wg-btn-sm" ${isSaving ? 'disabled' : ''} onclick="setAdjustPipelineStep(1);">معاينة التغييرات</button>`;
+                } else {
+                    html += `<button type="button" class="wg-btn wg-btn-primary wg-btn-sm" ${!canNext || isSaving ? 'disabled' : ''} onclick="setAdjustPipelineStep(1);">معاينة الفروق</button>`;
+                    if (canNext) {
+                        html += `<button type="button" class="wg-btn wg-btn-emerald wg-btn-sm" ${isSaving ? 'disabled' : ''} onclick="${saveFn}">${isSaving ? spinner : ''}<span>${saveLabel}</span></button>`;
+                    }
+                }
+            } else if (p.activeStep === 1) {
+                html += `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" ${isSaving ? 'disabled' : ''} onclick="setAdjustPipelineStep(0);">${isBulk ? 'رجوع للقواعد' : '+ تعديل آخر'}</button>`;
+                html += `<button type="button" class="wg-btn wg-btn-primary wg-btn-sm" ${isSaving ? 'disabled' : ''} onclick="setAdjustPipelineStep(2);">متابعة للحفظ</button>`;
+                html += `<button type="button" class="wg-btn wg-btn-emerald wg-btn-sm" ${!canNext || isSaving ? 'disabled' : ''} onclick="${saveFn}">${isSaving ? spinner : ''}<span>${isBulk ? 'تأكيد التحديث' : 'حفظ النموذج'}</span></button>`;
+            } else {
+                html += `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" ${isSaving ? 'disabled' : ''} onclick="setAdjustPipelineStep(1);">رجوع للمعاينة</button>`;
+                html += `<button type="button" class="wg-btn wg-btn-emerald wg-btn-sm" ${!canNext || isSaving ? 'disabled' : ''} onclick="${saveFn}">${isSaving ? spinner : ''}<span>${saveLabel}</span></button>`;
+            }
+            actionsEl.innerHTML = html;
+        }
+
+        function syncAdjustPipelineChrome() {
+            const p = ensureAdjustPipelineState();
+            const isBulk = p.mode === 'bulk';
+            const canAdvance = canAdvanceAdjustPipeline(p.mode);
+
+            const singleBtn = document.getElementById('adj-mode-single-btn');
+            const bulkBtn = document.getElementById('adj-mode-bulk-btn');
+            if (singleBtn) {
+                singleBtn.classList.toggle('active', !isBulk);
+                singleBtn.disabled = Boolean(p.saving) || (appState.pricingModels || []).length === 0 && !appState._adjustModalModel;
+                singleBtn.setAttribute('aria-selected', !isBulk ? 'true' : 'false');
+            }
+            if (bulkBtn) {
+                bulkBtn.classList.toggle('active', isBulk);
+                bulkBtn.disabled = Boolean(p.saving) || (appState.pricingModels || []).length === 0;
+                bulkBtn.setAttribute('aria-selected', isBulk ? 'true' : 'false');
+            }
+
+            const closeBtn = document.getElementById('adj-close-btn');
+            if (closeBtn) closeBtn.disabled = Boolean(p.saving);
+
+            const subEl = document.getElementById('adj-header-subtitle');
+            if (subEl) {
+                if (isBulk) {
+                    subEl.innerHTML = `تطبيق قاعدة عالمية واحدة على ${(appState.bulkAdjust?.selectedIds || []).length} نموذج نشط`;
+                } else if (appState._adjustModalModel) {
+                    const m = appState._adjustModalModel;
+                    const unitTxt = getModelUnitSystem(m) === 'piece' ? 'قطعة' : 'دستة';
+                    subEl.innerHTML = `<span>النموذج:</span> <strong dir="ltr" class="wg-ltr" style="color:var(--wg-text-primary);">${escapeHtml(m.pricingModelName)}</strong> <span aria-hidden="true">·</span> <span>${unitTxt}</span>`;
+                } else {
+                    subEl.textContent = 'اختر نموذجاً للبدء';
+                }
+            }
+
+            for (let i = 0; i < 3; i++) {
+                const btn = document.getElementById(`adj-step-btn-${i}`);
+                if (btn) {
+                    btn.classList.toggle('active', p.activeStep === i);
+                    btn.classList.toggle('completed', i < p.activeStep);
+                    btn.disabled = Boolean(p.saving) || (i > 0 && !canAdvance);
+                    btn.setAttribute('aria-selected', p.activeStep === i ? 'true' : 'false');
+                }
+                const pane = document.getElementById(`adj-pane-${i}`);
+                if (pane) {
+                    const isAct = p.activeStep === i;
+                    pane.classList.toggle('is-active', isAct);
+                    pane.setAttribute('aria-hidden', isAct ? 'false' : 'true');
+                    if (isAct) pane.removeAttribute('inert');
+                    else pane.setAttribute('inert', '');
+                }
+            }
+
+            const track = document.getElementById('adj-pipeline-track');
+            if (track) track.setAttribute('data-active-step', String(p.activeStep));
+
+            syncAdjustPipelineFooterOnly();
+        }
+
+        function patchAdjustPipelineSlots(slots = []) {
+            slots.forEach(slot => {
+                if (slot === 'layer1') {
+                    const el = document.getElementById('adj-pane-0');
+                    if (el) el.innerHTML = renderAdjustPipelineLayer1Html();
+                } else if (slot === 'layer2') {
+                    const el = document.getElementById('adj-pane-1');
+                    if (el) el.innerHTML = renderAdjustPipelineLayer2Html();
+                } else if (slot === 'layer3') {
+                    const el = document.getElementById('adj-pane-2');
+                    if (el) el.innerHTML = renderAdjustPipelineLayer3Html();
+                } else if (slot === 'bulkChecklist') {
+                    const el = document.getElementById('adj-bulk-checklist');
+                    if (el) el.innerHTML = renderAdjustPipelineBulkChecklistHtml();
+                    const countEl = document.getElementById('adj-bulk-count-meta');
+                    if (countEl) countEl.textContent = `(${(appState.bulkAdjust?.selectedIds || []).length} من ${(appState.pricingModels || []).length})`;
+                } else if (slot === 'bulkPreview') {
+                    const plan = computeBulkAdjustPlan();
+                    const st = document.getElementById('adj-bulk-stats');
+                    if (st) st.innerHTML = renderAdjustPipelineBulkStatsHtml(plan);
+                    const cf = document.getElementById('adj-bulk-conflicts');
+                    if (cf) cf.innerHTML = renderAdjustPipelineBulkConflictsHtml(plan);
+                    const list = document.getElementById('adj-bulk-preview-list');
+                    if (list) list.innerHTML = renderAdjustPipelineBulkPreviewListHtml(plan);
+                    const l3cf = document.getElementById('adj-bulk-l3-conflicts');
+                    if (l3cf) l3cf.innerHTML = renderAdjustPipelineBulkConflictsHtml(plan);
+                } else if (slot === 'singleChips') {
+                    const el = document.getElementById('adj-l2-chips');
+                    if (el) {
+                        el.innerHTML = renderAdjustPipelineSingleChipsHtml();
+                        el.style.marginBottom = (appState._adjustSteps || []).length ? '12px' : '0';
+                    }
+                } else if (slot === 'singleMatrix') {
+                    const el = document.getElementById('adj-l2-matrix');
+                    if (el) el.innerHTML = renderAdjustPipelineSingleMatrixHtml();
+                    const scope = ensureAdjustPipelineState().previewScope === 'full' ? 'full' : 'changed';
+                    const summary = appState._adjustChangedSummary || { changedCount: 0, affectedCategoriesCount: 0, changedSizes: [] };
+                    const b1 = document.getElementById('adj-scope-changed-btn');
+                    const b2 = document.getElementById('adj-scope-full-btn');
+                    if (b1) {
+                        b1.classList.toggle('active', scope === 'changed');
+                        b1.textContent = `المتغيّر فقط (${summary.changedCount})`;
+                    }
+                    if (b2) b2.classList.toggle('active', scope === 'full');
+                    const meta = document.getElementById('adj-l2-summary-meta');
+                    if (meta) meta.textContent = `${summary.affectedCategoriesCount} فئة · ${summary.changedSizes.length} مقاس`;
+                }
+            });
+        }
+
+        function setAdjustPipelineSaving(saving) {
+            const p = ensureAdjustPipelineState();
+            p.saving = Boolean(saving);
+            syncAdjustPipelineChrome();
+        }
+
+        function setAdjustPipelineMode(mode) {
+            const p = ensureAdjustPipelineState();
+            if (p.saving) return;
+            const nextMode = mode === 'bulk' ? 'bulk' : 'single';
+            if (p.mode === nextMode) return;
+            if (nextMode === 'bulk' && (appState.pricingModels || []).length === 0) {
+                return showToast('لا توجد نماذج نشطة للتحديث الجماعي', 'error');
+            }
+            if (nextMode === 'single' && !appState._adjustModalModel) {
+                const first = (appState.pricingModels || [])[0] || null;
+                if (!first) return showToast('لا توجد نماذج نشطة للتعديل', 'error');
+                initSingleAdjustDraft(first);
+            }
+            p.mode = nextMode;
+            // Land cleanly on Step 0 if the target mode isn't ready for the current step
+            if (p.activeStep > 0 && !canAdvanceAdjustPipeline(nextMode)) {
+                p.activeStep = 0;
+            }
+            patchAdjustPipelineSlots(['layer1', 'layer2', 'layer3']);
+            syncAdjustPipelineChrome();
+        }
+
+        function setAdjustPipelineStep(step, opts = {}) {
+            const p = ensureAdjustPipelineState();
+            if (p.saving) return;
+            const nextStep = Math.max(0, Math.min(2, Number(step) || 0));
+            if (nextStep > 0 && !opts.skipValidation) {
+                if (p.mode === 'bulk' && !validateBulkLayer1(true)) return;
+                if (p.mode === 'single' && !canAdvanceAdjustPipeline('single')) {
+                    showToast('أضف قاعدة تعديل واحدة على الأقل للمتابعة', 'info');
+                    return;
+                }
+            }
+            if (nextStep > 0 && opts.refreshPreview !== false) {
+                patchAdjustPipelineSlots(['layer2', 'layer3']);
+            }
+            p.activeStep = nextStep;
+            const enteringPane = document.getElementById(`adj-pane-${nextStep}`);
+            if (enteringPane) enteringPane.scrollTop = 0;
+            syncAdjustPipelineChrome();
+        }
+
+        function setAdjustPreviewScope(scope) {
+            const p = ensureAdjustPipelineState();
+            p.previewScope = scope === 'full' ? 'full' : 'changed';
+            patchAdjustPipelineSlots(['singleMatrix']);
+        }
+
+        function changeAdjustSingleModel(modelId) {
+            const model = (appState.pricingModels || []).find(m => m.__backendId === modelId)
+                || (appState.allPricingModels || []).find(m => m.__backendId === modelId);
+            if (!model) return;
+            initSingleAdjustDraft(model);
+            patchAdjustPipelineSlots(['layer1', 'layer2', 'layer3']);
+            syncAdjustPipelineChrome();
+        }
+
+        /* ── Single Mode Rule Handlers (No Global render()) ── */
         function undoAdjustStep() {
             if (!Array.isArray(appState._adjustSteps) || appState._adjustSteps.length === 0) return;
             appState._adjustSteps.pop();
             recomputeAdjustPreview();
-            render();
+            if (appState._adjustSteps.length === 0) {
+                appState._adjustPipeline.activeStep = 0;
+                patchAdjustPipelineSlots(['layer1', 'layer2', 'layer3']);
+            } else {
+                patchAdjustPipelineSlots(['layer2', 'layer3']);
+            }
+            syncAdjustPipelineChrome();
         }
 
         function removeAdjustStep(index) {
             if (!Array.isArray(appState._adjustSteps)) return;
             appState._adjustSteps.splice(index, 1);
             recomputeAdjustPreview();
-            render();
+            if (appState._adjustSteps.length === 0) {
+                appState._adjustPipeline.activeStep = 0;
+                patchAdjustPipelineSlots(['layer1', 'layer2', 'layer3']);
+            } else {
+                patchAdjustPipelineSlots(['layer2', 'layer3']);
+            }
+            syncAdjustPipelineChrome();
         }
 
         function resetAdjustPreview() {
             appState._adjustSteps = [];
             appState._adjustPreview = null;
             appState._adjustPreviewLabel = '';
-            render();
+            appState._adjustChangedSummary = null;
+            ensureAdjustPipelineState().activeStep = 0;
+            patchAdjustPipelineSlots(['layer1', 'layer2', 'layer3']);
+            syncAdjustPipelineChrome();
         }
 
-        /** Apply adjustment: add percentage change on ALL prices as a cumulative preview step */
         function previewIncreaseAll() {
             const pctInput = document.getElementById('adj-all-pct');
             const pct = parseFloat(pctInput?.value);
@@ -5086,17 +5845,18 @@
                 value: pct
             });
             recomputeAdjustPreview();
-            render();
+            ensureAdjustPipelineState().previewScope = 'changed';
+            patchAdjustPipelineSlots(['layer2', 'layer3']);
+            setAdjustPipelineStep(1, { skipValidation: true, refreshPreview: false });
         }
 
-        /** Apply adjustment: add category/all-categories + size range change as a cumulative preview step */
         function previewSectionAdjust() {
             const model = appState._adjustModalModel;
             if (!model) return;
             const modelSizes = getModelSizes(model);
             const catName = document.getElementById('adj-section-cat')?.value || '';
-            const rawFrom = parseInt(document.getElementById('adj-section-from')?.value);
-            const rawTo = parseInt(document.getElementById('adj-section-to')?.value);
+            const rawFrom = parseInt(document.getElementById('adj-section-from')?.value, 10);
+            const rawTo = parseInt(document.getElementById('adj-section-to')?.value, 10);
             const fromVal = Number.isFinite(rawFrom) ? rawFrom : (modelSizes[0] || 22);
             const toVal = Number.isFinite(rawTo) ? rawTo : (modelSizes[modelSizes.length - 1] || 56);
             const sizeFrom = Math.min(fromVal, toVal);
@@ -5104,7 +5864,6 @@
             const adjType = document.getElementById('adj-section-type')?.value || 'amount';
             const adjValue = Number.parseFloat(document.getElementById('adj-section-value')?.value);
 
-            // Preserve form draft values across re-renders
             appState._adjustSectionForm = {
                 cat: catName || '__ALL__',
                 from: fromVal,
@@ -5116,7 +5875,6 @@
             if (!Number.isFinite(adjValue) || adjValue === 0 || !catName) {
                 return showToast('اختر الفئة وأدخل قيمة تعديل صحيحة', 'error');
             }
-
             if (catName !== '__ALL__' && !model.data.find(c => c.name === catName)) return;
 
             if (!Array.isArray(appState._adjustSteps)) appState._adjustSteps = [];
@@ -5129,30 +5887,234 @@
                 value: adjValue
             });
             recomputeAdjustPreview();
-            render();
+            ensureAdjustPipelineState().previewScope = 'changed';
+            patchAdjustPipelineSlots(['layer2', 'layer3']);
+            setAdjustPipelineStep(1, { skipValidation: true, refreshPreview: false });
         }
 
-        /** Save the adjusted prices as a new model (original unchanged) */
+        /* ── Bulk Mode Field Handlers (Targeted DOM Patch, Preserves Input Focus) ── */
+        function toggleBulkModel(modelId, checked) {
+            const ids = new Set(appState.bulkAdjust.selectedIds || []);
+            if (checked) ids.add(modelId);
+            else ids.delete(modelId);
+            appState.bulkAdjust.selectedIds = Array.from(ids);
+            const safeRowId = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') ? CSS.escape(modelId) : String(modelId).replace(/"/g, '\\"');
+            const row = document.querySelector(`[data-bulk-row-id="${safeRowId}"]`);
+            if (row) row.classList.toggle('is-selected', !!checked);
+            const countEl = document.getElementById('adj-bulk-count-meta');
+            if (countEl) countEl.textContent = `(${appState.bulkAdjust.selectedIds.length} من ${(appState.pricingModels || []).length})`;
+            syncAdjustPipelineChrome();
+        }
+
+        function selectAllBulkModels(selectAll) {
+            appState.bulkAdjust.selectedIds = selectAll ? (appState.pricingModels || []).map(m => m.__backendId) : [];
+            patchAdjustPipelineSlots(['bulkChecklist']);
+            syncAdjustPipelineChrome();
+        }
+
+        function filterBulkChecklist(query) {
+            appState.bulkAdjust.searchQuery = query || '';
+            patchAdjustPipelineSlots(['bulkChecklist']);
+        }
+
+        function updateBulkField(field, value) {
+            appState.bulkAdjust[field] = value;
+            if (field === 'newDate') appState.bulkAdjust.customNames = {};
+            if (field === 'mode') {
+                const labelEl = document.getElementById('bulkValueLabel');
+                if (labelEl) labelEl.textContent = `القيمة (${value === 'fixed' ? 'ج.م' : '%'})`;
+                const valEl = document.getElementById('bulkValue');
+                if (valEl) valEl.placeholder = value === 'fixed' ? 'مثال: 15' : 'مثال: 10';
+            }
+            if (field === 'direction') {
+                const incBtn = document.getElementById('bulkDirIncBtn');
+                const decBtn = document.getElementById('bulkDirDecBtn');
+                if (incBtn) {
+                    incBtn.classList.toggle('wg-btn-emerald', value !== 'decrease');
+                    incBtn.classList.toggle('wg-btn-outlined', value === 'decrease');
+                }
+                if (decBtn) {
+                    decBtn.classList.toggle('wg-btn-danger', value === 'decrease');
+                    decBtn.classList.toggle('wg-btn-outlined', value !== 'decrease');
+                }
+            }
+            syncAdjustPipelineChrome();
+        }
+
+        function updateBulkDateInput(val, source = 'config') {
+            appState.bulkAdjust.newDate = val;
+            appState.bulkAdjust.customNames = {};
+            const previewDate = val || getTodayDayMonth();
+            document.querySelectorAll('[data-bulk-orig-name]').forEach(el => {
+                el.textContent = buildDatedModelName(el.getAttribute('data-bulk-orig-name'), previewDate);
+            });
+            // Keep both date inputs synced across Layer 1 and Layer 3
+            const otherId = source === 'confirm' ? 'bulkNewDate' : 'bulkConfirmDate';
+            const otherEl = document.getElementById(otherId);
+            if (otherEl && otherEl.value !== val) otherEl.value = val;
+            const l3DateEl = document.getElementById('adj-bulk-l3-date');
+            if (l3DateEl) l3DateEl.textContent = String(val || '').trim() || '—';
+            if (source === 'confirm') patchAdjustPipelineSlots(['bulkPreview']);
+            syncAdjustPipelineChrome();
+        }
+
+        function updateBulkValueInput(val) {
+            appState.bulkAdjust.value = val;
+            syncAdjustPipelineChrome();
+        }
+
+        function updateBulkCustomName(modelId, value) {
+            if (!appState.bulkAdjust.customNames) appState.bulkAdjust.customNames = {};
+            appState.bulkAdjust.customNames[modelId] = value;
+            const plan = computeBulkAdjustPlan();
+            const cf = document.getElementById('adj-bulk-conflicts');
+            if (cf) cf.innerHTML = renderAdjustPipelineBulkConflictsHtml(plan);
+            const l3cf = document.getElementById('adj-bulk-l3-conflicts');
+            if (l3cf) l3cf.innerHTML = renderAdjustPipelineBulkConflictsHtml(plan);
+            syncAdjustPipelineFooterOnly();
+        }
+
+        function goToBulkStep(step) {
+            setAdjustPipelineStep(step === 'preview' ? 1 : 0);
+        }
+
+        /* ── Save Flows (Single & Bulk Atomic Persistence) ── */
+        async function applyBulkPriceUpdate() {
+            const plan = computeBulkAdjustPlan();
+            if (plan.items.length === 0) {
+                setAdjustPipelineStep(0, { skipValidation: true });
+                return showToast('لا توجد نماذج محددة', 'error');
+            }
+            if (!plan.cleanDate) {
+                setAdjustPipelineStep(2, { skipValidation: true });
+                setTimeout(() => document.getElementById('bulkConfirmDate')?.focus(), 220);
+                return showToast('الرجاء إدخال التاريخ الجديد', 'error');
+            }
+            if (!Number.isFinite(plan.numVal) || plan.numVal < 0) {
+                setAdjustPipelineStep(0, { skipValidation: true });
+                return showToast('الرجاء إدخال قيمة تعديل صحيحة', 'error');
+            }
+            if (plan.conflicts.some(c => c.reason === 'same')) {
+                setAdjustPipelineStep(1, { skipValidation: true });
+                return showToast('يجب أن يختلف اسم النموذج الجديد عن القديم (غيّر التاريخ الجديد)', 'error');
+            }
+            if (plan.conflicts.some(c => c.reason === 'duplicate')) {
+                setAdjustPipelineStep(1, { skipValidation: true });
+                return showToast('يوجد اسمان متطابقان في القائمة الجديدة — يرجى تعديلهما', 'error');
+            }
+            if (isRateLimitExceeded('bulk_price_update', 'عدد كبير جداً من الطلبات. يرجى الانتظار قليلاً')) return;
+
+            setAdjustPipelineSaving(true);
+            try {
+                const rawData = await window.dataSdk.getRawData();
+                const now = new Date().toISOString();
+                const idMigrationMap = {};
+                const oldNameMigrationMap = {};
+
+                plan.items.forEach((entry, idx) => {
+                    const oldModel = entry.model;
+                    const newId = generateUniqueId(idx + 1);
+                    const newSerialized = serializeModelPayload(entry.newData, entry.modelSizes, getModelUnitSystem(oldModel));
+
+                    const oldGroup = rawData.find(d => d.type === 'pricingModel' && d.pricingModelName === oldModel.pricingModelName);
+                    if (oldGroup && Array.isArray(oldGroup.data)) {
+                        const vIdx = oldGroup.data.findIndex(v => v.__backendId === oldModel.__backendId);
+                        if (vIdx >= 0) {
+                            oldGroup.data[vIdx] = { ...oldGroup.data[vIdx], isDeleted: true, updatedAt: now };
+                        }
+                    }
+
+                    const versionObj = {
+                        pricingModelData: newSerialized,
+                        createdAt: now,
+                        updatedAt: now,
+                        __backendId: newId
+                    };
+                    let targetGroup = rawData.find(d => d.type === 'pricingModel' && d.pricingModelName === entry.newName);
+                    if (targetGroup && Array.isArray(targetGroup.data)) {
+                        targetGroup.data.push(versionObj);
+                    } else {
+                        rawData.push({
+                            type: 'pricingModel',
+                            pricingModelName: entry.newName,
+                            data: [versionObj]
+                        });
+                    }
+
+                    idMigrationMap[oldModel.__backendId] = { newId, newName: entry.newName };
+                    oldNameMigrationMap[oldModel.pricingModelName] = { newId, newName: entry.newName };
+                });
+
+                let migratedCustomersCount = 0;
+                rawData.forEach(record => {
+                    if (record.type === 'customer' && !record.isDeleted) {
+                        const byId = record.defaultModelId ? idMigrationMap[record.defaultModelId] : null;
+                        const byName = (!byId && record.defaultModelName) ? oldNameMigrationMap[record.defaultModelName] : null;
+                        const target = byId || byName;
+                        if (target) {
+                            record.defaultModelId = target.newId;
+                            record.defaultModelName = target.newName;
+                            record.updatedAt = now;
+                            migratedCustomersCount++;
+                        }
+                    }
+                });
+
+                const writeRes = await window.dataSdk.writeRawData(rawData);
+                if (writeRes?.isOk) {
+                    setAdjustPipelineSaving(false);
+                    closeAdjustPipelineModal();
+                    appState.pricingTab = 'active';
+                    showToast(
+                        `تم إنشاء ${plan.items.length} نموذج بتاريخ ${plan.cleanDate}، أرشفة القديم، وتحديث ${migratedCustomersCount} عميل`,
+                        'success'
+                    );
+                    render();
+                    return;
+                } else {
+                    showToast('حدث خطأ أثناء حفظ التحديث الجماعي', 'error');
+                }
+            } catch (err) {
+                console.error('Bulk price update error:', err);
+                showToast('حدث خطأ أثناء التحديث الجماعي', 'error');
+            }
+            setAdjustPipelineSaving(false);
+        }
+
         async function saveAdjustedModel() {
             const preview = appState._adjustPreview;
-            if (!preview) return showToast('لا يوجد تعديل للحفظ', 'error');
+            if (!preview) {
+                setAdjustPipelineStep(0, { skipValidation: true });
+                return showToast('لا يوجد تعديل للحفظ', 'error');
+            }
 
             const adjustModel = appState._adjustModalModel;
             const dateInput = document.getElementById('adj-model-date');
             const newDate = normalizeModelDateInput(dateInput?.value || appState._adjustNewDate || '');
-            if (!newDate) return showToast('الرجاء إدخال التاريخ الجديد (DD-MM)', 'error');
+            if (!newDate) {
+                setAdjustPipelineStep(2, { skipValidation: true });
+                setTimeout(() => document.getElementById('adj-model-date')?.focus(), 220);
+                return showToast('الرجاء إدخال التاريخ الجديد (DD-MM)', 'error');
+            }
             const newName = adjustModel
                 ? buildDatedModelName(adjustModel.pricingModelName, newDate)
                 : (document.getElementById('adj-new-model-name')?.value || appState._adjustNewModelName || '').trim();
-            if (!newName) return showToast('الرجاء إدخال اسم النموذج الجديد', 'error');
+            if (!newName) {
+                setAdjustPipelineStep(2, { skipValidation: true });
+                return showToast('الرجاء إدخال اسم النموذج الجديد', 'error');
+            }
             if (adjustModel && newName === adjustModel.pricingModelName) {
+                setAdjustPipelineStep(2, { skipValidation: true });
+                setTimeout(() => document.getElementById('adj-model-date')?.focus(), 220);
                 return showToast('يرجى تغيير التاريخ ليكون اسم النموذج الجديد مختلفاً عن الأصل', 'error');
             }
             if ((appState.pricingModels || []).some(m => m.pricingModelName === newName)) {
+                setAdjustPipelineStep(2, { skipValidation: true });
+                setTimeout(() => document.getElementById('adj-model-date')?.focus(), 220);
                 return showToast('يوجد نموذج نشط بهذا الاسم بالفعل — غيّر التاريخ', 'error');
             }
 
-            setLoading('saveAdjustedModel', true);
+            setAdjustPipelineSaving(true);
             try {
                 const adjustSizes = adjustModel ? getModelSizes(adjustModel) : getModelSizesFromData(preview);
                 const result = await window.dataSdk.create({
@@ -5162,18 +6124,11 @@
                     createdAt: new Date().toISOString()
                 });
                 if (result.isOk) {
+                    setAdjustPipelineSaving(false);
+                    closeAdjustPipelineModal();
                     showToast(`تم حفظ النموذج الجديد "${formatModelArabicLabel(newName)}" بنجاح`, 'success');
-                    appState._adjustModalOpen = false;
-                    appState._adjustModalModel = null;
-                    appState._adjustNewDate = '';
-                    appState._adjustNameDraft = null;
-                    appState._adjustNewModelName = '';
-                    appState._adjustSteps = [];
-                    appState._adjustPreview = null;
-                    appState._adjustPreviewLabel = '';
-                    appState._adjustAllPct = '';
-                    appState._adjustSectionForm = null;
                     render();
+                    return;
                 } else {
                     showToast('حدث خطأ أثناء الحفظ', 'error');
                 }
@@ -5181,7 +6136,7 @@
                 console.error('Save adjusted model error:', err);
                 showToast('حدث خطأ أثناء الحفظ', 'error');
             }
-            setLoading('saveAdjustedModel', false);
+            setAdjustPipelineSaving(false);
         }
 
         /** Export pricing model to Excel */
@@ -6656,8 +7611,7 @@
         function renderPricing() {
             const config = window.elementSdk?.config || defaultConfig;
 
-            // Adjustment & multi-file Excel import modals (rendered as overlays when open)
-            const adjustModalHtml = appState._adjustModalOpen ? renderAdjustModal() : '';
+            // Multi-file Excel import modal (Unified Single/Bulk price pipeline is mounted inside isolated #wg-adjust-pipeline-host)
             const excelImportModalHtml = appState.excelImport?.open ? renderExcelImportModal() : '';
 
             if (!Array.isArray(appState.newModelHeaders)) appState.newModelHeaders = [...appState.categories];
@@ -6670,7 +7624,6 @@
                 const missingSizes = SIZES.filter(s => !editSizes.includes(s));
                 const editTheme = getModelTheme(appState.editingModel.pricingModelName);
                 return `
-                    ${adjustModalHtml}
                     <div class="fade-in">
                         <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-8 gap-4">
                             <h1 class="wg-screen-title" style="margin:0; color: var(--wg-text-primary);">تعديل نموذج</h1>
@@ -6755,7 +7708,6 @@
             // Child view: Create New Pricing Model
             if (appState.pricingViewMode === 'create') {
                 return `
-                    ${adjustModalHtml}
                     ${excelImportModalHtml}
                     <div class="fade-in">
                         <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-4">
@@ -6836,11 +7788,8 @@
             const boxesCount = activeModels.filter(m => parseStandardModelName(m.pricingModelName).packaging === 'boxes').length;
             const bagsCount = activeModels.filter(m => parseStandardModelName(m.pricingModelName).packaging === 'bags').length;
             const linkedCustomersCount = appState.customers.filter(c => !!getCustomerDefaultModel(c)).length;
-            const bulkModalHtml = appState.bulkAdjust?.open ? renderBulkAdjustModal() : '';
 
             return `
-                ${adjustModalHtml}
-                ${bulkModalHtml}
                 ${excelImportModalHtml}
                 <div class="fade-in">
                     <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-8 gap-4">
@@ -6979,158 +7928,8 @@
         }
 
         function renderBulkAdjustModal() {
-            const ba = appState.bulkAdjust || {};
-            const activeModels = appState.pricingModels || [];
-            const selectedCount = (ba.selectedIds || []).length;
-            const isPreview = ba.step === 'preview';
-            const plan = isPreview ? computeBulkAdjustPlan() : null;
-            const dirLabel = ba.direction === 'decrease' ? 'خفض' : 'زيادة';
-            const modeLabel = ba.mode === 'fixed' ? 'ج.م' : '%';
-
-            return `
-            <div class="modal-overlay" onclick="if(event.target===this)closeBulkAdjustModal();">
-                <div class="modal-panel" style="max-width: 780px;">
-                    <div class="modal-header">
-                        <h2 class="modal-title text-lg md:text-xl flex items-center gap-2.5" style="margin:0;">
-                            <span class="adjust-step-badge adjust-step-badge-2" style="width:36px;height:36px;border-radius:11px;">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
-                            </span>
-                            تحديث الأسعار الجماعي (إصدار تاريخ جديد)
-                        </h2>
-                        <button type="button" onclick="closeBulkAdjustModal();" class="wg-modal-close" aria-label="إغلاق">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                        </button>
-                    </div>
-                    <div class="modal-body space-y-4">
-                        ${!isPreview ? `
-                            <div class="adjust-section" style="margin-bottom:0;">
-                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <div class="adjust-field">
-                                        <label for="bulkNewDate">التاريخ الجديد لجميع النماذج (يوم-شهر DD-MM)</label>
-                                        <input type="text" id="bulkNewDate" value="${escapeHtml(ba.newDate || '')}" oninput="appState.bulkAdjust.newDate=this.value; appState.bulkAdjust.customNames={}; document.querySelectorAll('[data-bulk-orig-name]').forEach(el => { el.textContent = buildDatedModelName(el.getAttribute('data-bulk-orig-name'), this.value || getTodayDayMonth()); });" placeholder="مثال: 19-12" dir="ltr" class="wg-ltr">
-                                        <p class="adjust-helper-text" style="margin-top:0.2rem;">يتم تحديث التاريخ فقط مع الاحتفاظ بنوع النموذج (علبة/كيس) والوسم كما هما.</p>
-                                    </div>
-                                    <div class="adjust-field">
-                                        <label for="bulkMode">نوع التعديل</label>
-                                        <select id="bulkMode" onchange="updateBulkField('mode', this.value);">
-                                            <option value="percent" ${ba.mode !== 'fixed' ? 'selected' : ''}>نسبة مئوية (%)</option>
-                                            <option value="fixed" ${ba.mode === 'fixed' ? 'selected' : ''}>مبلغ ثابت (ج.م)</option>
-                                        </select>
-                                    </div>
-                                    <div class="adjust-field">
-                                        <label>الاتجاه</label>
-                                        <div class="grid grid-cols-2 gap-2">
-                                            <button type="button" onclick="updateBulkField('direction', 'increase');" class="wg-btn wg-btn-sm ${ba.direction !== 'decrease' ? 'wg-btn-emerald' : 'wg-btn-outlined'}">+ زيادة</button>
-                                            <button type="button" onclick="updateBulkField('direction', 'decrease');" class="wg-btn wg-btn-sm ${ba.direction === 'decrease' ? 'wg-btn-danger' : 'wg-btn-outlined'}">- خفض</button>
-                                        </div>
-                                    </div>
-                                    <div class="adjust-field">
-                                        <label for="bulkValue">القيمة (${modeLabel})</label>
-                                        <input type="number" id="bulkValue" min="0" step="0.01" value="${escapeHtml(ba.value || '')}" oninput="appState.bulkAdjust.value=this.value;" placeholder="${ba.mode === 'fixed' ? 'مثال: 15' : 'مثال: 10'}" dir="ltr" class="wg-ltr">
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="wg-modal-info-box">
-                                <strong>قواعد التقريب:</strong> يتم تجاهل الأسعار الفارغة (0) دون تغيير. إذا كان السعر الجديد أكبر من 100 يُقرَّب لأقرب رقم صحيح، وإذا كان 100 أو أقل يُقرَّب لمنزلتين عشريتين.
-                            </div>
-
-                            <div class="adjust-section" style="margin-bottom:0;">
-                                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-                                    <span style="font-weight:800; font-size:0.9rem; color:var(--wg-text-primary);">النماذج المشمولة (${selectedCount} / ${activeModels.length})</span>
-                                    <div class="flex gap-2">
-                                        <button type="button" onclick="selectAllBulkModels(true);" class="wg-btn wg-btn-outlined wg-btn-sm">تحديد الكل</button>
-                                        <button type="button" onclick="selectAllBulkModels(false);" class="wg-btn wg-btn-outlined wg-btn-sm">إلغاء الكل</button>
-                                    </div>
-                                </div>
-                                <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
-                                    ${activeModels.map(m => {
-                                        const isChecked = (ba.selectedIds || []).includes(m.__backendId);
-                                        const targetName = buildDatedModelName(m.pricingModelName, ba.newDate || getTodayDayMonth());
-                                        const linkedCount = appState.customers.filter(c => c.defaultModelId === m.__backendId || (!c.defaultModelId && c.defaultModelName === m.pricingModelName)).length;
-                                        return `
-                                            <label class="wg-modal-item-row ${isChecked ? 'selected' : ''} flex flex-wrap items-center justify-between gap-2 p-2.5 cursor-pointer">
-                                                <div class="flex items-center gap-2.5 min-w-0">
-                                                    <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleBulkModel('${escapeHtml(m.__backendId)}', this.checked);" class="w-4 h-4 accent-red-600 shrink-0">
-                                                    <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-                                                        <span dir="ltr" class="wg-ltr font-extrabold text-sm" style="color:var(--wg-text-primary);">${escapeHtml(m.pricingModelName)}</span>
-                                                        ${getPackagingBadgeHtml(m.pricingModelName, true)}
-                                                    </div>
-                                                </div>
-                                                <div class="flex flex-wrap items-center gap-2 text-xs">
-                                                    <span style="color:var(--wg-text-secondary);">←</span>
-                                                    <span dir="ltr" class="wg-ltr font-extrabold" style="color:var(--wg-emerald);" data-bulk-orig-name="${escapeHtml(m.pricingModelName)}">${escapeHtml(targetName)}</span>
-                                                    ${linkedCount > 0 ? `<span class="wg-badge wg-badge-success">${linkedCount} عميل</span>` : ''}
-                                                </div>
-                                            </label>`;
-                                    }).join('')}
-                                </div>
-                            </div>
-
-                            <div class="flex justify-end gap-3 pt-2">
-                                <button type="button" onclick="closeBulkAdjustModal();" class="wg-btn wg-btn-outlined wg-btn-sm">إلغاء</button>
-                                <button type="button" onclick="goToBulkStep('preview');" class="wg-btn wg-btn-primary wg-btn-sm">معاينة التغييرات</button>
-                            </div>
-                        ` : `
-                            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                <div class="wg-modal-stat-card">
-                                    <p style="font-size:11.5px; color:var(--wg-text-secondary); font-weight:700; margin:0 0 2px;">نماذج جديدة</p>
-                                    <p class="wg-tabular" style="font-size:22px; font-weight:800; margin:0; color:var(--wg-text-primary);">${plan.items.length}</p>
-                                </div>
-                                <div class="wg-modal-stat-card" style="background:var(--wg-gold-soft); border-color:var(--wg-gold-border);">
-                                    <p style="font-size:11.5px; color:var(--wg-gold-text); font-weight:700; margin:0 0 2px;">أسعار ستُعدّل</p>
-                                    <p class="wg-tabular" style="font-size:22px; font-weight:800; margin:0; color:var(--wg-gold-text);">${plan.modifiedCells}</p>
-                                </div>
-                                <div class="wg-modal-stat-card">
-                                    <p style="font-size:11.5px; color:var(--wg-text-secondary); font-weight:700; margin:0 0 2px;">أسعار فارغة مُتجاهلة</p>
-                                    <p class="wg-tabular" style="font-size:22px; font-weight:800; margin:0; color:var(--wg-text-primary);">${plan.skippedEmptyCells}</p>
-                                </div>
-                                <div class="wg-modal-stat-card" style="background:var(--wg-success-bg); border-color:var(--wg-success-border);">
-                                    <p style="font-size:11.5px; color:var(--wg-success-text); font-weight:700; margin:0 0 2px;">عملاء سيُحدّثون</p>
-                                    <p class="wg-tabular" style="font-size:22px; font-weight:800; margin:0; color:var(--wg-success-text);">${plan.totalLinkedCustomers}</p>
-                                </div>
-                            </div>
-
-                            <div class="wg-modal-info-box">
-                                <strong>ملخص التعديل:</strong> ${dirLabel} بمقدار <strong>${escapeHtml(ba.value)} ${modeLabel}</strong> — التاريخ الجديد: <strong dir="ltr" class="wg-ltr">${escapeHtml(plan.cleanDate)}</strong>. سيتم أرشفة النماذج القديمة مع إبقائها محفوظة وقابلة للاستعادة.
-                            </div>
-
-                            ${plan.conflicts.length > 0 ? `
-                                <div style="padding:12px; border-radius:12px; background:var(--wg-danger-soft); border:1px solid var(--wg-danger-border); color:var(--wg-danger); font-size:13px;">
-                                    <strong>تنبيه أسماء متعارضة:</strong>
-                                    ${plan.conflicts.map(c => `<div style="font-size:12px; margin-top:4px;">• <span dir="ltr" class="wg-ltr">${escapeHtml(c.oldName)}</span> ← <span dir="ltr" class="wg-ltr">${escapeHtml(c.newName)}</span> (${c.reason === 'same' ? 'نفس الاسم القديم — غيّر التاريخ' : c.reason === 'duplicate' ? 'اسم مكرر في الدفعة' : 'موجود بالفعل كنشط'})</div>`).join('')}
-                                </div>` : ''}
-
-                            <div class="space-y-3 max-h-72 overflow-y-auto pr-1">
-                                ${plan.items.map(item => `
-                                    <div class="wg-modal-item-row p-3">
-                                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-                                            <div class="flex items-center gap-2 text-sm flex-wrap">
-                                                <span dir="ltr" class="wg-ltr font-bold line-through" style="color:var(--wg-text-secondary);">${escapeHtml(item.model.pricingModelName)}</span>
-                                                <span style="color:var(--wg-text-secondary);">←</span>
-                                                <input type="text" value="${escapeHtml(item.newName)}" onchange="updateBulkCustomName('${escapeHtml(item.model.__backendId)}', this.value);" dir="ltr" class="wg-input wg-ltr" style="min-height:36px; width:auto; min-width:140px; padding:4px 10px; font-weight:800; font-size:13px;">
-                                                ${getPackagingBadgeHtml(item.newName, true)}
-                                            </div>
-                                            <span style="font-size:12px; color:var(--wg-text-secondary);">${item.modelModified} سعر معدّل • ${item.linkedCustomers.length} عميل</span>
-                                        </div>
-                                        ${item.sampleChanges.length > 0 ? `
-                                            <div class="flex flex-wrap gap-2">
-                                                ${item.sampleChanges.map(sc => `<span class="wg-badge wg-badge-neutral">${escapeHtml(sc.category)} (${formatSizeLabel(sc.size)}): <span style="opacity:0.7;">${sc.from}</span> → <strong style="color:var(--wg-emerald);">${sc.to}</strong></span>`).join('')}
-                                            </div>` : `<p style="font-size:12px; color:var(--wg-text-secondary); margin:0;">لا توجد أسعار غير فارغة لتعديلها</p>`}
-                                    </div>`).join('')}
-                            </div>
-
-                            <div class="flex justify-between gap-3 pt-2">
-                                <button type="button" onclick="goToBulkStep('config');" class="wg-btn wg-btn-outlined wg-btn-sm">رجوع للتعديل</button>
-                                <button type="button" onclick="applyBulkPriceUpdate();" ${isLoading('bulkPriceUpdate') ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm">
-                                    ${isLoading('bulkPriceUpdate') ? '<div class="loading-spinner"></div>' : ''}
-                                    <span>تأكيد وإنشاء النماذج الجديدة</span>
-                                </button>
-                            </div>
-                        `}
-                    </div>
-                </div>
-            </div>`;
+            // Replaced by the isolated unified 3-layer pipeline modal (#wg-adjust-pipeline-host)
+            return '';
         }
 
         function renderExcelImportStatusBadge(status, errorMessage = '') {
@@ -7282,175 +8081,8 @@
 
         /** Render the price adjustment modal (adaptive dark/light + date-only auto naming) */
         function renderAdjustModal() {
-            const model = appState._adjustModalModel;
-            if (!model) return '';
-            const preview = appState._adjustPreview;
-            const previewLabel = appState._adjustPreviewLabel || '';
-            const steps = Array.isArray(appState._adjustSteps) ? appState._adjustSteps : [];
-            const modelSizes = getModelSizes(model);
-            const firstSize = modelSizes[0] || 22;
-            const lastSize = modelSizes[modelSizes.length - 1] || 56;
-            const modelTheme = getModelTheme(model.pricingModelName);
-            const sectionForm = appState._adjustSectionForm || { cat: '__ALL__', from: firstSize, to: lastSize, type: 'amount', value: '' };
-
-            return `
-            <div class="modal-overlay" onclick="if(event.target===this)closeAdjustModal();">
-                <div class="modal-panel">
-                    <div class="modal-header">
-                        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-                            <span class="adjust-step-badge adjust-step-badge-2" style="width:36px;height:36px;border-radius:11px;">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
-                            </span>
-                            <div style="min-width:0;">
-                                <h2 class="modal-title" style="font-size:1.15rem; margin:0;">تعديل الأسعار المتقدم</h2>
-                                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:3px;">
-                                    <span style="font-size:12px; color:var(--wg-text-secondary);">النموذج:</span>
-                                    <strong dir="ltr" class="wg-ltr" style="font-size:13px; color:var(--wg-text-primary);">${escapeHtml(model.pricingModelName)}</strong>
-                                    ${getPackagingBadgeHtml(model.pricingModelName, true)}
-                                </div>
-                            </div>
-                        </div>
-                        <button type="button" onclick="closeAdjustModal();" class="wg-modal-close" aria-label="إغلاق">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                        </button>
-                    </div>
-                    <div class="modal-body">
-                        <p class="wg-modal-info-box" style="margin:0 0 14px;">يمكنك إضافة عدة تعديلات متتالية وسيتم تجميعها في المعاينة قبل الحفظ كنموذج جديد بتاريخ محدث دون تعديل النموذج الأصلي.</p>
-
-                        <!-- Section 1: Increase all by percentage -->
-                        <div class="adjust-section">
-                            <div class="adjust-section-title">
-                                <span class="adjust-step-badge adjust-step-badge-1">1</span>
-                                زيادة جميع الأسعار بنسبة مئوية
-                            </div>
-                            <div class="adjust-row">
-                                <div class="adjust-field flex-1" style="min-width:170px;">
-                                    <label for="adj-all-pct">النسبة المئوية %</label>
-                                    <input type="number" id="adj-all-pct" value="${escapeHtml(appState._adjustAllPct || '')}" oninput="appState._adjustAllPct=this.value;" placeholder="مثال: 10 أو -5" step="0.1" dir="ltr" class="wg-ltr">
-                                </div>
-                                <button type="button" onclick="previewIncreaseAll();" class="wg-btn wg-btn-sm" style="background: linear-gradient(135deg, #6366F1, #7C3AED); color:#FFFFFF; min-height:42px; padding:0 18px;">إضافة للمعاينة</button>
-                            </div>
-                            <p class="adjust-helper-text" style="margin-bottom:0;">مثال: أدخل 10 لزيادة جميع الأسعار بنسبة 10%، أو -5 لتخفيضها بنسبة 5%.</p>
-                        </div>
-
-                        <!-- Section 2: Increase specific section or all categories by size range -->
-                        <div class="adjust-section">
-                            <div class="adjust-section-title">
-                                <span class="adjust-step-badge adjust-step-badge-2">2</span>
-                                تعديل فئة محددة أو جميع الفئات بنطاق مقاسات
-                            </div>
-                            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 mb-3">
-                                <div class="adjust-field">
-                                    <label for="adj-section-cat">الفئة</label>
-                                    <select id="adj-section-cat" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.cat=this.value;">
-                                        <option value="__ALL__" ${sectionForm.cat === '__ALL__' ? 'selected' : ''}>جميع الفئات</option>
-                                        ${model.data.map(c => `<option value="${escapeHtml(c.name)}" ${sectionForm.cat === c.name ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
-                                    </select>
-                                </div>
-                                <div class="adjust-field">
-                                    <label for="adj-section-from">من مقاس</label>
-                                    <select id="adj-section-from" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.from=parseInt(this.value);">
-                                        ${modelSizes.map(s => `<option value="${s}" ${s === Number(sectionForm.from) ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
-                                    </select>
-                                </div>
-                                <div class="adjust-field">
-                                    <label for="adj-section-to">إلى مقاس</label>
-                                    <select id="adj-section-to" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.to=parseInt(this.value);">
-                                        ${modelSizes.map(s => `<option value="${s}" ${s === Number(sectionForm.to) ? 'selected' : ''}>${formatSizeLabel(s)}</option>`).join('')}
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="adjust-row">
-                                <div class="adjust-field flex-1" style="min-width:160px;">
-                                    <label for="adj-section-type">نوع التعديل</label>
-                                    <select id="adj-section-type" onchange="if(appState._adjustSectionForm)appState._adjustSectionForm.type=this.value;">
-                                        <option value="amount" ${sectionForm.type !== 'percentage' ? 'selected' : ''}>مبلغ ثابت (+ج.م)</option>
-                                        <option value="percentage" ${sectionForm.type === 'percentage' ? 'selected' : ''}>نسبة مئوية (%)</option>
-                                    </select>
-                                </div>
-                                <div class="adjust-field flex-1" style="min-width:150px;">
-                                    <label for="adj-section-value">القيمة</label>
-                                    <input type="number" id="adj-section-value" value="${escapeHtml(sectionForm.value || '')}" oninput="if(appState._adjustSectionForm)appState._adjustSectionForm.value=this.value;" placeholder="مثال: 5 أو -5" step="0.1" dir="ltr" class="wg-ltr">
-                                </div>
-                                <button type="button" onclick="previewSectionAdjust();" class="wg-btn wg-btn-amber wg-btn-sm" style="min-height:42px; padding:0 18px;">إضافة للمعاينة</button>
-                            </div>
-                            <p class="adjust-helper-text" style="margin-bottom:0;">مثال: أضف +5 من مقاس 22 إلى 38 واضغط "إضافة للمعاينة"، ثم أضف +10 من مقاس 40 إلى 56 وسيتم دمج التعديلين معاً.</p>
-                        </div>
-
-                        <!-- Preview of cumulative changes -->
-                        ${preview ? `
-                        <div class="mb-4">
-                            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <span class="price-change-preview price-up" style="margin:0;">
-                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23,6 13.5,15.5 8.5,10.5 1,18"/></svg>
-                                        ${escapeHtml(previewLabel)}
-                                    </span>
-                                    <span style="font-size:13px; font-weight:700; color:var(--wg-text-primary);">معاينة التغييرات التراكمية</span>
-                                </div>
-                                <div class="flex items-center gap-2">
-                                    <button type="button" onclick="undoAdjustStep();" class="wg-btn wg-btn-amber wg-btn-sm" style="min-height:32px; padding:0 10px;">تراجع عن الأخير</button>
-                                    <button type="button" onclick="resetAdjustPreview();" class="wg-btn wg-btn-danger wg-btn-sm" style="min-height:32px; padding:0 10px;">مسح التعديلات</button>
-                                </div>
-                            </div>
-                            ${steps.length > 0 ? `
-                            <div class="flex flex-wrap gap-2 mb-3">
-                                ${steps.map((step, i) => `
-                                    <span class="wg-badge wg-badge-neutral" style="gap:6px; padding:4px 10px;">
-                                        <span>${i + 1}. ${escapeHtml(step.label)}</span>
-                                        <button type="button" onclick="removeAdjustStep(${i});" style="border:none; background:transparent; color:var(--wg-danger); font-weight:800; cursor:pointer; padding:0 2px; line-height:1;" title="حذف هذه الخطوة">×</button>
-                                    </span>
-                                `).join('')}
-                            </div>` : ''}
-                            <div class="adjust-preview-table-wrap">
-                                <table class="w-full border-collapse text-sm">
-                                    <thead class="sticky top-0 z-10">
-                                        <tr class="border-b">
-                                            <th class="text-right py-2 px-3 font-bold sticky right-0 z-20">الفئة</th>
-                                            ${modelSizes.map(s => `<th class="text-center py-2 px-2 font-bold text-xs">${formatSizeBadge(s, modelTheme, true)}</th>`).join('')}
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        ${preview.map((cat, idx) => {
-                                            const origCat = model.data[idx];
-                                            return `<tr class="border-b">
-                                                <td class="py-2 px-3 font-semibold sticky right-0 z-10">
-                                                    <div class="flex items-center gap-1">${getCategoryIcon(cat.name)}<span class="text-xs">${escapeHtml(cat.name)}</span></div>
-                                                </td>
-                                                ${modelSizes.map(size => {
-                                                    const p = (cat.prices || []).find(pr => parseInt(pr.size) === size) || { price: 0 };
-                                                    const origP = (origCat.prices || []).find(pr => parseInt(pr.size) === size) || { price: 0 };
-                                                    const orig = origP.price || 0;
-                                                    const changed = p.price !== orig && orig > 0;
-                                                    const cellCls = p.price > 0 ? (changed ? 'adjust-cell-changed' : 'adjust-cell-same') : 'adjust-cell-empty';
-                                                    return `<td class="text-center py-1.5 px-1.5 text-xs wg-tabular ${cellCls}" title="${changed ? orig + ' → ' + p.price : ''}">${p.price > 0 ? p.price.toFixed(2) : '-'}</td>`;
-                                                }).join('')}
-                                            </tr>`;
-                                        }).join('')}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                        ` : ''}
-
-                        <!-- Save as new dated model (Type & Tag locked, only Date changes) -->
-                        <div class="adjust-section adjust-section-save" style="margin-bottom:0;">
-                            <div class="adjust-section-title">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17,21 17,13 7,13 7,21"/><polyline points="7,3 7,8 15,8"/></svg>
-                                حفظ كنموذج جديد (تغيير التاريخ فقط)
-                            </div>
-                            ${renderModelNameBuilderHtml('adjust', 'adj-model', { dateOnly: true, hiddenId: 'adj-new-model-name' })}
-                            <div class="flex flex-wrap items-center justify-between gap-3 mt-3">
-                                <p class="adjust-helper-text" style="margin:0;">النموذج الأصلي لن يتأثر — يُحفظ إصدار جديد بالتاريخ المحدَّث مع ثبات النوع والوسم.</p>
-                                <button type="button" onclick="saveAdjustedModel();" ${isLoading('saveAdjustedModel') ? 'disabled' : ''} class="wg-btn wg-btn-emerald wg-btn-sm" style="min-height:42px; padding:0 20px;">
-                                    ${isLoading('saveAdjustedModel') ? '<div class="loading-spinner" style="width:16px;height:16px;border-width:2px;"></div>' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17,21 17,13 7,13 7,21"/><polyline points="7,3 7,8 15,8"/></svg>'}
-                                    <span>حفظ النموذج الجديد</span>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>`;
+            // Replaced by the isolated unified 3-layer pipeline modal (#wg-adjust-pipeline-host)
+            return '';
         }
 
         function renderBills() {

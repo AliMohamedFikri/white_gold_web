@@ -2757,13 +2757,7 @@
                 </div>`;
         }
 
-        // 5. Global Pricing Modals (always mounted on top of ANY active screen, including Model View)
-        if (appState._adjustModalOpen && typeof renderAdjustModal === 'function') {
-            html += renderAdjustModal();
-        }
-        if (appState.bulkAdjust?.open && typeof renderBulkAdjustModal === 'function') {
-            html += renderBulkAdjustModal();
-        }
+        // 5. Global Pricing Modals (Unified Single/Bulk price pipeline is mounted inside isolated #wg-adjust-pipeline-host)
         if (appState.excelImport?.open && typeof renderExcelImportModal === 'function') {
             html += renderExcelImportModal();
         }
