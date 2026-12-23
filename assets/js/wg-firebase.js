@@ -251,7 +251,11 @@ function parseModelPayload(rawStr, fallbackCats) {
         sizes = sizeSet.size > 0 ? Array.from(sizeSet).sort((a, b) => a - b) : [...DEFAULT_SIZES];
     }
 
-    return { unitSystem, sizes: sizes.slice(0, 60), categories: cleanCats };
+    const cleanSizes = sizes
+        .map((s) => Math.trunc(Number(s)))
+        .filter((n) => Number.isFinite(n))
+        .slice(0, 60);
+    return { unitSystem, sizes: cleanSizes.length ? cleanSizes : [...DEFAULT_SIZES], categories: cleanCats };
 }
 
 function serializeWebModelPayload(categories, sizes, unitSystem) {
@@ -304,11 +308,11 @@ function webModelToFirestore(uid, item, { isCreate = false } = {}) {
         updatedAt: serverTimestamp(),
     };
     if (isCreate) payload.createdAt = serverTimestamp();
-    if (item.exportTag !== undefined && item.exportTag !== null) payload.exportTag = clampStr(item.exportTag, 120);
-    if (item.exportName !== undefined && item.exportName !== null) payload.exportName = clampStr(item.exportName, 120);
-    if (item.exportDateLabel !== undefined && item.exportDateLabel !== null) payload.exportDateLabel = clampStr(item.exportDateLabel, 60);
-    if (item.exportFontSize !== undefined && item.exportFontSize !== null && Number.isFinite(Number(item.exportFontSize))) {
-        payload.exportFontSize = clampNum(item.exportFontSize, 6, 48, 12);
+    if (item.exportTag !== undefined && item.exportTag !== null) payload.exportTag = clampStr(item.exportTag, 80);
+    if (item.exportName !== undefined && item.exportName !== null) payload.exportName = clampStr(item.exportName, 80);
+    if (item.exportDateLabel !== undefined && item.exportDateLabel !== null) payload.exportDateLabel = clampStr(item.exportDateLabel, 40);
+    if (item.exportFontSize !== undefined && item.exportFontSize !== null && String(item.exportFontSize).trim() !== '') {
+        payload.exportFontSize = clampStr(item.exportFontSize, 16);
     }
     if (item.exportHeaderMode === 'auto' || item.exportHeaderMode === 'three-zone' || item.exportHeaderMode === 'two-zone') {
         payload.exportHeaderMode = item.exportHeaderMode;
@@ -454,7 +458,7 @@ function webBillToFirestore(uid, item, allModels, { isCreate = false, isLegacyIm
         unitSystem,
         displayUnitSystem,
         items,
-        billTotal: clampNum(canonicalTotal, -10000000, 100000000, sumTotal),
+        billTotal: clampNum(canonicalTotal, 0, 100000000, Math.max(0, sumTotal)),
         updatedAt: serverTimestamp(),
     };
     if (isCreate) payload.createdAt = serverTimestamp();
@@ -517,9 +521,9 @@ function webSettingsToFirestore(uid, item, { isCreate = false } = {}) {
     const payload = {
         userId: uid,
         companyName: clampStr(item.companyName || 'الذهب الأبيض', 120) || 'الذهب الأبيض',
-        companyPhone: clampStr(item.companyPhone || '', 40),
-        companyAddress: clampStr(item.companyAddress || '', 200),
-        companyFooter: clampStr(item.companyFooter || '', 240),
+        companyPhone: clampStr(item.companyPhone || '', 60),
+        companyAddress: clampStr(item.companyAddress || '', 240),
+        companyFooter: clampStr(item.companyFooter || '', 300),
         companyLogoBase64: safeLogo,
         pngQuality,
         updatedAt: serverTimestamp(),
@@ -536,13 +540,22 @@ function webSettingsToFirestore(uid, item, { isCreate = false } = {}) {
 }
 
 function firestoreToProfileWeb(type, id, d) {
-    return {
+    const out = {
         ...d,
         __backendId: id,
         type,
         createdAt: toIsoString(d.createdAt, ''),
         updatedAt: toIsoString(d.updatedAt, ''),
     };
+    if (type === 'costingEntry' && !out.dayKey) {
+        const idMatch = /^cost-(\d{4}-\d{2}-\d{2})$/.exec(String(id || ''));
+        if (idMatch) {
+            out.dayKey = idMatch[1];
+        } else if (toFiniteNum(d.entryDateMillis) !== null) {
+            out.dayKey = new Date(Number(d.entryDateMillis)).toISOString().slice(0, 10);
+        }
+    }
+    return out;
 }
 
 function webProfileToFirestore(uid, item, { isCreate = false } = {}) {
@@ -583,26 +596,28 @@ function webProfileToFirestore(uid, item, { isCreate = false } = {}) {
 }
 
 function webCostingToFirestore(uid, item, { isCreate = false } = {}) {
-    const entryMs = Number.isFinite(Number(item.entryDateMillis))
-        ? Math.max(0, Number(item.entryDateMillis))
-        : Math.max(0, toMillis(item.dayKey || item.createdAt) || Date.now());
+    const dayKeyMatch = /^\d{4}-\d{2}-\d{2}$/.test(String(item.dayKey || '')) ? String(item.dayKey) : '';
+    const parsedDayMs = dayKeyMatch ? Date.parse(`${dayKeyMatch}T12:00:00.000Z`) : 0;
+    const rawEntryMs = toFiniteNum(item.entryDateMillis);
+    const entryMs = rawEntryMs !== null
+        ? Math.max(0, rawEntryMs)
+        : Math.max(0, parsedDayMs || toMillis(item.createdAt) || Date.now());
     const payload = {
         userId: uid,
-        dayKey: clampStr(item.dayKey || '', 16),
         entryDateMillis: entryMs,
-        dateLabel: clampStr(item.dateLabel || item.dayKey || '—', 40) || '—',
-        usdRateUsed: clampNum(item.usdRateUsed, 0, 10000, 0),
+        dateLabel: clampStr(item.dateLabel || dayKeyMatch || '—', 40) || '—',
+        usdRateUsed: clampNum(item.usdRateUsed, 0, 1000000, 0),
         fabricProfileId: clampStr(item.fabricProfileId || '', 128),
         fabricProfileName: clampStr(item.fabricProfileName || '', 120),
         sewingProfileId: clampStr(item.sewingProfileId || '', 128),
         sewingProfileName: clampStr(item.sewingProfileName || '', 120),
-        rawFabricPrice: clampNum(item.rawFabricPrice, 0, 10000000, 0),
-        afterDyeingStage1Price: clampNum(item.afterDyeingStage1Price, 0, 10000000, 0),
-        afterDyeingPrice: clampNum(item.afterDyeingPrice, 0, 10000000, 0),
-        afterCuttingPrice: clampNum(item.afterCuttingPrice, 0, 10000000, 0),
-        finishedGarmentPrice: clampNum(item.finishedGarmentPrice, 0, 10000000, 0),
-        traderSellingPrice: clampNum(item.traderSellingPrice, 0, 10000000, 0),
-        notes: clampStr(item.notes || '', 500),
+        rawFabricPrice: clampNum(item.rawFabricPrice, 0, 1000000, 0),
+        afterDyeingStage1Price: clampNum(item.afterDyeingStage1Price, 0, 1000000, 0),
+        afterDyeingPrice: clampNum(item.afterDyeingPrice, 0, 1000000, 0),
+        afterCuttingPrice: clampNum(item.afterCuttingPrice, 0, 1000000, 0),
+        finishedGarmentPrice: clampNum(item.finishedGarmentPrice, 0, 1000000, 0),
+        traderSellingPrice: clampNum(item.traderSellingPrice, 0, 1000000, 0),
+        notes: clampStr(item.notes || '', 300),
         updatedAt: serverTimestamp(),
     };
     if (isCreate) payload.createdAt = serverTimestamp();
@@ -1181,6 +1196,9 @@ async function importBackupJson(rawArray, { dryRun = true } = {}) {
             const billTotalNum = toFiniteNum(entry.billTotal);
             if (btNum !== null && billTotalNum !== null && Math.abs(btNum - billTotalNum) > 0.01) {
                 summary.staleTotalsFixed++;
+            }
+            if (btNum !== null && btNum < 0) {
+                summary.warnings.push(`تم ضبط إجمالي الفاتورة السالب (${entry.bn || id}) إلى 0 لتوافق قواعد Firestore.`);
             }
             if (existing && existingMs > incomingMs && incomingMs > 0) {
                 summary.skippedNewer++;

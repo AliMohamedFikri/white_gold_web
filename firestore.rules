@@ -1,17 +1,14 @@
 rules_version = '2';
-// Reference ruleset preserving Android White Gold rules and safely allowing Web parity:
-// - Multi-model optional fields inside bill items (sourceModelId / sourceModelName / mid / mn)
-// - Negative unitPrice / total on custom/discount bill items (e.g. shipping or bag discounts)
-// - Optional dayKey on costingEntries for ISO YYYY-MM-DD override matching
-// NOTE: Review and apply manually in Firebase Console for white-gold-494421
-// database ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Global default deny
+
+    // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
     }
 
+    // Shared hardened helper primitives
     function isSignedIn() {
       return request.auth != null;
     }
@@ -32,231 +29,279 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isValidTimestamps(data) {
-      return data.createdAt is timestamp
-        && data.updatedAt is timestamp
-        && data.createdAt <= request.time
-        && data.updatedAt <= request.time;
+    function isValidUnitSystem(val) {
+      return val is string && (val == 'package' || val == 'piece');
     }
 
-    function isValidOptionalString(data, field, maxLen) {
-      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    function isValidOptionalUnitSystem(val) {
+      return val is string && (val == '' || val == 'package' || val == 'piece');
     }
 
-    function isValidOptionalNumber(data, field, minVal, maxVal) {
-      return !(field in data) || data[field] == null || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    function isValidHeaderMode(val) {
+      return val is string && (val == 'auto' || val == 'three-zone' || val == 'two-zone');
     }
 
-    function isValidEffectivePoints(data) {
-      return !('effectivePoints' in data)
-        || data.effectivePoints == null
-        || (data.effectivePoints is list && data.effectivePoints.size() <= 60 && (data.effectivePoints.size() == 0 || data.effectivePoints[0] is map));
+    function isValidPngQuality(val) {
+      return val is string && (val == 'standard' || val == 'high' || val == 'ultra');
     }
 
     function isValidPricingModel(data, userId) {
-      return data.userId == userId
-        && data.pricingModelName is string && data.pricingModelName.size() >= 1 && data.pricingModelName.size() <= 120
-        && data.unitSystem in ['package', 'piece']
-        && data.sizes is list && data.sizes.size() >= 1 && data.sizes.size() <= 60
-        && (data.sizes[0] is int || data.sizes[0] is number)
-        && data.categories is list && data.categories.size() <= 40
-        && (data.categories.size() == 0 || data.categories[0] is map)
-        && data.archived is bool
-        && isValidOptionalString(data, 'exportTag', 120)
-        && isValidOptionalString(data, 'exportName', 120)
-        && isValidOptionalString(data, 'exportDateLabel', 60)
-        && isValidOptionalNumber(data, 'exportFontSize', 6, 48)
-        && (!('exportHeaderMode' in data) || data.exportHeaderMode == null || data.exportHeaderMode in ['auto', 'three-zone', 'two-zone'])
-        && isValidTimestamps(data);
+      return data.userId is string && data.userId == userId &&
+        data.pricingModelName is string && data.pricingModelName.size() >= 1 && data.pricingModelName.size() <= 120 &&
+        isValidUnitSystem(data.unitSystem) &&
+        data.sizes is list && data.sizes.size() >= 1 && data.sizes.size() <= 60 &&
+        data.sizes[0] is int &&
+        data.categories is list && data.categories.size() <= 40 &&
+        (data.categories.size() == 0 || data.categories[0] is map) &&
+        data.archived is bool &&
+        (!('exportTag' in data) || (data.exportTag is string && data.exportTag.size() <= 80)) &&
+        (!('exportName' in data) || (data.exportName is string && data.exportName.size() <= 80)) &&
+        (!('exportDateLabel' in data) || (data.exportDateLabel is string && data.exportDateLabel.size() <= 40)) &&
+        (!('exportFontSize' in data) || (data.exportFontSize is string && data.exportFontSize.size() <= 16)) &&
+        (!('exportHeaderMode' in data) || isValidHeaderMode(data.exportHeaderMode)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidBill(data, userId) {
-      return data.userId == userId
-        && data.billNumber is string && data.billNumber.size() >= 1 && data.billNumber.size() <= 80
-        && data.billDateMillis is number && data.billDateMillis >= 0
-        && isValidOptionalString(data, 'clientName', 120)
-        && isValidOptionalString(data, 'modelId', 128)
-        && isValidOptionalString(data, 'modelName', 120)
-        && data.unitSystem in ['package', 'piece']
-        && data.displayUnitSystem in ['package', 'piece']
-        && data.items is list && data.items.size() <= 300
-        && (data.items.size() == 0 || data.items[0] is map)
-        // Note: billTotal may be negative only when discounts exceed items; keep bounded.
-        && data.billTotal is number && data.billTotal >= -10000000 && data.billTotal <= 100000000
-        && isValidTimestamps(data);
+      return data.userId is string && data.userId == userId &&
+        data.billNumber is string && data.billNumber.size() >= 1 && data.billNumber.size() <= 80 &&
+        data.billDateMillis is number && data.billDateMillis >= 0 &&
+        data.clientName is string && data.clientName.size() <= 120 &&
+        data.modelId is string && data.modelId.size() <= 128 &&
+        data.modelName is string && data.modelName.size() <= 120 &&
+        isValidUnitSystem(data.unitSystem) &&
+        isValidUnitSystem(data.displayUnitSystem) &&
+        data.items is list && data.items.size() <= 300 &&
+        (data.items.size() == 0 || data.items[0] is map) &&
+        data.billTotal is number && data.billTotal >= 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidCustomer(data, userId) {
-      return data.userId == userId
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
-        && isValidOptionalString(data, 'phone', 40)
-        && isValidOptionalString(data, 'address', 200)
-        && isValidOptionalString(data, 'notes', 500)
-        && isValidOptionalString(data, 'defaultModelId', 128)
-        && isValidOptionalString(data, 'defaultModelName', 120)
-        && (!('defaultUnitSystem' in data) || data.defaultUnitSystem == null || data.defaultUnitSystem in ['', 'package', 'piece'])
-        && isValidTimestamps(data);
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.address is string && data.address.size() <= 200 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.defaultModelId is string && data.defaultModelId.size() <= 128 &&
+        data.defaultModelName is string && data.defaultModelName.size() <= 120 &&
+        isValidOptionalUnitSystem(data.defaultUnitSystem) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    function isValidSettings(data, userId) {
-      return data.userId == userId
-        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120
-        && isValidOptionalString(data, 'companyPhone', 40)
-        && isValidOptionalString(data, 'companyAddress', 200)
-        && isValidOptionalString(data, 'companyFooter', 240)
-        && isValidOptionalString(data, 'companyLogoBase64', 400000)
-        && data.pngQuality in ['standard', 'high', 'ultra']
-        && (!('modelThemes' in data) || data.modelThemes == null || (data.modelThemes is map && data.modelThemes.size() <= 20))
-        && isValidTimestamps(data);
+    function isValidCompanySettings(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+        data.companyPhone is string && data.companyPhone.size() <= 60 &&
+        data.companyAddress is string && data.companyAddress.size() <= 240 &&
+        data.companyFooter is string && data.companyFooter.size() <= 300 &&
+        (!('companyLogoBase64' in data) || (data.companyLogoBase64 is string && data.companyLogoBase64.size() <= 400000)) &&
+        isValidPngQuality(data.pngQuality) &&
+        (!('modelThemes' in data) || (data.modelThemes is map && data.modelThemes.size() <= 20)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRawInputMode(val) {
+      return val is string && (val == 'usd_formula' || val == 'direct_egp');
+    }
+
+    function isValidPctCalcMode(val) {
+      return val is string && (val == 'yield_loss' || val == 'markup');
+    }
+
+    function isValidMarginMode(val) {
+      return val is string && (val == 'fixed' || val == 'percent');
+    }
+
+    function isValidNonNegAmount(val) {
+      return val is number && val >= 0 && val <= 1000000;
+    }
+
+    function isValidPct(val) {
+      return val is number && val >= 0 && val < 100;
+    }
+
+    function isValidEffectivePoints(data) {
+      return !('effectivePoints' in data) ||
+        (data.effectivePoints is list &&
+          data.effectivePoints.size() <= 60 &&
+          (data.effectivePoints.size() == 0 || data.effectivePoints[0] is map));
     }
 
     function isValidFabricProfile(data, userId) {
-      return data.userId == userId
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
-        && data.rawInputMode in ['usd_formula', 'direct_egp']
-        && isValidOptionalNumber(data, 'yarnPriceUsd', 0, 100000)
-        && isValidOptionalNumber(data, 'weavingCostEgp', 0, 1000000)
-        && isValidOptionalNumber(data, 'directRawPriceEgp', 0, 1000000)
-        && isValidOptionalNumber(data, 'weightLossPercent', 0, 99)
-        && (!('lossCalcMode' in data) || data.lossCalcMode in ['yield_loss', 'markup'])
-        && isValidOptionalNumber(data, 'dyeingCostPerKg', 0, 1000000)
-        && isValidOptionalNumber(data, 'stageTwoPercent', 0, 99)
-        && isValidOptionalNumber(data, 'stageTwoFixedEgp', 0, 1000000)
-        && (!('stageTwoCalcMode' in data) || data.stageTwoCalcMode in ['yield_loss', 'markup'])
-        && data.defaultProfile is bool
-        && isValidEffectivePoints(data)
-        && isValidTimestamps(data);
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isValidRawInputMode(data.rawInputMode) &&
+        isValidNonNegAmount(data.yarnPriceUsd) &&
+        isValidNonNegAmount(data.weavingCostEgp) &&
+        isValidNonNegAmount(data.directRawPriceEgp) &&
+        isValidPct(data.weightLossPercent) &&
+        isValidPctCalcMode(data.lossCalcMode) &&
+        isValidNonNegAmount(data.dyeingCostPerKg) &&
+        isValidPct(data.stageTwoPercent) &&
+        isValidNonNegAmount(data.stageTwoFixedEgp) &&
+        isValidPctCalcMode(data.stageTwoCalcMode) &&
+        data.defaultProfile is bool &&
+        isValidEffectivePoints(data) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidSewingProfile(data, userId) {
-      return data.userId == userId
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
-        && isValidOptionalNumber(data, 'cuttingLossPercent', 0, 99)
-        && data.cuttingCalcMode in ['yield_loss', 'markup']
-        && isValidOptionalNumber(data, 'sewingCostPerKg', 0, 1000000)
-        && data.traderMarginMode in ['fixed', 'percent']
-        && isValidOptionalNumber(data, 'traderMarginValue', 0, 1000000)
-        && data.defaultProfile is bool
-        && isValidEffectivePoints(data)
-        && isValidTimestamps(data);
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isValidPct(data.cuttingLossPercent) &&
+        isValidPctCalcMode(data.cuttingCalcMode) &&
+        isValidNonNegAmount(data.sewingCostPerKg) &&
+        isValidMarginMode(data.traderMarginMode) &&
+        isValidNonNegAmount(data.traderMarginValue) &&
+        data.defaultProfile is bool &&
+        isValidEffectivePoints(data) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidCostingEntry(data, userId) {
-      return data.userId == userId
-        && isValidOptionalString(data, 'dayKey', 16)
-        && data.entryDateMillis is number && data.entryDateMillis >= 0
-        && data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 40
-        && data.usdRateUsed is number && data.usdRateUsed >= 0 && data.usdRateUsed <= 10000
-        && isValidOptionalString(data, 'fabricProfileId', 128)
-        && isValidOptionalString(data, 'fabricProfileName', 120)
-        && isValidOptionalString(data, 'sewingProfileId', 128)
-        && isValidOptionalString(data, 'sewingProfileName', 120)
-        && isValidOptionalNumber(data, 'rawFabricPrice', 0, 10000000)
-        && isValidOptionalNumber(data, 'afterDyeingStage1Price', 0, 10000000)
-        && isValidOptionalNumber(data, 'afterDyeingPrice', 0, 10000000)
-        && isValidOptionalNumber(data, 'afterCuttingPrice', 0, 10000000)
-        && isValidOptionalNumber(data, 'finishedGarmentPrice', 0, 10000000)
-        && isValidOptionalNumber(data, 'traderSellingPrice', 0, 10000000)
-        && isValidOptionalString(data, 'notes', 500)
-        && isValidTimestamps(data);
+      return data.userId is string && data.userId == userId &&
+        data.entryDateMillis is number && data.entryDateMillis >= 0 &&
+        data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 40 &&
+        isValidNonNegAmount(data.usdRateUsed) &&
+        data.fabricProfileId is string && data.fabricProfileId.size() <= 128 &&
+        data.fabricProfileName is string && data.fabricProfileName.size() <= 120 &&
+        data.sewingProfileId is string && data.sewingProfileId.size() <= 128 &&
+        data.sewingProfileName is string && data.sewingProfileName.size() <= 120 &&
+        isValidNonNegAmount(data.rawFabricPrice) &&
+        isValidNonNegAmount(data.afterDyeingStage1Price) &&
+        isValidNonNegAmount(data.afterDyeingPrice) &&
+        isValidNonNegAmount(data.afterCuttingPrice) &&
+        isValidNonNegAmount(data.finishedGarmentPrice) &&
+        isValidNonNegAmount(data.traderSellingPrice) &&
+        data.notes is string && data.notes.size() <= 300 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     match /users/{userId}/pricingModels/{modelId} {
       allow list: if isOwner(userId);
-      allow get, delete: if isOwner(userId) && isValidId(modelId);
-      allow create: if isOwner(userId) && isValidId(modelId)
-        && incoming().keys().hasAll(['userId', 'pricingModelName', 'unitSystem', 'sizes', 'categories', 'archived', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['userId', 'pricingModelName', 'unitSystem', 'sizes', 'categories', 'archived', 'exportTag', 'exportName', 'exportDateLabel', 'exportFontSize', 'exportHeaderMode', 'createdAt', 'updatedAt'])
-        && isValidPricingModel(incoming(), userId);
-      allow update: if isOwner(userId) && isValidId(modelId)
-        && isValidPricingModel(incoming(), userId)
-        && incoming().userId == existing().userId
-        && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['pricingModelName', 'unitSystem', 'sizes', 'categories', 'archived', 'exportTag', 'exportName', 'exportDateLabel', 'exportFontSize', 'exportHeaderMode', 'updatedAt']);
+      allow get: if isOwner(userId) && isValidId(modelId);
+      allow create: if isOwner(userId) &&
+        isValidId(modelId) &&
+        incoming().keys().hasAll(['userId', 'pricingModelName', 'unitSystem', 'sizes', 'categories', 'archived', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'pricingModelName', 'unitSystem', 'sizes', 'categories', 'archived', 'exportTag', 'exportName', 'exportDateLabel', 'exportFontSize', 'exportHeaderMode', 'createdAt', 'updatedAt']) &&
+        isValidPricingModel(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(modelId) &&
+        isValidPricingModel(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pricingModelName', 'unitSystem', 'sizes', 'categories', 'archived', 'exportTag', 'exportName', 'exportDateLabel', 'exportFontSize', 'exportHeaderMode', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(modelId);
     }
 
     match /users/{userId}/bills/{billId} {
       allow list: if isOwner(userId);
-      allow get, delete: if isOwner(userId) && isValidId(billId);
-      allow create: if isOwner(userId) && isValidId(billId)
-        && incoming().keys().hasAll(['userId', 'billNumber', 'billDateMillis', 'unitSystem', 'displayUnitSystem', 'items', 'billTotal', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['userId', 'billNumber', 'billDateMillis', 'clientName', 'modelId', 'modelName', 'unitSystem', 'displayUnitSystem', 'items', 'billTotal', 'createdAt', 'updatedAt'])
-        && isValidBill(incoming(), userId);
-      allow update: if isOwner(userId) && isValidId(billId)
-        && isValidBill(incoming(), userId)
-        && incoming().userId == existing().userId
-        && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['billNumber', 'billDateMillis', 'clientName', 'modelId', 'modelName', 'unitSystem', 'displayUnitSystem', 'items', 'billTotal', 'updatedAt']);
+      allow get: if isOwner(userId) && isValidId(billId);
+      allow create: if isOwner(userId) &&
+        isValidId(billId) &&
+        incoming().keys().hasAll(['userId', 'billNumber', 'billDateMillis', 'clientName', 'modelId', 'modelName', 'unitSystem', 'displayUnitSystem', 'items', 'billTotal', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'billNumber', 'billDateMillis', 'clientName', 'modelId', 'modelName', 'unitSystem', 'displayUnitSystem', 'items', 'billTotal', 'createdAt', 'updatedAt']) &&
+        isValidBill(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(billId) &&
+        isValidBill(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['billNumber', 'billDateMillis', 'clientName', 'modelId', 'modelName', 'unitSystem', 'displayUnitSystem', 'items', 'billTotal', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(billId);
     }
 
     match /users/{userId}/customers/{customerId} {
       allow list: if isOwner(userId);
-      allow get, delete: if isOwner(userId) && isValidId(customerId);
-      allow create: if isOwner(userId) && isValidId(customerId)
-        && incoming().keys().hasAll(['userId', 'name', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['userId', 'name', 'phone', 'address', 'notes', 'defaultModelId', 'defaultModelName', 'defaultUnitSystem', 'createdAt', 'updatedAt'])
-        && isValidCustomer(incoming(), userId);
-      allow update: if isOwner(userId) && isValidId(customerId)
-        && isValidCustomer(incoming(), userId)
-        && incoming().userId == existing().userId
-        && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'notes', 'defaultModelId', 'defaultModelName', 'defaultUnitSystem', 'updatedAt']);
+      allow get: if isOwner(userId) && isValidId(customerId);
+      allow create: if isOwner(userId) &&
+        isValidId(customerId) &&
+        incoming().keys().hasAll(['userId', 'name', 'phone', 'address', 'notes', 'defaultModelId', 'defaultModelName', 'defaultUnitSystem', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'name', 'phone', 'address', 'notes', 'defaultModelId', 'defaultModelName', 'defaultUnitSystem', 'createdAt', 'updatedAt']) &&
+        isValidCustomer(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(customerId) &&
+        isValidCustomer(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'notes', 'defaultModelId', 'defaultModelName', 'defaultUnitSystem', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(customerId);
     }
 
     match /users/{userId}/settings/{settingsId} {
       allow list: if isOwner(userId);
-      allow get, delete: if isOwner(userId) && isValidId(settingsId);
-      allow create: if isOwner(userId) && isValidId(settingsId)
-        && incoming().keys().hasAll(['userId', 'companyName', 'pngQuality', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['userId', 'companyName', 'companyPhone', 'companyAddress', 'companyFooter', 'companyLogoBase64', 'pngQuality', 'modelThemes', 'createdAt', 'updatedAt'])
-        && isValidSettings(incoming(), userId);
-      allow update: if isOwner(userId) && isValidId(settingsId)
-        && isValidSettings(incoming(), userId)
-        && incoming().userId == existing().userId
-        && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'companyPhone', 'companyAddress', 'companyFooter', 'companyLogoBase64', 'pngQuality', 'modelThemes', 'updatedAt']);
+      allow get: if isOwner(userId) && isValidId(settingsId);
+      allow create: if isOwner(userId) &&
+        isValidId(settingsId) &&
+        incoming().keys().hasAll(['userId', 'companyName', 'companyPhone', 'companyAddress', 'companyFooter', 'pngQuality', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'companyName', 'companyPhone', 'companyAddress', 'companyFooter', 'companyLogoBase64', 'pngQuality', 'modelThemes', 'createdAt', 'updatedAt']) &&
+        isValidCompanySettings(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(settingsId) &&
+        isValidCompanySettings(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'companyPhone', 'companyAddress', 'companyFooter', 'companyLogoBase64', 'pngQuality', 'modelThemes', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(settingsId);
     }
 
     match /users/{userId}/fabricProfiles/{profileId} {
       allow list: if isOwner(userId);
-      allow get, delete: if isOwner(userId) && isValidId(profileId);
-      allow create: if isOwner(userId) && isValidId(profileId)
-        && incoming().keys().hasAll(['userId', 'name', 'rawInputMode', 'defaultProfile', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['userId', 'name', 'rawInputMode', 'yarnPriceUsd', 'weavingCostEgp', 'directRawPriceEgp', 'weightLossPercent', 'lossCalcMode', 'dyeingCostPerKg', 'stageTwoPercent', 'stageTwoFixedEgp', 'stageTwoCalcMode', 'defaultProfile', 'effectivePoints', 'createdAt', 'updatedAt'])
-        && isValidFabricProfile(incoming(), userId);
-      allow update: if isOwner(userId) && isValidId(profileId)
-        && isValidFabricProfile(incoming(), userId)
-        && incoming().userId == existing().userId
-        && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'rawInputMode', 'yarnPriceUsd', 'weavingCostEgp', 'directRawPriceEgp', 'weightLossPercent', 'lossCalcMode', 'dyeingCostPerKg', 'stageTwoPercent', 'stageTwoFixedEgp', 'stageTwoCalcMode', 'defaultProfile', 'effectivePoints', 'updatedAt']);
+      allow get: if isOwner(userId) && isValidId(profileId);
+      allow create: if isOwner(userId) &&
+        isValidId(profileId) &&
+        incoming().keys().hasAll(['userId', 'name', 'rawInputMode', 'yarnPriceUsd', 'weavingCostEgp', 'directRawPriceEgp', 'weightLossPercent', 'lossCalcMode', 'dyeingCostPerKg', 'stageTwoPercent', 'stageTwoFixedEgp', 'stageTwoCalcMode', 'defaultProfile', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'name', 'rawInputMode', 'yarnPriceUsd', 'weavingCostEgp', 'directRawPriceEgp', 'weightLossPercent', 'lossCalcMode', 'dyeingCostPerKg', 'stageTwoPercent', 'stageTwoFixedEgp', 'stageTwoCalcMode', 'defaultProfile', 'effectivePoints', 'createdAt', 'updatedAt']) &&
+        isValidFabricProfile(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(profileId) &&
+        isValidFabricProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'rawInputMode', 'yarnPriceUsd', 'weavingCostEgp', 'directRawPriceEgp', 'weightLossPercent', 'lossCalcMode', 'dyeingCostPerKg', 'stageTwoPercent', 'stageTwoFixedEgp', 'stageTwoCalcMode', 'defaultProfile', 'effectivePoints', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(profileId);
     }
 
     match /users/{userId}/sewingProfiles/{profileId} {
       allow list: if isOwner(userId);
-      allow get, delete: if isOwner(userId) && isValidId(profileId);
-      allow create: if isOwner(userId) && isValidId(profileId)
-        && incoming().keys().hasAll(['userId', 'name', 'cuttingCalcMode', 'traderMarginMode', 'defaultProfile', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['userId', 'name', 'cuttingLossPercent', 'cuttingCalcMode', 'sewingCostPerKg', 'traderMarginMode', 'traderMarginValue', 'defaultProfile', 'effectivePoints', 'createdAt', 'updatedAt'])
-        && isValidSewingProfile(incoming(), userId);
-      allow update: if isOwner(userId) && isValidId(profileId)
-        && isValidSewingProfile(incoming(), userId)
-        && incoming().userId == existing().userId
-        && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'cuttingLossPercent', 'cuttingCalcMode', 'sewingCostPerKg', 'traderMarginMode', 'traderMarginValue', 'defaultProfile', 'effectivePoints', 'updatedAt']);
+      allow get: if isOwner(userId) && isValidId(profileId);
+      allow create: if isOwner(userId) &&
+        isValidId(profileId) &&
+        incoming().keys().hasAll(['userId', 'name', 'cuttingLossPercent', 'cuttingCalcMode', 'sewingCostPerKg', 'traderMarginMode', 'traderMarginValue', 'defaultProfile', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'name', 'cuttingLossPercent', 'cuttingCalcMode', 'sewingCostPerKg', 'traderMarginMode', 'traderMarginValue', 'defaultProfile', 'effectivePoints', 'createdAt', 'updatedAt']) &&
+        isValidSewingProfile(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(profileId) &&
+        isValidSewingProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'cuttingLossPercent', 'cuttingCalcMode', 'sewingCostPerKg', 'traderMarginMode', 'traderMarginValue', 'defaultProfile', 'effectivePoints', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(profileId);
     }
 
     match /users/{userId}/costingEntries/{entryId} {
       allow list: if isOwner(userId);
-      allow get, delete: if isOwner(userId) && isValidId(entryId);
-      allow create: if isOwner(userId) && isValidId(entryId)
-        && incoming().keys().hasAll(['userId', 'entryDateMillis', 'dateLabel', 'usdRateUsed', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['userId', 'dayKey', 'entryDateMillis', 'dateLabel', 'usdRateUsed', 'fabricProfileId', 'fabricProfileName', 'sewingProfileId', 'sewingProfileName', 'rawFabricPrice', 'afterDyeingStage1Price', 'afterDyeingPrice', 'afterCuttingPrice', 'finishedGarmentPrice', 'traderSellingPrice', 'notes', 'createdAt', 'updatedAt'])
-        && isValidCostingEntry(incoming(), userId);
-      allow update: if isOwner(userId) && isValidId(entryId)
-        && isValidCostingEntry(incoming(), userId)
-        && incoming().userId == existing().userId
-        && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['dayKey', 'entryDateMillis', 'dateLabel', 'usdRateUsed', 'fabricProfileId', 'fabricProfileName', 'sewingProfileId', 'sewingProfileName', 'rawFabricPrice', 'afterDyeingStage1Price', 'afterDyeingPrice', 'afterCuttingPrice', 'finishedGarmentPrice', 'traderSellingPrice', 'notes', 'updatedAt']);
+      allow get: if isOwner(userId) && isValidId(entryId);
+      allow create: if isOwner(userId) &&
+        isValidId(entryId) &&
+        incoming().keys().hasAll(['userId', 'entryDateMillis', 'dateLabel', 'usdRateUsed', 'fabricProfileId', 'fabricProfileName', 'sewingProfileId', 'sewingProfileName', 'rawFabricPrice', 'afterDyeingStage1Price', 'afterDyeingPrice', 'afterCuttingPrice', 'finishedGarmentPrice', 'traderSellingPrice', 'notes', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'entryDateMillis', 'dateLabel', 'usdRateUsed', 'fabricProfileId', 'fabricProfileName', 'sewingProfileId', 'sewingProfileName', 'rawFabricPrice', 'afterDyeingStage1Price', 'afterDyeingPrice', 'afterCuttingPrice', 'finishedGarmentPrice', 'traderSellingPrice', 'notes', 'createdAt', 'updatedAt']) &&
+        isValidCostingEntry(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(entryId) &&
+        isValidCostingEntry(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['entryDateMillis', 'dateLabel', 'usdRateUsed', 'fabricProfileId', 'fabricProfileName', 'sewingProfileId', 'sewingProfileName', 'rawFabricPrice', 'afterDyeingStage1Price', 'afterDyeingPrice', 'afterCuttingPrice', 'finishedGarmentPrice', 'traderSellingPrice', 'notes', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(entryId);
     }
   }
 }
