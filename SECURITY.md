@@ -182,11 +182,11 @@ These are architectural constraints of a client-side application with optional s
 
 2. **Lazy-loaded CDN scripts (`html2canvas` SRI & CDN trust)** — `html2pdf.js` and `SheetJS` include SRI hashes, whereas `html2canvas.min.js` currently loads via CSP-allowlisted `cdnjs.cloudflare.com` without an `integrity` hash. Access tokens live strictly in memory, limiting `localStorage` exposure if a CDN were compromised.
 
-3. **Drive file ID in `localStorage`** — `wg_drive_id` is stored so session restore avoids an extra Drive search API call. The ID cannot be used without a valid OAuth access token.
+3. **Legacy Drive file reference & Firebase public config** — `wg_drive_id` is used only when invoking optional manual Drive JSON backups. Firebase web config served from `/api/firebase-config` contains only public client identifiers protected by Google Cloud referrer restrictions and `firestore.rules`.
 
-4. **No server-side validation** — All business validation runs client-side. This aligns with the single-admin, user-owned Google Drive persistence model.
+4. **Security Rules enforcement** — All Firestore reads/writes are enforced server-side by `firestore.rules` (`isOwner(userId)` + strict schema/type/size checks) alongside client-side business validation.
 
-5. **HTTP security headers on static hosts** — Headers that cannot be enforced via `<meta>` tags (such as `X-Frame-Options: DENY` or `Strict-Transport-Security`) must be configured at the reverse proxy or hosting layer when deploying outside GitHub Pages.
+5. **HTTP security headers on static hosts** — Headers that cannot be enforced via `<meta>` tags (such as `X-Frame-Options: DENY` or `Strict-Transport-Security`) must be configured at the reverse proxy or hosting layer when deploying outside the bundled server.
 
 ---
 
@@ -200,9 +200,13 @@ These are architectural constraints of a client-side application with optional s
   - `/api/firebase-config` in `server.js` serves only non-secret public Firebase Web identifiers with `Cache-Control: no-store` and `.env.example` stays secret-free.
   - Google Drive OAuth access tokens (`drive.file` for one-way JSON backup only) are never persisted to `localStorage` and are revoked on sign-out.
 
-### 2. Content Security Policy Update for Firebase ESM (`index.html`)
+### 2. Content Security Policy Update & Popup Sign-In Hardening (`index.html`, `assets/js/wg-firebase.js`)
 - **Fix:** Updated CSP `script-src`, `connect-src`, and `frame-src` to permit `https://www.gstatic.com`, `https://firestore.googleapis.com`, `wss://firestore.googleapis.com`, `https://identitytoolkit.googleapis.com`, `https://securetoken.googleapis.com`, `https://firebaseinstallations.googleapis.com`, and `https://white-gold-494421.firebaseapp.com` (`https://*.firebaseapp.com`) so Firebase Auth popup and Firestore real-time streams execute cleanly without CSP blocks.
-- Added graceful readiness waiting (`waitForWGFirebase`) and load-error surfacing in `signInWithGoogle()`.
+- Added graceful readiness waiting (`waitForWGFirebase`), synchronous `signInWithPopup` invocation to preserve browser user activation, `_authPopupInFlight` duplicate-popup deduplication, and non-error handling for `auth/popup-closed-by-user`, `auth/cancelled-popup-request`, and `auth/popup-blocked`.
+
+### 3. Gesture-Safe PDF Export & RTL BiDi Numeric Isolation (`deliverPdfExport`, `bill-ltr`)
+- **PDF Share Hardening:** Added `deliverPdfExport()` with a synchronous cached-PDF fast path in `shareBill()`, `NotAllowedError` gesture detection (downloads the `.pdf` automatically and displays safe `textContent`-constructed `#wg-share-retry-bar` instead of failing noisily), and immediate `URL.revokeObjectURL()` cleanup.
+- **BiDi Display Integrity:** Wrapped invoice item prices, quantities, discounts, and totals in isolated LTR spans (`.bill-ltr`, `.wg-ltr`, `UiFormatters.isolateLtr`) and guarded `-0` formatting so negative discounts never visually flip signs (`-250` vs `250-`) inside Arabic RTL tables.
 
 ---
 

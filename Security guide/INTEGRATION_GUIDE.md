@@ -1,5 +1,7 @@
 # How to Secure Your Billing App - Integration Guide
 
+> **Current Architecture Note:** The live app now integrates Firebase Auth + Cloud Firestore (`assets/js/wg-firebase.js`, `/firestore.rules`), precompiled Tailwind CSS, and gesture-safe export helpers documented in [`/SECURITY.md`](../SECURITY.md). Use this guide only as historical reference.
+
 ## Step 1: Add Security Headers to HTML
 
 Add these meta tags in the `<head>` section, right after the basic meta tags:

@@ -19,10 +19,12 @@
 - Add a managed Customers list (not auto-deriving names solely from past invoices).
 - Typing a new customer name during invoice creation auto-saves that customer to the managed list.
 - Customers list has its own screen for add/edit/delete management, in addition to invoice-time selection.
-- Customers data uses the same storage path as invoices: Google Drive (single JSON file) when signed in; localStorage fallback otherwise (device-local, not synced).
-- User reviewed and approved the Customers feature implementation ("commit changes"); work is captured in the latest project snapshot.
+- Primary cloud persistence uses **Firebase Authentication** + **Cloud Firestore** (project `white-gold-494421`, database `ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`) matching the Android app's schema and `firestore.rules`, with multi-tab IndexedDB offline persistence.
+- Google Drive (`drive.file` scope) is kept strictly as an optional one-way JSON backup upload.
+- Numbers, negative discount amounts, and model keys inside RTL Arabic screens use isolated LTR spans (`dir="ltr"`, `unicode-bidi: isolate`) so minus signs always appear on the left (`-250`).
+- PDF and PNG shares use gesture-safe delivery helpers (`deliverPdfExport` / `deliverPngExport`) with automatic download + one-tap `#wg-share-retry-bar` retry.
 
-## Open questions & assumptions
+## Status notes
 
-- Assumption: storing customers inside the existing Drive-synced JSON data file is acceptable (not yet explicitly confirmed by user).
-- Unconfirmed: whether offline/local-only customers should merge into Drive data on first sync, and how duplicates/name collisions should be handled.
+- Customer defaults, multi-model bill items (`mid`/`mn`), fabric/sewing costing calculators, and real-time Android/Web Firestore sync are implemented and aligned with `firestore.rules`.
+- Google Sign-In preserves the click user gesture by calling `signInWithPopup` synchronously when initialized, deduplicates concurrent popup requests (`_authPopupInFlight`), and treats `auth/popup-closed-by-user` / `auth/cancelled-popup-request` as benign cancellation feedback without console errors.

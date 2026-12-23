@@ -248,9 +248,9 @@
                                     <tbody>
                                         ${bill.items.map((item, index) => `
                                             <tr class="${index % 2 === 0 ? 'bill-row-even' : 'bill-row-odd'}">
-                                                <td class="text-center font-bold" style="color: ${config.accent_color}; font-variant-numeric: tabular-nums;">${formatBillNumber(item.total)}</td>
-                                                <td class="text-center font-bold" style="font-variant-numeric: tabular-nums;">${formatBillNumber(item.quantity)}</td>
-                                                <td class="text-center font-bold" style="font-variant-numeric: tabular-nums;">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</td>
+                                                <td class="text-center font-bold" style="color: ${config.accent_color}; font-variant-numeric: tabular-nums;"><span dir="ltr" class="bill-ltr">${formatBillNumber(item.total)}</span></td>
+                                                <td class="text-center font-bold" style="font-variant-numeric: tabular-nums;"><span dir="ltr" class="bill-ltr">${formatBillNumber(item.quantity)}</span></td>
+                                                <td class="text-center font-bold" style="font-variant-numeric: tabular-nums;"><span dir="ltr" class="bill-ltr">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</span></td>
                                                 <td class="text-center">
                                                     <span class="inline-block px-1 rounded-md text-base font-bold" style="color: ${config.primary_color};">${escapeHtml(item.category)}</span>
                                                 </td>
@@ -267,7 +267,7 @@
                                         <h3 class="bill-total-label">الإجمالي الكلي</h3>
                                     </div>
                                     <div class="bill-total-amount-group relative z-10">
-                                        <p class="bill-total-value">${formatBillNumber(bill.billTotal)}</p>
+                                        <p class="bill-total-value"><span dir="ltr" class="bill-ltr">${formatBillNumber(bill.billTotal)}</span></p>
                                         <p class="bill-total-currency">جنيه مصري</p>
                                     </div>
                                 </div>

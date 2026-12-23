@@ -75,13 +75,15 @@
         formatCurrency(value) {
             const n = Number(value);
             if (!Number.isFinite(n)) return '0.00 ج.م';
-            const formatted = n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            return `${formatted} ج.م`;
+            const safe = Object.is(n, -0) ? 0 : n;
+            const formatted = safe.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            return `${this.isolateLtr(formatted)} ج.م`;
         },
         formatNumber2(value) {
             const n = Number(value);
             if (!Number.isFinite(n)) return '—';
-            return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const safe = Object.is(n, -0) ? 0 : n;
+            return this.isolateLtr(safe.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
         },
         formatRate2(value) {
             const n = Number(value);

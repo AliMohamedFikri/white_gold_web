@@ -107,9 +107,9 @@
                                 <tbody>
                                     ${bill.items.map((item, index) => `
                                         <tr class="border-b" style="background: ${index % 2 === 0 ? '#ffffff' : '#eef2ff'};">
-                                            <td class="py-2 px-2 text-center font-semibold" style="vertical-align:middle; font-variant-numeric:tabular-nums;">${formatBillNumber(item.total)}</td>
-                                            <td class="py-2 px-2 text-center" style="vertical-align:middle; font-variant-numeric:tabular-nums;">${formatBillNumber(item.quantity)}</td>
-                                            <td class="py-2 px-2 text-center" style="vertical-align:middle; font-variant-numeric:tabular-nums;">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</td>
+                                            <td class="py-2 px-2 text-center font-semibold" style="vertical-align:middle; font-variant-numeric:tabular-nums;"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(item.total)}</span></td>
+                                            <td class="py-2 px-2 text-center" style="vertical-align:middle; font-variant-numeric:tabular-nums;"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(item.quantity)}</span></td>
+                                            <td class="py-2 px-2 text-center" style="vertical-align:middle; font-variant-numeric:tabular-nums;"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</span></td>
                                             <td class="py-2 px-2 text-center" style="vertical-align:middle;">${escapeHtml(item.category)}</td>
                                             <td class="py-2 px-2 text-center" style="vertical-align:middle;">${formatSizeBadge(item.size)}</td>
                                         </tr>
@@ -121,7 +121,7 @@
                         <div class="border-t-2 pt-6" style="border-color: ${config.primary_color};">
                             <div class="flex justify-between items-center">
                                 <span class="text-xl md:text-2xl font-bold">الإجمالي الكلي</span>
-                                <span class="text-3xl md:text-4xl font-bold" style="color: ${config.accent_color};">${formatBillNumber(bill.billTotal)} جنية</span>
+                                <span class="text-3xl md:text-4xl font-bold" style="color: ${config.accent_color};"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(bill.billTotal)}</span> جنية</span>
                             </div>
                         </div>
                     </div>

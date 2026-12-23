@@ -196,3 +196,21 @@ Never hardcode white modal panels, slate text, or pale green inline gradients—
 5. **Cross-Client Sync**: Save a multi-model bill on Web → open on Android (and vice versa) → verify sections and prices match identically.
 6. **Customer Model Filter**: Open a customer who has a multi-model bill → confirm **both** model cards increment their bill count → tap **`عرض الفواتير (N)`** → verify smooth scroll to the filtered table, active reset chip, and `متعدد (N)` badges on multi-model rows.
 7. **Theme Audit**: Toggle Dark ↔ Light mode while inspecting Advanced Price Update, Bulk Update, and Excel Import modals → verify zero white-on-white text, zero dark-inputs-inside-white-cards, readable helper notes, and aligned step badges.
+
+---
+
+## 7. Cloud Firestore Direct Sync, BiDi Negative Discounts & Share Reliability
+
+### Cloud Firestore Schema & Rules Parity
+- **Project / Database:** `white-gold-494421` using named Firestore database `ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`.
+- **Owner-Scoped Collections (`/users/{uid}/...`):** `pricingModels`, `bills`, `customers`, `settings`, `fabricProfiles`, `sewingProfiles`, `costingEntries`.
+- **Rules Invariants:** Web payloads normalize to match `firestore.rules` strictly (`exportFontSize` as string, integer `sizes`, `billTotal >= 0`, bounded strings/lists, no unallowlisted keys on `costingEntries`, server/clamped `createdAt`/`updatedAt <= request.time`).
+
+### Negative Sign & BiDi Isolation in Arabic RTL Bills
+- **Problem:** In RTL (`dir="rtl"`), negative discount prices/totals (e.g., `-250`) rendered visually as `250-` because `-` acted as a neutral BiDi character.
+- **Fix (Parity Note):** Always render invoice numbers, prices, quantities, discounts, and totals inside an isolated LTR span (`dir="ltr"` + `unicode-bidi: isolate` / Compose `LayoutDirection.Ltr`) and normalize `-0` to `0`.
+
+### Gesture-Safe PDF & PNG Delivery (Web)
+- `shareBill()` checks cached `appState.currentBillPdfBlob` synchronously before yielding to async PDF generation and routes through `deliverPdfExport()`, matching `deliverPngExport()`.
+- If delayed async export hits `NotAllowedError`, the file downloads automatically and `#wg-share-retry-bar` offers one-tap **"مشاركة الآن"** inside a fresh click gesture without logging uncaught share errors.
+

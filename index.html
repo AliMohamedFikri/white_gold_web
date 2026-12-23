@@ -2133,6 +2133,108 @@
             return { status: 'downloaded' };
         }
 
+        /* Unified PDF delivery: gesture-safe Share + Download + one-tap retry bar (no NotAllowedError noise) */
+        async function deliverPdfExport({ blob, filename, shareTitle, shareText }) {
+            dismissShareRetryBar();
+            if (!blob || blob.size === 0) {
+                showToast('فشل إنشاء ملف PDF', 'error');
+                return { status: 'error' };
+            }
+
+            const file = new File([blob], filename, { type: 'application/pdf' });
+            const hasShareApi = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+            let canShareFiles = false;
+            if (hasShareApi && typeof navigator.canShare === 'function') {
+                try {
+                    canShareFiles = !!navigator.canShare({ files: [file] });
+                } catch (_) {
+                    canShareFiles = false;
+                }
+            }
+
+            if (canShareFiles) {
+                const pendingData = {
+                    mode: 'files',
+                    file,
+                    blob,
+                    filename,
+                    shareTitle: shareTitle || filename,
+                    shareText: shareText || '',
+                    successMsg: 'تم فتح نافذة المشاركة'
+                };
+                try {
+                    const sharePromise = navigator.share({ files: [file], title: pendingData.shareTitle });
+                    const timeoutPromise = new Promise((_, reject) =>
+                        setTimeout(() => reject(new Error('Share timed out')), PNG_SHARE_TIMEOUT_MS)
+                    );
+                    await Promise.race([sharePromise, timeoutPromise]);
+                    window._pendingPngShare = null;
+                    showToast('تم فتح نافذة المشاركة', 'success');
+                    return { status: 'shared' };
+                } catch (err) {
+                    if (err?.name === 'AbortError') {
+                        window._pendingPngShare = null;
+                        return { status: 'aborted' };
+                    }
+                    triggerBlobDownload(blob, filename);
+                    if (isUserGestureShareError(err)) {
+                        window._pendingPngShare = pendingData;
+                        showShareRetryBar('تم تنزيل الفاتورة PDF — اضغط للمشاركة الآن');
+                        return { status: 'gesture_blocked' };
+                    }
+                    if (err?.message === 'Share timed out') {
+                        window._pendingPngShare = null;
+                        showToast('انتهت مهلة المشاركة، تم تنزيل الفاتورة PDF', 'info');
+                        return { status: 'timeout' };
+                    }
+                    window._pendingPngShare = null;
+                    showToast('تم التنزيل (تعذرت مشاركة الملف مباشرة)', 'info');
+                    return { status: 'downloaded_fallback' };
+                }
+            }
+
+            if (hasShareApi) {
+                const pendingTextData = {
+                    mode: 'text',
+                    file: null,
+                    blob,
+                    filename,
+                    shareTitle: shareTitle || filename,
+                    shareText: shareText || filename,
+                    successMsg: 'تمت مشاركة بيانات الفاتورة'
+                };
+                try {
+                    const sharePromise = navigator.share({ title: pendingTextData.shareTitle, text: pendingTextData.shareText });
+                    const timeoutPromise = new Promise((_, reject) =>
+                        setTimeout(() => reject(new Error('Share timed out')), PNG_SHARE_TIMEOUT_MS)
+                    );
+                    await Promise.race([sharePromise, timeoutPromise]);
+                    window._pendingPngShare = null;
+                    showToast('تمت مشاركة النص (مشاركة الملفات غير مدعومة)', 'info');
+                    return { status: 'text_shared' };
+                } catch (err) {
+                    if (err?.name === 'AbortError') {
+                        window._pendingPngShare = null;
+                        return { status: 'aborted' };
+                    }
+                    triggerBlobDownload(blob, filename);
+                    if (isUserGestureShareError(err)) {
+                        window._pendingPngShare = pendingTextData;
+                        showShareRetryBar('تم تنزيل الفاتورة PDF — اضغط للمشاركة الآن');
+                        return { status: 'gesture_blocked' };
+                    }
+                    window._pendingPngShare = null;
+                    showToast('تم تنزيل الفاتورة PDF', 'success');
+                    return { status: 'downloaded_fallback' };
+                }
+            }
+
+            window._pendingPngShare = null;
+            triggerBlobDownload(blob, filename);
+            showToast('تم التنزيل (مشاركة الملفات غير مدعومة على هذا الجهاز)', 'success');
+            return { status: 'downloaded' };
+        }
+
         /* Helper: download and share a canvas blob */
         async function downloadOrShareCanvas(canvas, filename, successMsg) {
             const blob = await new Promise((resolve, reject) => {
@@ -3534,7 +3636,9 @@
             if (unitSystem !== 'piece') return formatBillNumber(value);
             const number = Number(value);
             if (!Number.isFinite(number)) return '';
-            return (Math.round(number * 10) / 10).toFixed(1).replace(/\.?0+$/, '');
+            const rounded = Math.round(number * 10) / 10;
+            const safe = Object.is(rounded, -0) ? 0 : rounded;
+            return safe.toFixed(1).replace(/\.?0+$/, '');
         }
 
         function convertModelUnitPrice(price, model, invoiceUnitSystem) {
@@ -5637,64 +5741,66 @@
         }
 
         async function shareBill() {
-            console.log('[shareBill] started');
             if (!appState.currentBill) { showToast('لا توجد فاتورة نشطة', 'error'); return; }
-            const filename = `invoice_${appState.currentBill.billNumber}.pdf`;
+            const bill = appState.currentBill;
+            const filename = `invoice_${bill.billNumber}.pdf`;
+            const shareTitle = 'فاتورة الذهب الأبيض';
+            const shareText = `فاتورة رقم ${bill.billNumber} - الإجمالي: ${Number(bill.billTotal || 0).toFixed(2)} جنيه`;
+
+            // Fast path: cached PDF blob is ready — invoke deliverPdfExport synchronously inside click gesture
+            if (appState.currentBillPdfBlob && appState.currentBillPdfBlob.size > 0) {
+                await deliverPdfExport({
+                    blob: appState.currentBillPdfBlob,
+                    filename,
+                    shareTitle,
+                    shareText
+                });
+                return;
+            }
+
             const opt = buildBillPdfOptions(filename);
             setLoading('sharing', true);
             await new Promise(r => requestAnimationFrame(r));
             const { container, element } = getBillPdfElements();
-            if (!container || !element) { setLoading('sharing', false); showToast('تعذر العثور على محتوى الفاتورة للتصدير', 'error'); return; }
+            if (!container || !element) {
+                setLoading('sharing', false);
+                showToast('تعذر العثور على محتوى الفاتورة للتصدير', 'error');
+                return;
+            }
             try {
-                let pdfBlob = appState.currentBillPdfBlob;
+                const pdfBlob = await runHtml2PdfWithFallback(element, opt, 'blob');
                 if (!pdfBlob || pdfBlob.size === 0) {
-                    appState.currentBillPdfBlob = null;
-                    pdfBlob = await runHtml2PdfWithFallback(element, opt, 'blob');
-                    if (pdfBlob && pdfBlob.size > 0) appState.currentBillPdfBlob = pdfBlob;
-                }
-                if (!pdfBlob || pdfBlob.size === 0) { showToast('فشل إنشاء ملف PDF', 'error'); return; }
-                const file = new File([pdfBlob], filename, { type: 'application/pdf' });
-                const canShareFiles = navigator.share && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
-                if (canShareFiles) {
-                    try {
-                        await navigator.share({ files: [file], title: 'فاتورة الذهب الأبيض' });
-                        showToast('تم فتح نافذة المشاركة', 'success');
-                    } catch (shareErr) {
-                        if (shareErr.name === 'AbortError') return;
-                        throw shareErr;
-                    }
-                } else if (navigator.share) {
-                    try {
-                        await navigator.share({ title: 'فاتورة الذهب الأبيض', text: `فاتورة رقم ${appState.currentBill.billNumber} - الإجمالي: ${appState.currentBill.billTotal.toFixed(2)} جنيه` });
-                        showToast('تمت مشاركة النص (مشاركة الملفات غير مدعومة)', 'info');
-                    } catch (textShareErr) { if (textShareErr.name === 'AbortError') return; throw textShareErr; }
-                } else {
-                    const url = URL.createObjectURL(pdfBlob);
-                    const a = document.createElement('a');
-                    a.href = url; a.download = filename;
-                    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                    showToast('تم التنزيل (مشاركة الملفات غير مدعومة على هذا الجهاز)', 'success');
-                }
-            } catch (error) {
-                console.error('[shareBill] outer catch:', error.name, error.message);
-                if (error.name === 'AbortError') return;
-                const msg = String(error.message || '');
-                if (error.name === 'NotAllowedError' || msg.includes('user gesture') || msg.includes('Must be handling') || msg.includes('NotAllowedError')) {
-                    showToast('جاري التنزيل بدلاً من المشاركة (انتهت صلاحية الإجراء)', 'info');
-                    try {
-                        let fbBlob = appState.currentBillPdfBlob;
-                        if (!fbBlob || fbBlob.size === 0) fbBlob = await runHtml2PdfWithFallback(element, opt, 'blob');
-                        if (fbBlob && fbBlob.size > 0) {
-                            const url = URL.createObjectURL(fbBlob);
-                            const a = document.createElement('a'); a.href = url; a.download = filename;
-                            document.body.appendChild(a); a.click(); document.body.removeChild(a);
-                            URL.revokeObjectURL(url);
-                        }
-                    } catch (e2) { console.error('Fallback download error:', e2); }
+                    showToast('فشل إنشاء ملف PDF', 'error');
                     return;
                 }
-                showToast('حدث خطأ أثناء المشاركة: ' + msg, 'error');
+                appState.currentBillPdfBlob = pdfBlob;
+                await deliverPdfExport({
+                    blob: pdfBlob,
+                    filename,
+                    shareTitle,
+                    shareText
+                });
+            } catch (error) {
+                if (error?.name === 'AbortError') return;
+                if (isUserGestureShareError(error)) {
+                    if (appState.currentBillPdfBlob?.size > 0) {
+                        const pdfFile = new File([appState.currentBillPdfBlob], filename, { type: 'application/pdf' });
+                        window._pendingPngShare = {
+                            mode: 'files',
+                            file: pdfFile,
+                            blob: appState.currentBillPdfBlob,
+                            filename,
+                            shareTitle,
+                            shareText,
+                            successMsg: 'تم فتح نافذة المشاركة'
+                        };
+                        triggerBlobDownload(appState.currentBillPdfBlob, filename);
+                        showShareRetryBar('تم تنزيل الفاتورة PDF — اضغط للمشاركة الآن');
+                    }
+                    return;
+                }
+                console.warn('[shareBill] export warning:', error);
+                showToast('حدث خطأ أثناء المشاركة: ' + String(error?.message || ''), 'error');
             } finally {
                 setLoading('sharing', false);
             }
@@ -6430,7 +6536,7 @@
                         <h2 class="text-2xl font-bold mb-6 text-slate-800 flex items-center gap-3"><span class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.12), rgba(124, 58, 237, 0.08));">${WGIcon('bills', 20, '#667eea')}</span>الفواتير الأخيرة</h2>
                         ${recentBills.length === 0 ? `<div class="text-center py-12 opacity-50"><div class="w-20 h-20 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.08), rgba(124, 58, 237, 0.06));">${WGIcon('bills', 40, '#667eea')}</div><p class="text-xl">لا توجد فواتير بعد</p></div>` : `
                             <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b-2" style="border-image: linear-gradient(90deg, #667eea, #7c3aed, #764ba2) 1;"><th class="text-right py-3 px-4">رقم الفاتورة</th><th class="text-right py-3 px-4">التاريخ</th><th class="text-right py-3 px-4">العميل</th><th class="text-right py-3 px-4">المبلغ الإجمالي</th><th class="text-center py-3 px-4">الحالة</th><th class="text-center py-3 px-4">الإجراءات</th></tr></thead>
-                            <tbody>${recentBills.map(bill => `<tr class="border-b"><td class="py-3 px-4">${escapeHtml(bill.billNumber)}</td><td class="py-3 px-4">${new Date(bill.billDate).toLocaleDateString('ar-SA')}</td><td class="py-3 px-4">${bill.billClientName ? 'أ/ ' + escapeHtml(bill.billClientName) : '-'}</td><td class="py-3 px-4 font-bold" style="color: ${config.accent_color};">${formatBillNumber(bill.billTotal)} جنية</td><td class="py-3 px-4 text-center">${syncManager.getBadge(bill)}</td><td class="py-3 px-4 text-center"><button onclick="viewBill(appState.bills.find(b => b.__backendId === '${escapeHtml(bill.__backendId)}'));" class="px-4 py-2 rounded-lg font-semibold text-white" style="background-color: ${config.primary_color};">عرض</button></td></tr>`).join('')}</tbody></table></div>`}
+                            <tbody>${recentBills.map(bill => `<tr class="border-b"><td class="py-3 px-4">${escapeHtml(bill.billNumber)}</td><td class="py-3 px-4">${new Date(bill.billDate).toLocaleDateString('ar-SA')}</td><td class="py-3 px-4">${bill.billClientName ? 'أ/ ' + escapeHtml(bill.billClientName) : '-'}</td><td class="py-3 px-4 font-bold" style="color: ${config.accent_color};"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(bill.billTotal)}</span> جنية</td><td class="py-3 px-4 text-center">${syncManager.getBadge(bill)}</td><td class="py-3 px-4 text-center"><button onclick="viewBill(appState.bills.find(b => b.__backendId === '${escapeHtml(bill.__backendId)}'));" class="px-4 py-2 rounded-lg font-semibold text-white" style="background-color: ${config.primary_color};">عرض</button></td></tr>`).join('')}</tbody></table></div>`}
                     </div>
                 </div>`;
         }
@@ -7364,12 +7470,12 @@
                         <div class="mb-6"><input type="text" id="billSearch" onkeyup="filterBills();" placeholder="بحث برقم الفاتورة..." class="w-full px-4 py-3 border-2 rounded-lg" style="border-color: ${config.primary_color};"></div>
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
                             <div class="card-shadow rounded-xl p-6" style="background: linear-gradient(135deg, ${config.primary_color}, #7c3aed);"><div class="text-white flex items-center gap-3"><span class="w-10 h-10 rounded-lg flex items-center justify-center" style="background: rgba(255,255,255,0.15);">${WGIcon('bills', 20, 'white')}</span><div><p class="text-sm opacity-90 mb-1">إجمالي الفواتير</p><p class="text-3xl font-bold">${appState.bills.length}</p></div></div></div>
-                            <div class="card-shadow rounded-xl p-6" style="background: linear-gradient(135deg, ${config.accent_color}, #d97706);"><div class="text-white flex items-center gap-3"><span class="w-10 h-10 rounded-lg flex items-center justify-center" style="background: rgba(255,255,255,0.15);">${WGIcon('pricing', 20, 'white')}</span><div><p class="text-sm opacity-90 mb-1">إجمالي المبيعات</p><p class="text-3xl font-bold">${appState.bills.reduce((s, b) => s + b.billTotal, 0).toFixed(2)} جنية</p></div></div></div>
-                            <div class="card-shadow rounded-xl p-6 bg-white"><div><p class="text-sm opacity-75 mb-1">متوسط قيمة الفاتورة</p><p class="text-3xl font-bold" style="color: ${config.primary_color};">${(appState.bills.reduce((s, b) => s + b.billTotal, 0) / appState.bills.length).toFixed(2)} جنية</p></div></div>
+                            <div class="card-shadow rounded-xl p-6" style="background: linear-gradient(135deg, ${config.accent_color}, #d97706);"><div class="text-white flex items-center gap-3"><span class="w-10 h-10 rounded-lg flex items-center justify-center" style="background: rgba(255,255,255,0.15);">${WGIcon('pricing', 20, 'white')}</span><div><p class="text-sm opacity-90 mb-1">إجمالي المبيعات</p><p class="text-3xl font-bold"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(appState.bills.reduce((s, b) => s + b.billTotal, 0))}</span> جنية</p></div></div></div>
+                            <div class="card-shadow rounded-xl p-6 bg-white"><div><p class="text-sm opacity-75 mb-1">متوسط قيمة الفاتورة</p><p class="text-3xl font-bold" style="color: ${config.primary_color};"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(appState.bills.reduce((s, b) => s + b.billTotal, 0) / appState.bills.length)}</span> جنية</p></div></div>
                         </div>
                         <div id="billsList" class="card-shadow rounded-xl p-6 bg-white">
                             <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b-2" style="border-color: ${config.primary_color};"><th class="text-right py-3 px-4">رقم الفاتورة</th><th class="text-right py-3 px-4">التاريخ</th><th class="text-right py-3 px-4">العميل</th><th class="text-right py-3 px-4">عدد العناصر</th><th class="text-right py-3 px-4">المبلغ الإجمالي</th><th class="text-center py-3 px-4">الحالة</th><th class="text-center py-3 px-4">الإجراءات</th></tr></thead>
-                            <tbody>${sortedBills.map(bill => `<tr class="bill-row border-b" data-bill-number="${escapeHtml(bill.billNumber)}"><td class="py-3 px-4 font-semibold" style="color: ${config.primary_color};">${escapeHtml(bill.billNumber)}</td><td class="py-3 px-4">${new Date(bill.billDate).toLocaleDateString('ar-SA')}</td><td class="py-3 px-4">${bill.billClientName ? 'أ/ ' + escapeHtml(bill.billClientName) : '-'}</td><td class="py-3 px-4">${bill.items.length}</td><td class="py-3 px-4 font-bold" style="color: ${config.accent_color};">${formatBillNumber(bill.billTotal)} جنية</td><td class="py-3 px-4 text-center">${syncManager.getBadge(bill)}</td><td class="py-3 px-4 text-center"><div class="flex gap-2 justify-center"><button onclick="viewBill(appState.bills.find(b => b.__backendId === '${escapeHtml(bill.__backendId)}'));" class="px-4 py-2 rounded-lg font-semibold text-white" style="background-color: ${config.primary_color};">عرض</button><button onclick="deleteBill(appState.bills.find(b => b.__backendId === '${escapeHtml(bill.__backendId)}'));" ${isLoading(`delete-bill-${bill.__backendId}`) ? 'disabled' : ''} class="px-4 py-2 bg-red-500 rounded-lg font-semibold text-white flex items-center gap-2">${isLoading(`delete-bill-${bill.__backendId}`) ? '<div class="loading-spinner"></div>' : ''}<span>حذف</span></button><button id="confirm-bill-${bill.__backendId}" onclick="deleteBill(appState.bills.find(b => b.__backendId === '${escapeHtml(bill.__backendId)}'));" style="display: none;" class="px-4 py-2 bg-red-700 rounded-lg font-semibold text-white">تأكيد</button></div></td></tr>`).join('')}</tbody></table></div>
+                            <tbody>${sortedBills.map(bill => `<tr class="bill-row border-b" data-bill-number="${escapeHtml(bill.billNumber)}"><td class="py-3 px-4 font-semibold" style="color: ${config.primary_color};">${escapeHtml(bill.billNumber)}</td><td class="py-3 px-4">${new Date(bill.billDate).toLocaleDateString('ar-SA')}</td><td class="py-3 px-4">${bill.billClientName ? 'أ/ ' + escapeHtml(bill.billClientName) : '-'}</td><td class="py-3 px-4">${bill.items.length}</td><td class="py-3 px-4 font-bold" style="color: ${config.accent_color};"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(bill.billTotal)}</span> جنية</td><td class="py-3 px-4 text-center">${syncManager.getBadge(bill)}</td><td class="py-3 px-4 text-center"><div class="flex gap-2 justify-center"><button onclick="viewBill(appState.bills.find(b => b.__backendId === '${escapeHtml(bill.__backendId)}'));" class="px-4 py-2 rounded-lg font-semibold text-white" style="background-color: ${config.primary_color};">عرض</button><button onclick="deleteBill(appState.bills.find(b => b.__backendId === '${escapeHtml(bill.__backendId)}'));" ${isLoading(`delete-bill-${bill.__backendId}`) ? 'disabled' : ''} class="px-4 py-2 bg-red-500 rounded-lg font-semibold text-white flex items-center gap-2">${isLoading(`delete-bill-${bill.__backendId}`) ? '<div class="loading-spinner"></div>' : ''}<span>حذف</span></button><button id="confirm-bill-${bill.__backendId}" onclick="deleteBill(appState.bills.find(b => b.__backendId === '${escapeHtml(bill.__backendId)}'));" style="display: none;" class="px-4 py-2 bg-red-700 rounded-lg font-semibold text-white">تأكيد</button></div></td></tr>`).join('')}</tbody></table></div>
                         </div>`}
                 </div>`;
         }
@@ -7517,7 +7623,7 @@
                                 </div>
                             </div>
                         </div>
-                        ${appState.billItems.length > 0 ? `<div class="card-shadow rounded-xl p-6 bg-white"><h2 class="text-2xl font-bold mb-4">عناصر الفاتورة</h2><div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b-2" style="border-color: ${config.primary_color};"><th class="text-center py-3 px-4">إجراء</th><th class="text-center py-3 px-4">الاجمالي</th><th class="text-center py-3 px-4">${getBillUnitPriceLabel(appState.billUnitSystem)}</th><th class="text-center py-3 px-4">الكمية (${getBillUnitLabel(appState.billUnitSystem)})</th><th class="text-center py-3 px-4">المقاس</th><th class="text-center py-3 px-4">الفئة</th></tr></thead><tbody>${appState.billItems.map((item, idx) => `<tr class="border-b ${item.unitPrice === 0 && !item.isCustom ? 'bg-yellow-50' : ''}"><td class="text-center"><button onclick="removeBillItem(${idx});" class="px-3 py-1 bg-red-500 rounded text-white text-sm">حذف</button></td><td class="text-center font-bold" style="color: ${config.accent_color};">${formatBillNumber(item.total)}</td><td class="text-center">${item.unitPrice === 0 && !item.isCustom ? `<span class="zero-price-warning">${WGIcon('warning', 12, '#92400e')} سعر غير محدد</span>` : formatBillUnitPrice(item.unitPrice, appState.billUnitSystem)}</td><td class="text-center">${formatBillNumber(item.quantity)}</td><td class="text-center">${formatSizeBadge(item.size)}</td><td class="text-center">${escapeHtml(item.category)}</td></tr>`).join('')}</tbody><tfoot><tr class="border-t-2" style="border-color: ${config.primary_color};"><td colspan="5" class="py-4 px-4 text-left font-bold text-xl">الإجمالي الكلي:</td><td class="py-4 px-4 text-center font-bold text-2xl" style="color: ${config.accent_color};">${formatBillNumber(appState.billItems.reduce((s, i) => s + i.total, 0))} جنية</td></tr></tfoot></table></div><div class="mt-6 flex justify-end"><button onclick="saveBill();" ${isLoading('saveBill') ? 'disabled' : ''} class="px-8 py-3 rounded-lg font-bold text-white text-lg flex items-center gap-2" style="background-color: ${config.primary_color};">${isLoading('saveBill') ? '<div class="loading-spinner"></div>' : ''}<span>حفظ الفاتورة</span></button></div></div>` : ''}
+                        ${appState.billItems.length > 0 ? `<div class="card-shadow rounded-xl p-6 bg-white"><h2 class="text-2xl font-bold mb-4">عناصر الفاتورة</h2><div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b-2" style="border-color: ${config.primary_color};"><th class="text-center py-3 px-4">إجراء</th><th class="text-center py-3 px-4">الاجمالي</th><th class="text-center py-3 px-4">${getBillUnitPriceLabel(appState.billUnitSystem)}</th><th class="text-center py-3 px-4">الكمية (${getBillUnitLabel(appState.billUnitSystem)})</th><th class="text-center py-3 px-4">المقاس</th><th class="text-center py-3 px-4">الفئة</th></tr></thead><tbody>${appState.billItems.map((item, idx) => `<tr class="border-b ${item.unitPrice === 0 && !item.isCustom ? 'bg-yellow-50' : ''}"><td class="text-center"><button onclick="removeBillItem(${idx});" class="px-3 py-1 bg-red-500 rounded text-white text-sm">حذف</button></td><td class="text-center font-bold" style="color: ${config.accent_color};"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(item.total)}</span></td><td class="text-center">${item.unitPrice === 0 && !item.isCustom ? `<span class="zero-price-warning">${WGIcon('warning', 12, '#92400e')} سعر غير محدد</span>` : `<span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillUnitPrice(item.unitPrice, appState.billUnitSystem)}</span>`}</td><td class="text-center"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(item.quantity)}</span></td><td class="text-center">${formatSizeBadge(item.size)}</td><td class="text-center">${escapeHtml(item.category)}</td></tr>`).join('')}</tbody><tfoot><tr class="border-t-2" style="border-color: ${config.primary_color};"><td colspan="5" class="py-4 px-4 text-left font-bold text-xl">الإجمالي الكلي:</td><td class="py-4 px-4 text-center font-bold text-2xl" style="color: ${config.accent_color};"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(appState.billItems.reduce((s, i) => s + i.total, 0))}</span> جنية</td></tr></tfoot></table></div><div class="mt-6 flex justify-end"><button onclick="saveBill();" ${isLoading('saveBill') ? 'disabled' : ''} class="px-8 py-3 rounded-lg font-bold text-white text-lg flex items-center gap-2" style="background-color: ${config.primary_color};">${isLoading('saveBill') ? '<div class="loading-spinner"></div>' : ''}<span>حفظ الفاتورة</span></button></div></div>` : ''}
                     </div>`;
             }
 
@@ -7616,10 +7722,10 @@
                                 <div class="mb-2 overflow-x-auto rounded-xl border" style="border-color: #e2e8f0;">
                                     <table class="bill-table min-w-[520px]">
                                         <thead><tr><th class="text-center" style="color:${config.text_color};">الإجمالي</th><th class="text-center" style="color:${config.text_color};">الكمية (${getBillUnitLabel(getBillDisplayUnitSystem(bill))})</th><th class="text-center" style="color:${config.text_color};">${getBillUnitPriceLabel(getBillDisplayUnitSystem(bill))}</th><th class="text-center" style="color:${config.text_color};">الفئة</th><th class="text-center" style="color:${config.text_color};">المقاس</th></tr></thead>
-                                        <tbody>${bill.items.map((item) => `<tr><td class="text-center font-bold" style="color: ${config.accent_color};">${formatBillNumber(item.total)}</td><td class="text-center font-semibold">${formatBillNumber(item.quantity)}</td><td class="text-center">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</td><td class="text-center" style="vertical-align:middle;"><span style="display:inline-flex;align-items:center;line-height:1;padding:2px 8px;border-radius:0.375rem;font-size:0.75rem;font-weight:600;color:#fff;background-color:${config.primary_color};">${escapeHtml(item.category)}</span></td><td class="text-center font-semibold">${formatSizeBadge(item.size)}</td></tr>`).join('')}</tbody>
+                                        <tbody>${bill.items.map((item) => `<tr><td class="text-center font-bold" style="color: ${config.accent_color};"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(item.total)}</span></td><td class="text-center font-semibold"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(item.quantity)}</span></td><td class="text-center"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillUnitPrice(item.unitPrice, bill.unitSystem)}</span></td><td class="text-center" style="vertical-align:middle;"><span style="display:inline-flex;align-items:center;line-height:1;padding:2px 8px;border-radius:0.375rem;font-size:0.75rem;font-weight:600;color:#fff;background-color:${config.primary_color};">${escapeHtml(item.category)}</span></td><td class="text-center font-semibold">${formatSizeBadge(item.size)}</td></tr>`).join('')}</tbody>
                                     </table>
                                 </div>
-                                <div class="bill-total-box"><div class="bill-total-row"><div><h3 class="bill-total-label">الإجمالي الكلي</h3></div><div class="bill-total-amount-group"><p class="bill-total-value">${formatBillNumber(bill.billTotal)}</p><p class="bill-total-currency">جنيه مصري</p></div></div></div>
+                                <div class="bill-total-box"><div class="bill-total-row"><div><h3 class="bill-total-label">الإجمالي الكلي</h3></div><div class="bill-total-amount-group"><p class="bill-total-value"><span dir="ltr" style="direction:ltr; unicode-bidi:isolate; display:inline-block;">${formatBillNumber(bill.billTotal)}</span></p><p class="bill-total-currency">جنيه مصري</p></div></div></div>
                             </div>
                         </div>
                     </div>
@@ -8065,7 +8171,7 @@
                                 <span class="wg-kpi-icon-pill">${WGIcon('pricing', 20, '#FFD700')}</span>
                                 <div>
                                     <p style="font-size:12px; opacity:0.88; margin:0 0 2px;">إجمالي المشتريات</p>
-                                    <p class="wg-tabular" style="font-size:24px; font-weight:800; margin:0;">${formatBillNumber(totalSpend)} ج.م</p>
+                                    <p class="wg-tabular" style="font-size:24px; font-weight:800; margin:0;"><span dir="ltr" class="wg-ltr">${formatBillNumber(totalSpend)}</span> ج.م</p>
                                 </div>
                             </div>
                         </div>
@@ -8203,7 +8309,7 @@
                                             </td>
                                             <td style="font-size:12px; font-weight:700;">${getBillUnitLabel(getBillDisplayUnitSystem(bill))}</td>
                                             <td class="wg-tabular">${bill.items.length}</td>
-                                            <td class="wg-tabular" style="font-weight:800; color:var(--wg-emerald);">${formatBillNumber(bill.billTotal)} ج.م</td>
+                                            <td class="wg-tabular" style="font-weight:800; color:var(--wg-emerald);"><span dir="ltr" class="wg-ltr">${formatBillNumber(bill.billTotal)}</span> ج.م</td>
                                             <td>${syncManager.getBadge(bill)}</td>
                                             <td>
                                                 <button type="button" onclick="openBillFromCustomer('${escapeHtml(bill.__backendId)}');" class="wg-btn wg-btn-primary wg-btn-sm">عرض</button>

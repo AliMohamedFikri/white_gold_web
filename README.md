@@ -10,9 +10,9 @@
 
 ## Overview
 
-The **White Gold Factory Management System** is a comprehensive single-page Arabic web application for clothing factory operations. Built with HTML, CSS, and vanilla JavaScript (no frontend framework), it can run as a static site (e.g., GitHub Pages) or via the bundled lightweight Express server (`server.js`), with Google Drive as the primary cloud storage layer and `localStorage` as an automatic offline fallback.
+The **White Gold Factory Management System** is a comprehensive single-page Arabic web application for clothing factory operations. Built with HTML5, CSS3, and vanilla JavaScript modules (`index.html`, `assets/js/wg-engine.js`, `assets/js/wg-views.js`, `assets/js/wg-firebase.js`), it runs via the bundled Express server (`server.js` on port `3000`, serving `/api/firebase-config`) or statically, backed by **Firebase Authentication** and **Cloud Firestore** (real-time sync + IndexedDB offline persistence matching the Android client), with optional one-way Google Drive JSON backups and `localStorage` preview/offline fallback.
 
-The entire interface is fully RTL (right-to-left) and runs from `index.html` with zero required database infrastructure. It combines a public-facing landing page, an authenticated management dashboard, pricing matrix tooling with cumulative adjustments, professional billing with PNG/PDF sharing and printing, customer management, and company branding options.
+The entire interface is fully RTL (right-to-left) with isolated LTR spans for western numbers, negative discounts, and model keys. It combines a public-facing landing page, an authenticated management dashboard, pricing matrix tooling with cumulative adjustments, fabric/sewing costing calculators, professional billing with PNG/PDF sharing and printing, customer management, and company branding options.
 
 ---
 
@@ -52,22 +52,22 @@ The landing page is the first thing visitors see. It is fully public — no logi
 
 ### 2. Authentication & Session Recovery
 
-- **Google Sign-In** via Google Identity Services OAuth 2.0 token flow
-- **Session persistence** — Drive file ID stored in `localStorage`; access token is **never** stored (it lives only in memory)
-- **Silent session restore** — when a returning admin clicks the admin button, the app silently requests a fresh token from Google before showing the dashboard. No popup appears if the Google session is still active
-- **Non-disruptive expiry handling** — when a Drive token expires mid-session, `handleDriveAuthError()` inserts an in-place re-authentication banner into `#wg-reauth-slot` without discarding unsaved editor state or clearing active views
-- **Graceful fallback** — if silent restore fails (token expired, Google session ended), the login page is shown
-- **Logout** with full in-memory token cleanup and session clear
-- **Inactivity timeout** — 30-minute timer dispatches a `CustomEvent` that triggers clean logout via the main app's `logout()` function
-- **Drive sync status** indicator showing whether data is stored in Drive or locally
+- **Google Sign-In** via **Firebase Authentication** (`signInWithPopup` invoked synchronously inside the click gesture with in-flight deduplication and non-error recovery if the popup is closed or blocked, SDK `v13.5.1` ESM)
+- **Session persistence** — handled natively by Firebase Auth (`onAuthStateChanged`) plus Cloud Firestore multi-tab IndexedDB persistence against named database `ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`
+- **Silent session restore** — returning admins automatically restore their Firebase session without redundant popups; CSP permits `gstatic.com`, `firebaseapp.com`, and `firestore.googleapis.com`
+- **On-demand Google Drive OAuth** — Drive tokens are requested only when clicking **"نسخ احتياطي إلى Drive"** and kept in memory only (revoked on logout)
+- **Graceful fallback & Preview Mode** — preview/offline inspection runs in local sample/fallback mode; if Firebase is still initializing or blocked, clear inline recovery controls appear without discarding unsaved UI state
+- **Logout** with Firebase `signOut`, Google token revocation, and in-memory state cleanup
+- **Inactivity timeout** — 30-minute timer dispatches a `CustomEvent` (`securitySessionTimeout`) for clean logout
+- **Real-time sync indicator** showing Cloud Firestore live sync vs. local mode
 
 ### 3. Dashboard (لوحة التحكم)
 
-- Summary stat cards for pricing models count and total bills
+- Summary stat cards for pricing models count, bills, customers, and sales totals
 - Quick-create button for starting a new bill directly from the dashboard
-- Recent bills table (last 5 invoices) with bill number, date, client name, total, and sync status
-- **Monthly Analysis mode** — toggle that displays per-month cards with bill count, total items, and revenue
-- Sync status badge showing Drive vs. local storage mode
+- Recent bills table with bill number, date, client name, LTR-isolated total, and sync status
+- **Monthly Analysis mode** — toggle displaying per-month cards with bill count, total items, and revenue
+- Real-time Cloud Firestore connection status badge alongside Storage/Backup actions
 
 ### 4. Pricing Models (إدارة الأسعار)
 
@@ -105,7 +105,8 @@ Complete billing workflow from creation to delivery.
 - Bill archive with real-time client/number search (`#billSearch`) and sortable table
 - View, edit, delete bills
 - Print via native browser print with print-optimized CSS
-- Download & Share PDF via `html2pdf.js` and Web Share API / download fallback
+- Download & Share PDF via `html2pdf.js` and `deliverPdfExport()` — invokes cached synchronous Web Share fast-path when available, suppresses `NotAllowedError` console errors if delayed PDF rendering expires the gesture window, downloads the PDF automatically, and presents `#wg-share-retry-bar` (**"مشاركة الآن"**)
+- **LTR BiDi numeric isolation**: all invoice quantities, unit prices, line totals, discounts (`-250`), and grand totals render inside isolated LTR spans (`.bill-ltr` / `.wg-ltr` / `UiFormatters.isolateLtr`) so negative amounts display cleanly with the minus sign on the left
 - **PNG Image Export & Share (`مشاركة صورة`)**:
   - Captures the bill view via `html2canvas` at the selected global PNG quality (`2x` / `3x` / `5x`), keeping Bill PDF defaults untouched
   - Simultaneously invokes Web Share API and triggers automatic `.png` download (`deliverPngExport`) with a `240s` (`240000ms`) share timeout
@@ -143,10 +144,10 @@ Complete billing workflow from creation to delivery.
 
 ### 9. Data Storage & Sync
 
-- **Google Drive mode** — full cloud sync via Drive API v3 with file ID tracking
-- **`localStorage` mode** — automatic fallback when Drive is unavailable
-- **Migration** — legacy flat pricing model payloads are automatically normalized to grouped format on load
-- Sync badges show Drive vs. local status per bill
+- **Cloud Firestore mode** — primary multi-device real-time sync scoped under `/users/{uid}/...` across 7 collections (`pricingModels`, `bills`, `customers`, `settings`, `fabricProfiles`, `sewingProfiles`, `costingEntries`) with offline IndexedDB persistence
+- **Optional Google Drive Backup** — one-way JSON snapshot upload (`drive.file` scope), safely separated from primary sync
+- **`localStorage` / IndexedDB offline cache** — automatic offline persistence and local preview fallback
+- **Migration & Schema Parity** — legacy flat pricing model payloads normalize automatically on load, and JSON exports/imports validate and merge safely with a preview modal
 
 ### 10. Security Layer
 
@@ -249,8 +250,8 @@ white_gold_web/
 }
 ```
 
-`unitSystem` stores the invoice's calculation basis (`package` or `piece`); item prices are stored in that unit. `displayUnitSystem` stores the unit shown in the invoice headings and can be changed without recalculating saved line items. Bill items use a compact format (`c`/`s`/`q`/`p` for standard items, `n`/`s`/`q`/`p` for custom items) to minimize Drive storage.
-Custom items with a negative unit price represent discounts; for example, `{ "n": "خصم - خصم نقدي", "s": -1, "q": 1, "p": -300 }` applies a 300 جنيه reduction.
+`unitSystem` stores the invoice's calculation basis (`package` or `piece`); item prices are stored in that unit. `displayUnitSystem` stores the unit shown in the invoice headings and can be changed without recalculating saved line items. Bill items use a compact format (`c`/`s`/`q`/`p`/`mid`/`mn` for standard items, `n`/`s`/`q`/`p` for custom items) compatible across Firestore documents and JSON backups.
+Custom items with a negative unit price represent discounts; for example, `{ "n": "خصم - خصم نقدي", "s": -1, "q": 1, "p": -300 }` applies a 300 جنيه reduction (rendered inside isolated LTR spans so the minus sign stays on the left).
 
 ---
 
@@ -258,18 +259,14 @@ Custom items with a negative unit price represent discounts; for example, `{ "n"
 
 ### Requirements
 - A modern browser (Chrome, Edge, Firefox, Safari)
-- A Google account (for Drive-backed persistence)
-- Optional: Node.js `>=18` when running via the bundled Express server (`server.js`)
+- A Google account (for Firebase Authentication & Cloud Firestore sync)
+- Node.js `>=18` when running the bundled Express server (`server.js` on port `3000`)
 
 ### Run Locally (with Node / Express)
 1. Install dependencies: `npm install`
 2. Start the server: `npm start` (or `npm run dev`)
 3. Open `http://localhost:3000`
-4. Click **"دخول الإدارة"** to sign in with Google Drive or use `localStorage` fallback
-
-### Run Statically
-1. Clone the repository and open `index.html` in a browser (in `localStorage` mode) or serve with any static file host
-2. Click **"دخول الإدارة"** to access the admin dashboard
+4. Click **"دخول الإدارة"** to sign in with Google via Firebase Auth (or enter Preview Mode locally)
 
 ### First-Time Setup
 1. Click **"دخول الإدارة"** and sign in with Google
@@ -283,12 +280,10 @@ Custom items with a negative unit price represent discounts; for example, `{ "n"
 2. Update the path in `bill_templates/logo_data_uri.js` to match
 3. The new logo appears everywhere: favicon, landing page, dashboard, invoices
 
-### Deploying to GitHub Pages
-1. Push the repository to GitHub
-2. Go to **Settings → Pages**
-3. Set source to your main branch
-4. Enable **"Enforce HTTPS"**
-5. In Google Cloud Console, add `https://YOUR_USERNAME.github.io` to your OAuth client's authorized JavaScript origins
+### Hosting & Firebase Authorized Domains
+1. Configure Firebase Auth **Authorized Domains** in Firebase Console (`localhost`, custom domain, and deployment origin)
+2. Ensure `firestore.rules` is deployed to project `white-gold-494421` (`ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`)
+3. Deploy via `npm run build` + `npm start` (or static HTTPS host with `/api/firebase-config` or fallback web config)
 
 ---
 
@@ -311,11 +306,10 @@ Custom items with a negative unit price represent discounts; for example, `{ "n"
 ## Usage Notes
 
 - Pricing models must exist before bills can be generated
-- Bill items can be standard catalog items or custom one-off lines
+- Bill items can be standard catalog items, custom lines, or negative discounts
 - PNG Export Quality (`2x`, `3x`, `5x`) is saved globally in `localStorage` and applies to both Pricing Model and Bill PNG exports while leaving Bill PDF defaults untouched
-- PDF generation uses the `v7` template by default and falls back automatically
-- Clearing browser data removes `localStorage` records; Drive data is unaffected
-- Drive API quota: 100 requests/hour enforced client-side; Google's own quota is much higher
+- PDF generation uses the `v7` template by default and falls back cleanly if unavailable
+- Cloud Firestore offline persistence caches data safely across browser sessions; Drive JSON backup provides an additional manual export option
 
 ---
 

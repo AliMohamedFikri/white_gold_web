@@ -341,8 +341,9 @@
 
                         <div style="display:flex; flex-direction:column; gap:10px;">
                             <button type="button" onclick="signInWithGoogle();" ${isLoading('login') ? 'disabled' : ''} class="wg-btn wg-btn-outlined" style="width:100%; min-height:50px;">
-                                ${ic('google', 20)}
-                                <span>تسجيل الدخول بحساب Google</span>
+                                ${isLoading('login')
+                                    ? '<div class="loading-spinner" style="width:18px;height:18px;"></div><span>جاري فتح نافذة Google...</span>'
+                                    : `${ic('google', 20)}<span>تسجيل الدخول بحساب Google</span>`}
                             </button>
 
                             <button type="button" onclick="wgViews.enterPreviewMode();" class="wg-btn wg-btn-soft-crimson" style="width:100%; min-height:48px;">
@@ -1398,9 +1399,9 @@
                                             <tr>
                                                 <td class="font-bold">${esc(item.category)}</td>
                                                 <td class="wg-tabular">${esc(formatSizeLabel(item.size))}</td>
-                                                <td class="wg-tabular">${fmt().formatNumber2(item.unitPrice)}</td>
-                                                <td class="wg-tabular">${item.quantity}</td>
-                                                <td class="wg-tabular font-extrabold">${fmt().formatNumber2(item.total)}</td>
+                                                <td class="wg-tabular"><span class="wg-ltr">${fmt().formatNumber2(item.unitPrice)}</span></td>
+                                                <td class="wg-tabular"><span class="wg-ltr">${item.quantity}</span></td>
+                                                <td class="wg-tabular font-extrabold"><span class="wg-ltr">${fmt().formatNumber2(item.total)}</span></td>
                                                 <td><button type="button" class="wg-icon-btn ghost" style="width:32px;height:32px;min-width:32px;min-height:32px;color:var(--wg-danger);" onclick="removeBillItem(${originalIndex});">${ic('trash', 15)}</button></td>
                                             </tr>`).join('')}
                                     </tbody>
@@ -1424,9 +1425,9 @@
                                                 <tr style="${neg ? 'background:var(--wg-danger-soft); color:var(--wg-danger);' : ''}">
                                                     <td class="font-bold">${esc(item.category)}</td>
                                                     <td>${esc(item.size)}</td>
-                                                    <td class="wg-tabular">${fmt().formatNumber2(item.unitPrice)}</td>
-                                                    <td class="wg-tabular">${item.quantity}</td>
-                                                    <td class="wg-tabular font-extrabold">${fmt().formatNumber2(item.total)}</td>
+                                                    <td class="wg-tabular"><span class="wg-ltr">${fmt().formatNumber2(item.unitPrice)}</span></td>
+                                                    <td class="wg-tabular"><span class="wg-ltr">${item.quantity}</span></td>
+                                                    <td class="wg-tabular font-extrabold"><span class="wg-ltr">${fmt().formatNumber2(item.total)}</span></td>
                                                     <td><button type="button" class="wg-icon-btn ghost" style="width:32px;height:32px;min-width:32px;min-height:32px;color:var(--wg-danger);" onclick="removeBillItem(${originalIndex});">${ic('trash', 15)}</button></td>
                                                 </tr>`;
                                         }).join('')}

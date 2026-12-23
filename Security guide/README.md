@@ -1,5 +1,7 @@
 # 🔒 Secured Billing Application
 
+> **Current Architecture Note:** The live application now uses **Firebase Authentication**, **Cloud Firestore** (`assets/js/wg-firebase.js` & `/firestore.rules`), precompiled Tailwind CSS (`assets/css/tailwind.css`), and optional one-way Google Drive JSON backups. See root [`/README.md`](../README.md) and [`/SECURITY.md`](../SECURITY.md) for the authoritative security configuration. This folder remains as historical security hardening reference.
+
 ## Overview
 
 This is a client-side billing application with enhanced security features for managing invoices, pricing models, and Google Drive integration. While it remains a client-side app (due to no backend budget), significant security improvements have been implemented to protect user data and prevent common attacks.

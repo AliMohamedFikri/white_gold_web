@@ -63,6 +63,7 @@ let _dataHandlerRef = null;
 let _archivedLoaded = false;
 let _archivedLoading = false;
 let _pushTimer = null;
+let _authPopupInFlight = null;
 
 // In-memory Drive backup OAuth token (never written to storage)
 let _driveBackupToken = null;
@@ -1344,33 +1345,72 @@ async function handleAuthenticatedUser(user) {
 }
 
 async function signInWithGoogle() {
-    await ensureInitialized();
-    if (typeof window.setLoading === 'function') window.setLoading('login', true);
-    if (typeof window.render === 'function') window.render();
-    try {
-        const cred = await signInWithPopup(_auth, _googleProvider);
-        if (cred?.user) {
-            await handleAuthenticatedUser(cred.user);
-            if (typeof window.showToast === 'function') {
-                window.showToast('تم تسجيل الدخول والمزامنة مع Cloud Firestore بنجاح', 'success');
-            }
-            return { isOk: true, user: cred.user };
-        }
-        return { isOk: false };
-    } catch (err) {
-        console.error('[WGFirebase] Google Sign-In failed:', err);
-        const code = err?.code || '';
-        let msg = 'تعذر تسجيل الدخول بحساب Google';
-        if (code === 'auth/popup-closed-by-user') msg = 'تم إغلاق نافذة تسجيل الدخول';
-        else if (code === 'auth/popup-blocked') msg = 'المتصفح منع نافذة تسجيل الدخول المنبثقة';
-        else if (code === 'auth/unauthorized-domain') msg = 'هذا النطاق غير مضاف في Authorized Domains داخل Firebase Console';
-        if (typeof window.showToast === 'function') window.showToast(msg, 'error');
-        return { isOk: false, error: err };
-    } finally {
-        if (typeof window.setLoading === 'function') window.setLoading('login', false);
-        if (typeof window.hideLoadingScreen === 'function') window.hideLoadingScreen();
-        if (typeof window.render === 'function') window.render();
+    if (_authPopupInFlight) {
+        return _authPopupInFlight;
     }
+
+    const runSignIn = async () => {
+        let popupPromise = null;
+        let waitedForInit = false;
+
+        try {
+            // Fast synchronous path: invoke signInWithPopup BEFORE any await/render so the browser preserves user activation
+            if (_auth && _googleProvider) {
+                popupPromise = signInWithPopup(_auth, _googleProvider);
+            } else {
+                waitedForInit = true;
+                await ensureInitialized();
+                popupPromise = signInWithPopup(_auth, _googleProvider);
+            }
+
+            if (typeof window.setLoading === 'function') window.setLoading('login', true);
+
+            const cred = await popupPromise;
+            if (cred?.user) {
+                await handleAuthenticatedUser(cred.user);
+                if (typeof window.showToast === 'function') {
+                    window.showToast('تم تسجيل الدخول والمزامنة مع Cloud Firestore بنجاح', 'success');
+                }
+                return { isOk: true, user: cred.user };
+            }
+            return { isOk: false };
+        } catch (err) {
+            const code = err?.code || '';
+            if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+                console.info('[WGFirebase] Sign-in popup closed or cancelled by user:', code);
+                if (typeof window.showToast === 'function') {
+                    window.showToast('تم إغلاق نافذة تسجيل الدخول — يمكنك المحاولة مجدداً أو تجربة وضع المعاينة', 'info');
+                }
+                return { isOk: false, cancelled: true, code };
+            }
+            if (code === 'auth/popup-blocked') {
+                console.warn('[WGFirebase] Google Sign-In popup blocked:', code);
+                const blockedMsg = waitedForInit
+                    ? 'اكتمل تجهيز الخدمة — يرجى الضغط على زر Google مرة أخرى أو السماح بالنوافذ المنبثقة'
+                    : 'المتصفح منع نافذة تسجيل الدخول المنبثقة — يرجى السماح بالنوافذ المنبثقة';
+                if (typeof window.showToast === 'function') window.showToast(blockedMsg, 'info');
+                return { isOk: false, blocked: true, code };
+            }
+
+            console.error('[WGFirebase] Google Sign-In failed:', err);
+            let msg = 'تعذر تسجيل الدخول بحساب Google';
+            if (code === 'auth/unauthorized-domain') {
+                msg = 'هذا النطاق غير مضاف في Authorized Domains داخل Firebase Console';
+            } else if (code === 'auth/network-request-failed') {
+                msg = 'تعذر الاتصال بخدمة Google — تحقق من اتصال الإنترنت';
+            }
+            if (typeof window.showToast === 'function') window.showToast(msg, 'error');
+            return { isOk: false, error: err };
+        } finally {
+            _authPopupInFlight = null;
+            if (typeof window.setLoading === 'function') window.setLoading('login', false);
+            if (typeof window.hideLoadingScreen === 'function') window.hideLoadingScreen();
+            if (typeof window.render === 'function') window.render();
+        }
+    };
+
+    _authPopupInFlight = runSignIn();
+    return _authPopupInFlight;
 }
 
 async function refreshAccountProfile() {

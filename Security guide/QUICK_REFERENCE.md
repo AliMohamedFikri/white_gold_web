@@ -1,5 +1,7 @@
 # Quick Security Changes Reference
 
+> **Current Architecture Note:** Refer to [`/SECURITY.md`](../SECURITY.md) and `assets/js/wg-firebase.js` for the active Firebase Auth + Cloud Firestore + precompiled Tailwind CSP setup. The checklist below documents historical reference snippets.
+
 ## File Structure
 ```
 your-project/
