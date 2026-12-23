@@ -3742,7 +3742,11 @@
                         billModelName: modelName,
                         unitSystem: b.unitSystem === 'piece' || b.unitSystem === 'package' ? b.unitSystem : getModelUnitSystem(model),
                         displayUnitSystem: b.displayUnitSystem === 'piece' || b.displayUnitSystem === 'package' ? b.displayUnitSystem : (b.unitSystem === 'piece' || b.unitSystem === 'package' ? b.unitSystem : getModelUnitSystem(model)),
-                        billTotal: b.bt || b.billTotal || expandedItems.reduce((s, i) => s + i.total, 0),
+                        billTotal: Number.isFinite(Number(b.bt))
+                            ? Number(b.bt)
+                            : (Number.isFinite(Number(b.billTotal))
+                                ? Number(b.billTotal)
+                                : expandedItems.reduce((s, i) => s + i.total, 0)),
                         billClientName: b.bc || b.billClientName || ''
                     };
                 });
@@ -3750,6 +3754,7 @@
                 render();
             }
         };
+        window.dataHandler = dataHandler;
 
         function initGoogleAuth() {
             if (!window.google || !google.accounts) {
@@ -3860,145 +3865,45 @@
 
         async function fetchGoogleDriveProfile(options = {}) {
             const { showFeedback = false } = options;
-            if (!googleAccessToken) {
-                if (showFeedback) showToast('يرجى الاتصال بـ Google Drive أولاً', 'info');
-                return null;
+            if (window.WGFirebase?.refreshAccountProfile && appState.storageMode === 'firestore') {
+                return window.WGFirebase.refreshAccountProfile();
             }
-            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
-            try {
-                const res = await fetch(
-                    'https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,photoLink)',
-                    {
-                        headers: { Authorization: 'Bearer ' + googleAccessToken },
-                        ...(controller ? { signal: controller.signal } : {})
-                    }
-                );
-                if (!res.ok) {
-                    console.warn('[fetchGoogleDriveProfile] HTTP', res.status);
-                    if (showFeedback) showToast('تعذر تحديث بيانات الحساب من Google Drive', 'error');
-                    return null;
-                }
-                const data = await res.json();
-                const u = data && data.user;
-                if (!u) {
-                    if (showFeedback) showToast('لم تُرجع خدمة Google Drive تفاصيل الحساب', 'info');
-                    return null;
-                }
-                const profile = {
-                    name: String(u.displayName || '').trim(),
-                    email: String(u.emailAddress || '').trim(),
-                    photoUrl: String(u.photoLink || '').trim()
-                };
-                if (profile.name || profile.email || profile.photoUrl) {
-                    appState.currentUser = {
-                        name: profile.name || appState.currentUser?.name || 'حساب Google',
-                        email: profile.email || '',
-                        photoUrl: profile.photoUrl || '',
-                        source: 'drive'
-                    };
-                    window.WGEngine?.SessionManager?.setProfile?.(profile);
-                    window.AuthManager?.setUser?.(appState.currentUser);
-                    if (showFeedback) showToast('تم تحديث بيانات الحساب', 'success');
-                    if (typeof render === 'function') render();
-                    return appState.currentUser;
-                }
-            } catch (err) {
-                console.warn('[fetchGoogleDriveProfile] failed:', err);
-                if (showFeedback) showToast('تعذر الاتصال بـ Google Drive لتحديث الحساب', 'error');
-            } finally {
-                if (timer) clearTimeout(timer);
-            }
+            if (showFeedback) showToast('يرجى تسجيل الدخول بحساب Google أولاً', 'info');
             return null;
         }
         window.fetchGoogleDriveProfile = fetchGoogleDriveProfile;
-        /* await loadScriptOnce('https://accounts.google.com/gsi/client'); */
+
         async function signInWithGoogle() {
-            await loadScriptOnce('https://accounts.google.com/gsi/client');
-            if (!tokenClient && !initGoogleAuth()) {
-                showToast('مكتبة Google غير جاهزة، الرجاء المحاولة لاحقاً', 'error');
-                return;
+            if (window.WGFirebase?.signInWithGoogle) {
+                return window.WGFirebase.signInWithGoogle();
             }
-            // FIX: store a one-time nonce so handleGoogleSignIn can verify
-            // this callback was triggered by an explicit user action.
-            const nonce = crypto.randomUUID();
-            sessionStorage.setItem('oauth_nonce', nonce);
-            showLoadingScreen();
-            // 'select_account' forces the account chooser on explicit login
-            tokenClient.requestAccessToken({ prompt: 'select_account' });
+            showToast('جاري تجهيز خدمة Firebase... يرجى المحاولة بعد لحظة', 'info');
         }
 
-        /**
-         * Attempt a silent (no-popup) token refresh on page load.
-         * If the user is still signed into Google, this succeeds without
-         * any interaction. If they are not, it quietly fails and the app
-         * falls back to localStorage mode.
-         */
         async function tryRestoreSession() {
-            const session = authManager.getSession();
-            if (!session || !session.driveId) return false;
-
-            if (!window.google?.accounts) return false;
-            if (!tokenClient) initGoogleAuth();
-            if (!tokenClient) return false;
-
-            return new Promise((resolve) => {
-                _silentRestoreMode = true;
-                _silentRestoreResolve = resolve;
-                _savedDriveIdForRestore = session.driveId;
-
-                // Timeout: if Google doesn't respond in 8 s, give up gracefully
-                const timeoutId = setTimeout(() => {
-                    if (_silentRestoreMode) {
-                        console.warn('[tryRestoreSession] timed out');
-                        _silentRestoreMode = false;
-                        _silentRestoreResolve = null;
-                        _savedDriveIdForRestore = null;
-                        hideLoadingScreen();
-                        resolve(false);
-                    }
-                }, 8000);
-
-                // Attach a one-time wrapper so the timeout can be cleared
-                const originalResolve = resolve;
-                _silentRestoreResolve = (result) => {
-                    clearTimeout(timeoutId);
-                    originalResolve(result);
-                };
-
-                // prompt: '' means silent — will NOT show a popup
-                tokenClient.requestAccessToken({ prompt: '' });
-            });
+            if (window.WGFirebase?.init) {
+                try { await window.WGFirebase.init(); } catch (e) { /* handled */ }
+                return Boolean(window.WGFirebase.getCurrentUser?.());
+            }
+            return false;
         }
 
         async function handleAdminAccess() {
-            // Already signed in — go straight to dashboard
             if (appState.isAuthenticated) {
                 appState.currentView = 'dashboard';
                 render();
                 return;
             }
-
-            // Try a silent session restore first (no popup, no loading screen flash)
-            const savedSession = authManager.getSession();
-            if (savedSession && window.google?.accounts) {
-                showLoadingScreen();
-                try {
-                    await tryRestoreSession();
-                } catch (e) {
-                    // Silent restore failed — fall through to login page
-                }
-                hideLoadingScreen();
+            if (window.WGFirebase?.init) {
+                try { await window.WGFirebase.init(); } catch (e) { /* handled */ }
             }
-
-            // After restore attempt, either land on dashboard or show login
             appState.currentView = appState.isAuthenticated ? 'dashboard' : 'login';
             render();
         }
 
-        function logout() {
-            if (googleAccessToken && window.google && google.accounts) {
-                try { google.accounts.oauth2.revoke(googleAccessToken, () => { }); } catch (e) { /* ignore */ }
+        async function logout() {
+            if (window.WGFirebase?.signOut) {
+                await window.WGFirebase.signOut();
             }
             googleAccessToken = null;
             driveFileId = null;
@@ -6101,7 +6006,7 @@
                             </nav>
 
                             <div class="flex items-center gap-2 shrink-0">
-                                <button type="button" onclick="handleAdminAccess();" class="hidden md:inline-flex wg-landing-nav-cta">${adminLabel}</button>
+                                <button type="button" onclick="handleAdminAccess();" class="wg-landing-nav-cta">${adminLabel}</button>
                                 <button type="button" onclick="toggleMobileMenu();" class="wg-landing-mobile-btn" aria-label="${appState.isMobileMenuOpen ? 'إغلاق القائمة' : 'فتح القائمة'}">
                                     ${appState.isMobileMenuOpen ? WGIcon('close', 22, 'white') : WGIcon('menu', 22, 'white')}
                                 </button>
@@ -6125,12 +6030,12 @@
                         <section class="wg-landing-hero">
                             <div class="wg-landing-hero-inner">
                                 <div class="wg-landing-hero-split">
-                                    <div>
+                                    <div class="wg-landing-hero-copy">
                                         <div class="wg-landing-kicker">
                                             <span>تصنيع مصري</span>
-                                            <span aria-hidden="true">·</span>
+                                            <span class="wg-landing-kicker-sep" aria-hidden="true">·</span>
                                             <span>توريد جملة وموزعين</span>
-                                            <span aria-hidden="true">·</span>
+                                            <span class="wg-landing-kicker-sep" aria-hidden="true">·</span>
                                             <span>الجودة والتميز في كل قطعة</span>
                                         </div>
                                         <h1 class="wg-landing-hero-title">${escapeHtml(heroTitle)}</h1>
@@ -6156,7 +6061,7 @@
                                     <div class="wg-landing-kpi-item">
                                         <div class="wg-landing-kpi-icon">${WGIcon('calendar', 22, '#FFD700')}</div>
                                         <div>
-                                            <div class="wg-landing-kpi-val"><span class="wg-landing-ltr-num" dir="ltr">+15</span> عاماً</div>
+                                            <div class="wg-landing-kpi-val"><bdi class="wg-landing-ltr-num" dir="ltr">+15</bdi> عاماً</div>
                                             <div class="wg-landing-kpi-label">خبرة مستمرة في التصنيع</div>
                                         </div>
                                     </div>
@@ -6241,7 +6146,7 @@
 
                                     <article class="wg-landing-card wg-landing-card-ink">
                                         <div class="wg-landing-card-icon">${WGIcon('calendar', 24, '#FFD700')}</div>
-                                        <div class="wg-landing-stat-num"><span class="wg-landing-ltr-num" dir="ltr">+15</span></div>
+                                        <div class="wg-landing-stat-num"><bdi class="wg-landing-ltr-num" dir="ltr">+15</bdi></div>
                                         <div class="wg-landing-stat-label">عاماً من الخبرة في الصناعة</div>
                                     </article>
 
@@ -6436,7 +6341,7 @@
             const config = window.elementSdk?.config || defaultConfig;
             const recentBills = appState.bills.slice(-5).reverse();
             const monthlyStats = getMonthlyStats();
-            const storageLabel = appState.storageMode === 'drive' ? 'مزامنة Google Drive' : 'مزامنة محلية';
+            const storageLabel = appState.storageMode === 'firestore' ? 'مزامنة Cloud Firestore' : 'مزامنة محلية';
 
             const analysisHtml = appState.analysisMode ? `
                 <div id="dashboard-analysis-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8 fade-in">
@@ -6799,7 +6704,7 @@
             const activeModels = appState.pricingModels || [];
             const archivedModels = appState.archivedPricingModels || [];
             const displayedModels = appState.pricingTab === 'archived' ? archivedModels : activeModels;
-            const storageLabel = appState.storageMode === 'drive' ? 'Google Drive' : 'المخزن المحلي';
+            const storageLabel = appState.storageMode === 'firestore' ? 'Cloud Firestore' : 'المخزن المحلي';
             const boxesCount = activeModels.filter(m => parseStandardModelName(m.pricingModelName).packaging === 'boxes').length;
             const bagsCount = activeModels.filter(m => parseStandardModelName(m.pricingModelName).packaging === 'bags').length;
             const linkedCustomersCount = appState.customers.filter(c => !!getCustomerDefaultModel(c)).length;
@@ -7423,7 +7328,7 @@
         function renderBills() {
             const config = window.elementSdk?.config || defaultConfig;
             const sortedBills = [...appState.bills].sort((a, b) => new Date(b.billDate) - new Date(a.billDate));
-            const storageLabel = appState.storageMode === 'drive' ? 'Google Drive' : 'المخزن المحلي';
+            const storageLabel = appState.storageMode === 'firestore' ? 'Cloud Firestore' : 'المخزن المحلي';
             return `
                 <div class="fade-in">
                     <div class="flex flex-col md:flex-row md:justify-between md:items-center mb-8 gap-4"><h1 class="wg-screen-title flex items-center gap-3" style="margin:0; color: var(--wg-text-primary);"><span class="w-12 h-12 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, rgba(124,58,237,0.12), rgba(109,40,217,0.08));">${WGIcon('bills', 24, '#7c3aed')}</span>الفواتير</h1><div class="flex items-center gap-3"><span class="sync-badge sync-success">المزامنة: ${storageLabel}</span><button onclick="startNewBill();" class="wg-btn wg-btn-primary wg-btn-sm">${WGIcon('add', 18, 'currentColor')}<span>فاتورة جديدة</span></button></div></div>
@@ -8509,24 +8414,47 @@
 
         async function storageImportJSON() {
             const input = document.createElement('input');
-            input.type = 'file'; input.accept = '.json';
+            input.type = 'file';
+            input.accept = '.json';
             input.onchange = async (e) => {
                 const file = e.target.files[0];
                 if (!file) return;
-                if (!confirm('سيتم استبدال جميع البيانات الحالية بالملف المحدد. هل أنت متأكد؟')) return;
                 try {
                     const text = await file.text();
                     const data = JSON.parse(text);
-                    if (!Array.isArray(data)) { showToast('ملف JSON غير صالح — يجب أن يكون مصفوفة', 'error'); return; }
+                    if (!Array.isArray(data)) {
+                        showToast('ملف JSON غير صالح — يجب أن يكون مصفوفة', 'error');
+                        return;
+                    }
+                    // When connected to Cloud Firestore, open the safe preview & timestamp-aware merge modal
+                    if (appState.storageMode === 'firestore' && window.WGFirebase?.importBackupJson) {
+                        setLoading('storageImport', true);
+                        render();
+                        const preview = await window.WGFirebase.importBackupJson(data, { dryRun: true });
+                        window.wgUi.backupImportModal = {
+                            fileName: file.name,
+                            rawData: data,
+                            preview,
+                            committing: false
+                        };
+                        setLoading('storageImport', false);
+                        render();
+                        return;
+                    }
+                    // Local offline fallback (never touches Firestore)
                     setLoading('storageImport', true);
                     await window.dataSdk.writeRawData(data);
-                    _storageRawData = data; _storageExpandedItem = null;
-                    showToast('تم استيراد البيانات بنجاح', 'success');
+                    _storageRawData = data;
+                    _storageExpandedItem = null;
+                    showToast('تم استيراد البيانات محلياً بنجاح', 'success');
                     render();
-                } catch (e) {
-                    console.error('Import failed:', e);
-                    showToast('فشل استيراد البيانات — تأكد من صحة الملف', 'error');
-                } finally { setLoading('storageImport', false); }
+                } catch (err) {
+                    console.error('Import failed:', err);
+                    showToast(err?.message || 'فشل استيراد البيانات — تأكد من صحة الملف', 'error');
+                } finally {
+                    setLoading('storageImport', false);
+                    render();
+                }
             };
             input.click();
         }
@@ -9441,8 +9369,17 @@
     </script>
     <script src="assets/js/wg-views.js"></script>
     <script>
+        window.appState = appState;
+        window.GOOGLE_CLIENT_ID = GOOGLE_CLIENT_ID;
+        window.showLoadingScreen = showLoadingScreen;
+        window.hideLoadingScreen = hideLoadingScreen;
+        window.setLoading = setLoading;
+        window.loadScriptOnce = loadScriptOnce;
+        window.render = render;
+        window.showToast = showToast;
         init();
     </script>
+    <script type="module" src="assets/js/wg-firebase.js"></script>
 </body>
 
 </html>

@@ -1,0 +1,180 @@
+{
+  "entities": {
+    "PricingModel": {
+      "title": "PricingModel",
+      "description": "Garment pricing matrix matching Android /users/{uid}/pricingModels documents.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "pricingModelName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "unitSystem": { "type": "string", "enum": ["package", "piece"] },
+        "sizes": { "type": "array", "description": "1 to 60 integer garment sizes" },
+        "categories": { "type": "array", "description": "Up to 40 category maps containing name and prices" },
+        "archived": { "type": "boolean" },
+        "exportTag": { "type": "string", "maxLength": 120 },
+        "exportName": { "type": "string", "maxLength": 120 },
+        "exportDateLabel": { "type": "string", "maxLength": 60 },
+        "exportFontSize": { "type": "number" },
+        "exportHeaderMode": { "type": "string", "enum": ["auto", "three-zone", "two-zone"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "pricingModelName", "unitSystem", "sizes", "categories", "archived", "createdAt", "updatedAt"]
+    },
+    "Bill": {
+      "title": "Bill",
+      "description": "Wholesale invoice supporting multi-model items and negative discount rows.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "billNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "billDateMillis": { "type": "number" },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "modelId": { "type": "string", "maxLength": 128 },
+        "modelName": { "type": "string", "maxLength": 120 },
+        "unitSystem": { "type": "string", "enum": ["package", "piece"] },
+        "displayUnitSystem": { "type": "string", "enum": ["package", "piece"] },
+        "items": { "type": "array", "description": "Up to 300 bill item maps (negative unitPrice permitted for discounts)" },
+        "billTotal": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "billNumber", "billDateMillis", "unitSystem", "displayUnitSystem", "items", "billTotal", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer profile with optional default pricing model and unit preference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "defaultModelId": { "type": "string", "maxLength": 128 },
+        "defaultModelName": { "type": "string", "maxLength": 120 },
+        "defaultUnitSystem": { "type": "string", "enum": ["", "package", "piece"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "createdAt", "updatedAt"]
+    },
+    "CompanySettings": {
+      "title": "CompanySettings",
+      "description": "Company branding and export defaults.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "companyPhone": { "type": "string", "maxLength": 40 },
+        "companyAddress": { "type": "string", "maxLength": 200 },
+        "companyFooter": { "type": "string", "maxLength": 240 },
+        "companyLogoBase64": { "type": "string", "maxLength": 400000 },
+        "pngQuality": { "type": "string", "enum": ["standard", "high", "ultra"] },
+        "modelThemes": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "companyName", "pngQuality", "createdAt", "updatedAt"]
+    },
+    "FabricFactoryProfile": {
+      "title": "FabricFactoryProfile",
+      "description": "Fabric costing factory profile with up to 60 dated effective points.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "rawInputMode": { "type": "string", "enum": ["usd_formula", "direct_egp"] },
+        "yarnPriceUsd": { "type": "number" },
+        "weavingCostEgp": { "type": "number" },
+        "directRawPriceEgp": { "type": "number" },
+        "weightLossPercent": { "type": "number" },
+        "lossCalcMode": { "type": "string", "enum": ["yield_loss", "markup"] },
+        "dyeingCostPerKg": { "type": "number" },
+        "stageTwoPercent": { "type": "number" },
+        "stageTwoFixedEgp": { "type": "number" },
+        "stageTwoCalcMode": { "type": "string", "enum": ["yield_loss", "markup"] },
+        "defaultProfile": { "type": "boolean" },
+        "effectivePoints": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "rawInputMode", "defaultProfile", "createdAt", "updatedAt"]
+    },
+    "SewingProfile": {
+      "title": "SewingProfile",
+      "description": "Sewing and trader margin profile with up to 60 dated effective points.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "cuttingLossPercent": { "type": "number" },
+        "cuttingCalcMode": { "type": "string", "enum": ["yield_loss", "markup"] },
+        "sewingCostPerKg": { "type": "number" },
+        "traderMarginMode": { "type": "string", "enum": ["fixed", "percent"] },
+        "traderMarginValue": { "type": "number" },
+        "defaultProfile": { "type": "boolean" },
+        "effectivePoints": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "cuttingCalcMode", "traderMarginMode", "defaultProfile", "createdAt", "updatedAt"]
+    },
+    "ProductionCostEntry": {
+      "title": "ProductionCostEntry",
+      "description": "Per-day manual costing ledger override.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dayKey": { "type": "string", "maxLength": 16 },
+        "entryDateMillis": { "type": "number" },
+        "dateLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "usdRateUsed": { "type": "number" },
+        "fabricProfileId": { "type": "string", "maxLength": 128 },
+        "fabricProfileName": { "type": "string", "maxLength": 120 },
+        "sewingProfileId": { "type": "string", "maxLength": 128 },
+        "sewingProfileName": { "type": "string", "maxLength": 120 },
+        "rawFabricPrice": { "type": "number" },
+        "afterDyeingStage1Price": { "type": "number" },
+        "afterDyeingPrice": { "type": "number" },
+        "afterCuttingPrice": { "type": "number" },
+        "finishedGarmentPrice": { "type": "number" },
+        "traderSellingPrice": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "entryDateMillis", "dateLabel", "usdRateUsed", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/pricingModels/{modelId}": {
+      "schema": { "$ref": "#/entities/PricingModel" },
+      "description": "Owner-scoped pricing model documents shared in real time between Web and Android."
+    },
+    "/users/{userId}/bills/{billId}": {
+      "schema": { "$ref": "#/entities/Bill" },
+      "description": "Owner-scoped invoices supporting multi-model items and discount lines."
+    },
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Owner-scoped customer directory with default pricing model preferences."
+    },
+    "/users/{userId}/settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/CompanySettings" },
+      "description": "Owner-scoped company branding and export settings."
+    },
+    "/users/{userId}/fabricProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/FabricFactoryProfile" },
+      "description": "Owner-scoped fabric costing factory profiles with dated effective points."
+    },
+    "/users/{userId}/sewingProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/SewingProfile" },
+      "description": "Owner-scoped sewing and trader margin profiles with dated effective points."
+    },
+    "/users/{userId}/costingEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/ProductionCostEntry" },
+      "description": "Owner-scoped per-day manual costing overrides."
+    }
+  }
+}

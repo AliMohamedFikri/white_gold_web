@@ -199,10 +199,20 @@
         const { showSync = false, showBack = false, onBack = '', rightExtra = '' } = options;
         let syncHtml = '';
         if (showSync) {
-            const dotClass = wgUi.isPreviewMode ? 'amber' : (appState.storageMode === 'drive' ? '' : 'muted');
+            const fbStatus = window.WGFirebaseStatus || {};
+            const isFirestore = appState.storageMode === 'firestore';
+            const dotClass = wgUi.isPreviewMode
+                ? 'amber'
+                : (isFirestore
+                    ? (fbStatus.hasPendingWrites || fbStatus.fromCache || fbStatus.error ? 'amber' : '')
+                    : 'muted');
             const label = wgUi.isPreviewMode
                 ? 'وضع المعاينة المحلي'
-                : (appState.storageMode === 'drive' ? 'مزامنة سحابية نشطة' : 'تخزين محلي نشط');
+                : (isFirestore
+                    ? (fbStatus.hasPendingWrites
+                        ? 'جاري مزامنة التغييرات...'
+                        : (fbStatus.fromCache ? 'وضع عدم الاتصال (مؤقت)' : 'Cloud Firestore متصل'))
+                    : 'تخزين محلي نشط');
             syncHtml = `<div class="wg-sync-row"><span class="wg-sync-dot ${dotClass}"></span><span>${esc(label)}</span></div>`;
         }
         const backBtn = showBack
@@ -1827,68 +1837,115 @@
         render();
     }
 
-    /* ── Storage Screen (Muted Gray Drive Icon when Disconnected + Custom IDs + Archive Restore) ── */
+    /* ── Storage Screen (Cloud Firestore Live Sync + One-Way Drive Backup + Safe JSON Import + Archive Restore) ── */
     window.renderStorage = function () {
-        const driveConnected = appState.storageMode === 'drive' && !_driveAuthExpired;
+        const fbStatus = window.WGFirebaseStatus || {};
+        const isFirestore = appState.storageMode === 'firestore';
+        const isPreview = !!wgUi.isPreviewMode;
+        const driveBackup = window.WGDriveBackupStatus || {};
         const drivePrefs = E().DrivePrefsManager.get();
         const archivedModels = appState.archivedPricingModels || [];
+        const backingUp = typeof isLoading === 'function' && isLoading('driveBackup');
+        const importing = typeof isLoading === 'function' && isLoading('storageImport');
 
-        const iconColor = _driveAuthExpired ? 'var(--wg-danger)' : (driveConnected ? 'var(--wg-emerald)' : 'var(--wg-text-secondary)');
-        const statusBg = _driveAuthExpired ? 'var(--wg-danger-soft)' : (driveConnected ? 'var(--wg-success-bg)' : 'var(--wg-surface-variant)');
-        const statusBorder = _driveAuthExpired ? 'var(--wg-danger-border)' : (driveConnected ? 'var(--wg-success-border)' : 'var(--wg-outline)');
-        const statusLabel = _driveAuthExpired ? 'انتهت جلسة Google Drive' : (driveConnected ? 'متصل بـ Google Drive' : 'غير متصل');
+        const iconColor = isPreview
+            ? 'var(--wg-amber)'
+            : (isFirestore ? (fbStatus.fromCache ? 'var(--wg-amber)' : 'var(--wg-emerald)') : 'var(--wg-text-secondary)');
+        const statusBg = isPreview
+            ? 'var(--wg-gold-soft)'
+            : (isFirestore ? (fbStatus.fromCache ? 'var(--wg-gold-soft)' : 'var(--wg-success-bg)') : 'var(--wg-surface-variant)');
+        const statusBorder = isPreview
+            ? 'var(--wg-gold-border)'
+            : (isFirestore ? (fbStatus.fromCache ? 'var(--wg-gold-border)' : 'var(--wg-success-border)') : 'var(--wg-outline)');
+        const statusLabel = isPreview
+            ? 'وضع المعاينة المحلي (منفصل عن السحابة)'
+            : (isFirestore
+                ? (fbStatus.hasPendingWrites
+                    ? 'جاري مزامنة التعديلات المعلقة...'
+                    : (fbStatus.fromCache ? 'متصل (قراءة من الذاكرة المؤقتة دون إنترنت)' : 'متزامن لحظياً مع Cloud Firestore'))
+                : 'غير متصل بحساب Google');
+        const lastSyncText = fbStatus.lastSyncedAt
+            ? new Date(fbStatus.lastSyncedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
+            : '';
 
         return `
             <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
                 ${renderTopHeader('التخزين والنسخ الاحتياطي')}
 
-                <!-- Google Drive Sync Card -->
+                <!-- Primary Database: Cloud Firestore -->
                 <section class="wg-card" style="padding:16px; display:flex; flex-direction:column; gap:12px;">
-                    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px; border-radius:14px; background:${statusBg}; border:1px solid ${statusBorder};">
-                        <div style="display:flex; align-items:center; gap:10px;">
-                            <span style="color:${iconColor}; display:flex;">${ic(_driveAuthExpired ? 'cloudOff' : 'cloud', 26, iconColor)}</span>
-                            <div>
-                                <div style="font-size:15px; font-weight:800; color:var(--wg-text-primary);">Google Drive</div>
-                                <div style="font-size:12px; font-weight:700; color:${iconColor};">${esc(statusLabel)}</div>
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px; border-radius:14px; background:${statusBg}; border:1px solid ${statusBorder};">
+                        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                            <span style="color:${iconColor}; display:flex;">${ic(isFirestore ? 'cloud' : 'cloudOff', 26, iconColor)}</span>
+                            <div style="min-width:0;">
+                                <div style="font-size:15px; font-weight:800; color:var(--wg-text-primary);">Cloud Firestore</div>
+                                <div style="font-size:12px; font-weight:700; color:${iconColor};">${esc(statusLabel)}${lastSyncText ? ` • ${esc(lastSyncText)}` : ''}</div>
+                                ${isFirestore && fbStatus.projectId ? `<div class="wg-ltr" style="font-size:11px; color:var(--wg-text-secondary); margin-top:2px;">${esc(fbStatus.projectId)}</div>` : ''}
                             </div>
                         </div>
-                        <button type="button" onclick="signInWithGoogle();" class="wg-btn ${driveConnected ? 'wg-btn-emerald' : 'wg-btn-primary'} wg-btn-sm">${driveConnected ? 'إعادة المزامنة' : 'ربط Drive'}</button>
+                        ${isFirestore
+                            ? `<button type="button" onclick="window.WGFirebase && window.WGFirebase.fetchFullUnifiedRaw().then(() => { showToast('تم تحديث البيانات من Cloud Firestore','success'); render(); });" class="wg-btn wg-btn-emerald wg-btn-sm">${ic('refresh', 16)} تحديث</button>`
+                            : (!isPreview ? `<button type="button" onclick="signInWithGoogle();" class="wg-btn wg-btn-primary wg-btn-sm">تسجيل الدخول بـ Google</button>` : '')}
                     </div>
-
-                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">
-                        <div>
-                            <label class="wg-label">معرّف ملف مخصص (Custom File ID / رابط)</label>
-                            <input type="text" id="wg-drive-file-id" class="wg-input wg-ltr" value="${esc(drivePrefs.customFileId)}" placeholder="اختياري — لمطابقة نفس الملف عبر الأجهزة" />
-                        </div>
-                        <div>
-                            <label class="wg-label">معرّف مجلد مخصص (Folder ID / رابط)</label>
-                            <input type="text" id="wg-drive-folder-id" class="wg-input wg-ltr" value="${esc(drivePrefs.customFolderId)}" placeholder="اختياري" />
-                        </div>
-                    </div>
-                    <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" style="align-self:flex-start;" onclick="wgViews.saveDriveIds();">حفظ معرّفات Drive</button>
                 </section>
 
                 <!-- KPIs -->
                 <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px;">
                     <div class="wg-card-compact"><div style="font-size:12px; color:var(--wg-text-secondary);">نماذج نشطة</div><div class="wg-tabular font-extrabold" style="font-size:22px; color:var(--wg-crimson);">${(appState.pricingModels || []).length}</div></div>
-                    <div class="wg-card-compact"><div style="font-size:12px; color:var(--wg-text-secondary);">نماذج مؤرشفة</div><div class="wg-tabular font-extrabold" style="font-size:22px; color:var(--wg-amber);">${archivedModels.length}</div></div>
+                    <div class="wg-card-compact">
+                        <div style="font-size:12px; color:var(--wg-text-secondary);">نماذج مؤرشفة</div>
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                            <div class="wg-tabular font-extrabold" style="font-size:22px; color:var(--wg-amber);">${archivedModels.length}</div>
+                            ${isFirestore && !fbStatus.archivedLoaded ? `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="window.WGFirebase.loadArchivedModels({force:true});">عرض</button>` : ''}
+                        </div>
+                    </div>
                     <div class="wg-card-compact"><div style="font-size:12px; color:var(--wg-text-secondary);">الفواتير</div><div class="wg-tabular font-extrabold" style="font-size:22px; color:var(--wg-emerald);">${(appState.bills || []).length}</div></div>
                     <div class="wg-card-compact"><div style="font-size:12px; color:var(--wg-text-secondary);">العملاء</div><div class="wg-tabular font-extrabold" style="font-size:22px;">${(appState.customers || []).length}</div></div>
                 </div>
 
-                <!-- Local JSON Backup -->
+                <!-- Optional One-Way Google Drive Backup -->
+                <section class="wg-card" style="padding:16px; display:flex; flex-direction:column; gap:12px;">
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+                        <div>
+                            <h2 style="font-size:15px; font-weight:800; margin:0;">Google Drive (نسخ احتياطي أحادي الاتجاه)</h2>
+                            <p style="font-size:12px; color:var(--wg-text-secondary); margin:4px 0 0;">يتم رفع نسخة JSON كاملة (بما فيها الأرشيف وملفات التكلفة) إلى Drive فقط عند الضغط — لا تتم القراءة منه كقاعدة بيانات.</p>
+                            ${driveBackup.lastBackupAt ? `<div style="font-size:11px; color:var(--wg-emerald); font-weight:700; margin-top:4px;">آخر نسخة مرفوعة: ${esc(new Date(driveBackup.lastBackupAt).toLocaleString('ar-EG'))}</div>` : ''}
+                        </div>
+                        <button type="button" ${!isFirestore || backingUp ? 'disabled' : ''} onclick="window.WGFirebase && window.WGFirebase.uploadOneWayDriveBackup();" class="wg-btn wg-btn-primary wg-btn-sm">
+                            ${backingUp ? '<div class="loading-spinner" style="width:15px;height:15px;"></div>' : ic('upload', 16)}
+                            <span>رفع نسخة إلى Drive</span>
+                        </button>
+                    </div>
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">
+                        <div>
+                            <label class="wg-label">معرّف ملف مخصص (اختياري)</label>
+                            <input type="text" id="wg-drive-file-id" class="wg-input wg-ltr" value="${esc(drivePrefs.customFileId)}" placeholder="ID أو رابط الملف" />
+                        </div>
+                        <div>
+                            <label class="wg-label">معرّف مجلد مخصص (اختياري)</label>
+                            <input type="text" id="wg-drive-folder-id" class="wg-input wg-ltr" value="${esc(drivePrefs.customFolderId)}" placeholder="ID أو رابط المجلد" />
+                        </div>
+                    </div>
+                    <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" style="align-self:flex-start;" onclick="wgViews.saveDriveIds();">حفظ معرّفات Drive</button>
+                </section>
+
+                <!-- Local JSON Backup & Safe One-Time Import -->
                 <section class="wg-card" style="padding:16px;">
-                    <h2 style="font-size:15px; font-weight:800; margin:0 0 10px;">النسخ الاحتياطي المحلي (JSON)</h2>
+                    <h2 style="font-size:15px; font-weight:800; margin:0 0 6px;">النسخ الاحتياطي المحلي والاستيراد الآمن (JSON)</h2>
+                    <p style="font-size:12px; color:var(--wg-text-secondary); margin:0 0 12px;">يعرض الاستيراد معاينة كاملة قبل الحفظ ولا يكتب فوق أي سجل أحدث محفوظ من تطبيق الأندرويد.</p>
                     <div style="display:flex; flex-wrap:wrap; gap:8px;">
                         <button type="button" class="wg-btn wg-btn-emerald" onclick="storageExportJSON();">${ic('download', 17)} تصدير white_gold_app_data.json</button>
-                        <button type="button" class="wg-btn wg-btn-amber" onclick="storageImportJSON();">${ic('upload', 17)} استيراد نسخة JSON</button>
+                        <button type="button" ${importing ? 'disabled' : ''} class="wg-btn wg-btn-amber" onclick="storageImportJSON();">${ic('upload', 17)} ${importing ? 'جاري التحليل...' : 'استيراد نسخة JSON (معاينة أولاً)'}</button>
                     </div>
                 </section>
 
-                <!-- Archived Pricing Models -->
+                <!-- Archived Pricing Models (Lazy-loaded on demand) -->
                 <section class="wg-card" style="padding:16px;">
-                    <h2 style="font-size:15px; font-weight:800; margin:0 0 10px;">أرشيف نماذج التسعير (${archivedModels.length})</h2>
-                    ${archivedModels.length === 0 ? `<div style="font-size:13px; color:var(--wg-text-secondary);">لا توجد نماذج مؤرشفة حالياً.</div>` : `
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+                        <h2 style="font-size:15px; font-weight:800; margin:0;">أرشيف نماذج التسعير (${archivedModels.length})</h2>
+                        ${isFirestore ? `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="window.WGFirebase.loadArchivedModels({force:true}).then(() => showToast('تم تحميل النماذج المؤرشفة','success'));">${ic('refresh', 15)} ${fbStatus.archivedLoaded ? 'تحديث الأرشيف' : 'تحميل الأرشيف'}</button>` : ''}
+                    </div>
+                    ${archivedModels.length === 0 ? `<div style="font-size:13px; color:var(--wg-text-secondary);">${isFirestore && !fbStatus.archivedLoaded ? 'اضغط «تحميل الأرشيف» لعرض النماذج المؤرشفة.' : 'لا توجد نماذج مؤرشفة حالياً.'}</div>` : `
                         <div style="display:flex; flex-direction:column; gap:8px;">
                             ${archivedModels.map(m => {
                                 const mid = esc(m.__backendId);
@@ -1919,9 +1976,28 @@
         render();
     }
 
+    async function commitBackupImport() {
+        const m = wgUi.backupImportModal;
+        if (!m || m.committing || !window.WGFirebase?.importBackupJson) return;
+        m.committing = true;
+        render();
+        try {
+            const res = await window.WGFirebase.importBackupJson(m.rawData, { dryRun: false });
+            wgUi.backupImportModal = null;
+            showToast(`تم استيراد ${res.totalWrites} سجل بنجاح (تخطي ${res.skippedNewer} سجل أحدث)`, 'success');
+            render();
+        } catch (err) {
+            console.error('Backup import commit failed:', err);
+            m.committing = false;
+            showToast(err?.message || 'حدث خطأ أثناء الاستيراد', 'error');
+            render();
+        }
+    }
+
     function resolveAccountDisplay() {
         const isPreview = !!wgUi.isPreviewMode || appState.currentUser?.source === 'preview';
-        const isDrive = !isPreview && appState.storageMode === 'drive';
+        const isFirestore = !isPreview && appState.storageMode === 'firestore';
+        const fbStatus = window.WGFirebaseStatus || {};
         const rawEmail = String(appState.currentUser?.email || '').trim();
         const cachedProfile = !isPreview ? E().SessionManager.getProfile?.() : null;
         const email = isPreview
@@ -1930,7 +2006,7 @@
         const rawName = String(appState.currentUser?.name || '').trim();
         const name = isPreview
             ? 'معاينة محلية'
-            : ((rawName && rawName !== 'مدير النظام' && rawName !== 'معاينة محلية' ? rawName : '') || cachedProfile?.name || (isDrive ? 'حساب Google' : 'حساب محلي'));
+            : ((rawName && rawName !== 'مدير النظام' && rawName !== 'معاينة محلية' ? rawName : '') || cachedProfile?.name || (isFirestore ? 'حساب Google' : 'حساب محلي'));
         const rawPhoto = isPreview
             ? ''
             : (String(appState.currentUser?.photoUrl || '').trim() || cachedProfile?.photoUrl || '');
@@ -1942,7 +2018,8 @@
             ? (Array.from(parts[0])[0] + Array.from(parts[1])[0]).toUpperCase()
             : Array.from(initialsSource).slice(0, 2).join('').toUpperCase();
 
-        const driveExpired = isDrive && typeof _driveAuthExpired !== 'undefined' && !!_driveAuthExpired;
+        const isDrive = isFirestore;
+        const driveExpired = false;
         let statusLabel = 'تخزين محلي';
         let statusBadgeClass = 'wg-badge-neutral';
         let statusIcon = 'cloudOff';
@@ -1950,21 +2027,17 @@
             statusLabel = 'وضع المعاينة المحلي';
             statusBadgeClass = 'wg-badge-gold';
             statusIcon = 'shield';
-        } else if (driveExpired) {
-            statusLabel = 'انتهت جلسة Google Drive';
-            statusBadgeClass = 'wg-badge-gold';
-            statusIcon = 'cloudOff';
-        } else if (isDrive) {
-            statusLabel = 'متصل بـ Google Drive';
-            statusBadgeClass = 'wg-badge-success';
+        } else if (isFirestore) {
+            statusLabel = fbStatus.fromCache ? 'متصل (ذاكرة مؤقتة دون إنترنت)' : 'متزامن مع Cloud Firestore';
+            statusBadgeClass = fbStatus.fromCache ? 'wg-badge-gold' : 'wg-badge-success';
             statusIcon = 'cloud';
         }
 
         const hubSubtitle = isPreview
             ? 'معاينة محلية (بيانات مؤقتة)'
-            : (email || (isDrive ? 'متصل بـ Google Drive' : 'حساب محلي (غير متصل)'));
+            : (email || (isFirestore ? 'متصل بـ Cloud Firestore' : 'حساب محلي (غير متصل)'));
 
-        return { isPreview, isDrive, driveExpired, email, name, photoUrl, initials, statusLabel, statusBadgeClass, statusIcon, hubSubtitle };
+        return { isPreview, isDrive, isFirestore, driveExpired, email, name, photoUrl, initials, statusLabel, statusBadgeClass, statusIcon, hubSubtitle };
     }
 
     /* ── Settings Hub + Unified Costing & Production Profiles + Timelines + Wizards ── */
@@ -2263,10 +2336,10 @@
             const avatarHtml = acct.photoUrl
                 ? `<img src="${esc(acct.photoUrl)}" alt="${esc(acct.name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';" /><span class="wg-account-avatar-initials" style="display:none;">${esc(acct.initials)}</span>`
                 : `<span class="wg-account-avatar-initials">${esc(acct.initials)}</span>`;
-            const secondaryActionHtml = acct.isDrive && !acct.driveExpired
+            const secondaryActionHtml = acct.isFirestore
                 ? `<button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="window.fetchGoogleDriveProfile && window.fetchGoogleDriveProfile({ showFeedback: true });">${ic('refresh', 16)}<span>تحديث بيانات الحساب</span></button>`
                 : (!acct.isPreview
-                    ? `<button type="button" class="wg-btn wg-btn-emerald wg-btn-sm" onclick="signInWithGoogle();">${ic('cloud', 16)}<span>${acct.driveExpired ? 'إعادة الربط بـ Google Drive' : 'ربط Google Drive'}</span></button>`
+                    ? `<button type="button" class="wg-btn wg-btn-emerald wg-btn-sm" onclick="signInWithGoogle();">${ic('cloud', 16)}<span>تسجيل الدخول بـ Google</span></button>`
                     : '');
             return `
                 <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
@@ -2694,6 +2767,40 @@
             html += renderExcelImportModal();
         }
 
+        // 6. One-Time Backup JSON Import Preview Modal
+        if (wgUi.backupImportModal) {
+            const m = wgUi.backupImportModal;
+            const p = m.preview || {};
+            html += `
+                <div class="wg-modal-backdrop" onclick="if(!wgUi.backupImportModal?.committing){wgUi.backupImportModal=null; render();}">
+                    <div class="wg-modal-card" onclick="event.stopPropagation();" style="max-width:480px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                            <h3 style="font-size:17px; font-weight:800; margin:0;">معاينة استيراد النسخة الاحتياطية</h3>
+                            <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" ${m.committing ? 'disabled' : ''} onclick="wgUi.backupImportModal=null; render();">إغلاق</button>
+                        </div>
+                        <div class="wg-ltr" style="font-size:12px; color:var(--wg-text-secondary); margin-bottom:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(m.fileName || '')}</div>
+                        <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; margin-bottom:12px;">
+                            <div class="wg-card-compact"><div style="font-size:11px; color:var(--wg-text-secondary);">نماذج نشطة</div><div class="wg-tabular font-extrabold" style="font-size:18px; color:var(--wg-crimson);">${p.activeModels || 0}</div></div>
+                            <div class="wg-card-compact"><div style="font-size:11px; color:var(--wg-text-secondary);">نماذج مؤرشفة</div><div class="wg-tabular font-extrabold" style="font-size:18px; color:var(--wg-amber);">${p.archivedModels || 0}</div></div>
+                            <div class="wg-card-compact"><div style="font-size:11px; color:var(--wg-text-secondary);">الفواتير</div><div class="wg-tabular font-extrabold" style="font-size:18px; color:var(--wg-emerald);">${p.bills || 0}</div></div>
+                            <div class="wg-card-compact"><div style="font-size:11px; color:var(--wg-text-secondary);">العملاء</div><div class="wg-tabular font-extrabold" style="font-size:18px;">${p.customers || 0}</div></div>
+                        </div>
+                        <div class="wg-card-nested" style="padding:10px; font-size:12px; display:flex; flex-direction:column; gap:4px; margin-bottom:14px;">
+                            <div>إعدادات الشركة: <strong>${p.settings || 0}</strong> • ملفات قماش/خياطة: <strong>${(p.fabricProfiles || 0) + (p.sewingProfiles || 0)}</strong></div>
+                            <div>سجلات تم تصحيح إجماليها تلقائياً (bt): <strong>${p.staleTotalsFixed || 0}</strong></div>
+                            <div>سجلات سيتم تخطيها (أحدث في Firestore): <strong>${p.skippedNewer || 0}</strong></div>
+                            <div>إجمالي عمليات الدمج الآمن: <strong>${p.totalWrites || 0}</strong></div>
+                        </div>
+                        <div style="display:flex; gap:8px;">
+                            <button type="button" class="wg-btn wg-btn-outlined" style="flex:1;" ${m.committing ? 'disabled' : ''} onclick="wgUi.backupImportModal=null; render();">إلغاء</button>
+                            <button type="button" class="wg-btn wg-btn-emerald" style="flex:1;" ${m.committing || !p.totalWrites ? 'disabled' : ''} onclick="wgViews.commitBackupImport();">
+                                ${m.committing ? '<div class="loading-spinner" style="width:16px;height:16px;"></div> جاري الاستيراد...' : 'بدء الاستيراد الآمن'}
+                            </button>
+                        </div>
+                    </div>
+                </div>`;
+        }
+
         return html;
     }
 
@@ -2722,6 +2829,7 @@
         openCustomerModal,
         saveCustomerModal,
         saveDriveIds,
+        commitBackupImport,
         openSettingsHub,
         pushSettingsSection,
         goBackSettings,
