@@ -51,6 +51,17 @@ const MAX_LOGO_CHARS = 400000;
 const BATCH_CHUNK_SIZE = 400;
 const DRIVE_BACKUP_FILE_NAME = 'white_gold_app_data.json';
 
+// Public Firebase Web client config fallback for static hosts (e.g. GitHub Pages / whitegold.page / static previews)
+const DEFAULT_FIREBASE_CONFIG = Object.freeze({
+    apiKey: 'AIzaSyB298HdnPZHMXic0YGbHBPAIJO-7KsDk-A',
+    authDomain: 'white-gold-494421.firebaseapp.com',
+    projectId: 'white-gold-494421',
+    storageBucket: 'white-gold-494421.firebasestorage.app',
+    messagingSenderId: '71408342464',
+    appId: '1:71408342464:web:1ca74bea76b1cbb7562425',
+    firestoreDatabaseId: 'ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32',
+});
+
 let _app = null;
 let _auth = null;
 let _db = null;
@@ -697,24 +708,31 @@ function schedulePushToUi() {
 }
 
 /* ── Firebase Initialization ── */
+function resolveFirebaseConfig() {
+    const injected = typeof window !== 'undefined' ? window.__WG_FIREBASE_CONFIG__ : null;
+    if (injected && typeof injected === 'object' && injected.apiKey && injected.projectId) {
+        return { ...DEFAULT_FIREBASE_CONFIG, ...injected };
+    }
+    return { ...DEFAULT_FIREBASE_CONFIG };
+}
+
 async function ensureInitialized() {
     if (_initPromise) return _initPromise;
     _initPromise = (async () => {
-        const res = await fetch('/api/firebase-config', { cache: 'no-store' });
-        if (!res.ok) throw new Error('Failed to load Firebase config: HTTP ' + res.status);
-        const cfg = await res.json();
-        _config = cfg;
-        _status.projectId = cfg.projectId || '';
-        _status.dbId = cfg.firestoreDatabaseId || '(default)';
+        try {
+            const cfg = resolveFirebaseConfig();
+            _config = cfg;
+            _status.projectId = cfg.projectId || '';
+            _status.dbId = cfg.firestoreDatabaseId || '(default)';
 
-        _app = getApps().length ? getApp() : initializeApp({
-            apiKey: cfg.apiKey,
-            authDomain: cfg.authDomain,
-            projectId: cfg.projectId,
-            storageBucket: cfg.storageBucket,
-            messagingSenderId: cfg.messagingSenderId,
-            appId: cfg.appId,
-        });
+            _app = getApps().length ? getApp() : initializeApp({
+                apiKey: cfg.apiKey,
+                authDomain: cfg.authDomain,
+                projectId: cfg.projectId,
+                storageBucket: cfg.storageBucket,
+                messagingSenderId: cfg.messagingSenderId,
+                appId: cfg.appId,
+            });
 
         _auth = getAuth(_app);
         _googleProvider = new GoogleAuthProvider();
@@ -748,6 +766,10 @@ async function ensureInitialized() {
                 _status.connected = false;
             }
         });
+        } catch (err) {
+            _initPromise = null;
+            throw err;
+        }
     })();
     return _initPromise;
 }

@@ -23,7 +23,7 @@ The entire interface is fully RTL (right-to-left) with isolated LTR spans for we
 | Frontend | HTML5, CSS3, Vanilla JavaScript (`index.html`) |
 | Styling | Precompiled Tailwind CSS (`assets/css/tailwind.css`), Custom CSS (Glassmorphism, Mesh gradients, Animations) |
 | Icons | Centralized inline SVG icon library (`assets/icons.js` — `WGIcon`) |
-| Server / Static Host | Express server (`server.js` on port `3000`, serving `/api/firebase-config`) |
+| Server / Static Host | Express server (`server.js` on port `3000`, injecting `window.__WG_FIREBASE_CONFIG__` + serving `/api/firebase-config`) or static HTTPS host (`whitegold.page` fallback) |
 | Real-Time Cloud DB | Cloud Firestore (named DB `ai-studio-android-whitegol-828d14d6-1a2d-4a59-a55a-b080b7bada32`, offline persistence enabled) |
 | One-Way Cloud Backup | Google Drive API v3 (optional one-way JSON backup upload only) |
 | Local Storage | `localStorage` / IndexedDB (Firebase persistent local cache + preview fallback) |

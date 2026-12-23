@@ -2763,17 +2763,11 @@
 
         async function initOptionalSdks() {
             const isWebContext = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-            if (!isWebContext) return;
-            const results = await Promise.allSettled([
+            if (!isWebContext || window.__ENABLE_HOST_SDKS__ !== true) return;
+            await Promise.allSettled([
                 loadOptionalSdkScript('/_sdk/data_sdk.js'),
                 loadOptionalSdkScript('/_sdk/element_sdk.js')
             ]);
-            // Optional: log which SDKs were found
-            const names = ['dataSdk', 'elementSdk'];
-            results.forEach((r, i) => {
-                if (r.status === 'fulfilled' && r.value) console.log(WGIcon('check') + ' ' + names[i] + ' loaded');
-                else console.info(WGIcon('info') + ' ' + names[i] + ' not found — using built-in fallback');
-            });
         }
 
         const MODEL_THEME_DEFAULTS = {

@@ -197,7 +197,7 @@ These are architectural constraints of a client-side application with optional s
 - **Security Controls:**
   - Strict owner isolation (`isOwner(userId)`) under `/users/{uid}/...` across all 7 collections (`pricingModels`, `bills`, `customers`, `settings`, `fabricProfiles`, `sewingProfiles`, `costingEntries`), aligned verbatim with the Android app's live `firestore.rules`.
   - Document IDs are sanitized (`^[a-zA-Z0-9_\-]+$`), timestamps enforce `createdAt`/`updatedAt <= request.time`, numeric fields and string lengths are bounded client-side before write to match rule invariants (`exportFontSize` as string, integer `sizes`, `billTotal >= 0`, `costingEntries` without unallowlisted fields).
-  - `/api/firebase-config` in `server.js` serves only non-secret public Firebase Web identifiers with `Cache-Control: no-store` and `.env.example` stays secret-free.
+  - `server.js` injects public Firebase Web identifiers into `window.__WG_FIREBASE_CONFIG__` on `index.html` and serves `/api/firebase-config` with `Cache-Control: no-store`, while `wg-firebase.js` falls back cleanly to `DEFAULT_FIREBASE_CONFIG` on static hosts so `.env.example` stays secret-free and `/api/firebase-config` 404s are eliminated.
   - Google Drive OAuth access tokens (`drive.file` for one-way JSON backup only) are never persisted to `localStorage` and are revoked on sign-out.
 
 ### 2. Content Security Policy Update & Popup Sign-In Hardening (`index.html`, `assets/js/wg-firebase.js`)
