@@ -1,6 +1,6 @@
 # Security Improvements Applied to Billing App
 
-> **Current Architecture Note:** Authentication, CSP, and persistence have since been upgraded to **Firebase Auth + Cloud Firestore** (`firestore.rules`) and precompiled Tailwind CSS (`'unsafe-eval'` removed). See [`/SECURITY.md`](../SECURITY.md) for full Rounds 1–5 details.
+> **Current Architecture Note:** Authentication, CSP, and persistence have been upgraded to **Firebase Auth** (Email/Password + Google), **live-only Cloud Firestore** (`memoryLocalCache()`, `firestore.rules`), isolated **IndexedDB Local Mode** (`white_gold_local_db`, `schemaVersion: 1` JSON + non-destructive merge pipeline), and precompiled Tailwind CSS (`'unsafe-eval'` removed). See [`/SECURITY.md`](../SECURITY.md) for full Rounds 1–6 details.
 
 ## Changes Made:
 

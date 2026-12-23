@@ -1,6 +1,6 @@
 # 🔒 Secured Billing Application
 
-> **Current Architecture Note:** The live application now uses **Firebase Authentication**, **Cloud Firestore** (`assets/js/wg-firebase.js` & `/firestore.rules`), precompiled Tailwind CSS (`assets/css/tailwind.css`), and optional one-way Google Drive JSON backups. See root [`/README.md`](../README.md) and [`/SECURITY.md`](../SECURITY.md) for the authoritative security configuration. This folder remains as historical security hardening reference.
+> **Current Architecture Note:** The live application uses **Firebase Authentication** (Email/Password + Google), **live-only Cloud Firestore** (`memoryLocalCache()`, `assets/js/wg-firebase.js` & `/firestore.rules`), an isolated **IndexedDB Local Mode** (`assets/js/wg-local-db.js` with `schemaVersion: 1` JSON export/import and a non-destructive 4-stage merge pipeline), precompiled Tailwind CSS (`assets/css/tailwind.css`), and `Cache-Control: no-store` static delivery in `server.js`. Google Drive backup has been removed from the active UI. See root [`/README.md`](../README.md) and [`/SECURITY.md`](../SECURITY.md) (Rounds 1–6) for the authoritative documentation. This folder remains as historical security hardening reference.
 
 ## Overview
 

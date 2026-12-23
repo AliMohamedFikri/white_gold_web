@@ -1,6 +1,6 @@
 # Changes to Port to the Android Version (`ANDRIOD_SYNC_CHANGES.md`)
 
-This guide documents every feature, data-schema update, navigation fix, filtering flow, and dark/light modal theme fix implemented in the **White Gold (الذهب الأبيض)** Web app so you can mirror the exact same behavior inside your Android repository with **100% Drive / JSON / Firestore compatibility**.
+This guide documents every feature, data-schema update, navigation fix, filtering flow, auth/local-mode split, merge pipeline, and Brand Kit token implemented in the **White Gold (الذهب الأبيض)** Web app so you can mirror the exact same behavior inside your Android repository with **100% Firestore / JSON (`schemaVersion: 1`) compatibility**.
 
 > **Compatibility Guarantee:** All new fields (`mid` and `mn` on compacted bill items) are **additive and optional**. Existing bills saved before this update continue to load seamlessly by falling back to the bill-level `mi`/`mn` (`billModelId` / `billModelName`), and canonical model keys stay in the `A_25-10_tag` format.
 
@@ -14,6 +14,12 @@ This guide documents every feature, data-schema update, navigation fix, filterin
 - [ ] **Per-Item Multi-Model Bill Persistence** (store optional `mid` & `mn` on each non-custom bill item inside **one** bill + derive `usedModels` list while keeping primary `mi`/`mn`)
 - [ ] **Customer Detail Model Usage & Invoice Filter** (count multi-model bills toward **every** model they use, add `"عرض الفواتير (N)"` button on each model card, filter invoice table with active reset chip + smooth scroll, show all used-model badges on multi-model rows)
 - [ ] **Adaptive Dark / Light Modal Theme & Contrast** (elevated dark surfaces with `rgba(255, 255, 255, 0.08)` borders in dark mode, clean light surfaces in light mode, never mixing dark inputs inside white cards, crisp helper notes, step badges `1`/`2`, aligned padding)
+- [ ] **Landing → `الإدارة` → Auth / Local Mode Split** (Email/Password + Google Firebase Auth with live-only Firestore, completely separated from Local Mode with `schemaVersion: 1` JSON export/import and unsaved-changes guard)
+- [ ] **4 Primary Nav Tabs + Minimal Storage Inside Settings** (`الرئيسية`, `التسعير`, `الفواتير`, `العملاء`; Account Profile edit + password reset + minimal Storage & Backup inside Settings)
+- [ ] **GitHub-Style 4-Stage Non-Destructive Local → Account Merge Pipeline** (ID + natural-key conflict detection, Keep Account / Overwrite / Keep Both as Copy, zero cloud deletes, post-merge clear-vs-keep prompt)
+- [ ] **Unified 3-Layer Single / Bulk Price Update Pipeline** (header mode switch: Global rule only in Bulk, full cumulative rules in Single)
+- [ ] **Compact Segmented Pricing Model Styles Editor** (`A / B / C / D / افتراضي` tabs with live accent dots, paired picker + validated `#RRGGBB` hex input, larger export-isolated live preview)
+- [ ] **Brand Kit Token Parity** (Warm Cotton Light / Espresso-Charcoal Dark tokens, Crimson `#A6181E` / `#C62828`, Gold `#FFD700` / `#D9A300`, Cairo `400/600/700/800`)
 
 ---
 
@@ -35,7 +41,7 @@ Triggering **"تعديل متقدم"** (`openAdjustModal(modelId)`) from inside 
 ## 2. 3-Field Auto Model Name Builder & `A–D` Arabic Labels
 
 ### Canonical Key & Arabic Label Mapping
-Keep the stored key (`pricingModelName`) strictly in **`<Code>_<DD-MM>[_<Tag>]`** format for full backward compatibility with Google Drive JSON, Excel sheet names, and historical bills. Display friendly Arabic labels everywhere in the UI:
+Keep the stored key (`pricingModelName`) strictly in **`<Code>_<DD-MM>[_<Tag>]`** format for full backward compatibility with Firestore documents, `schemaVersion: 1` JSON backups, Excel sheet names, and historical bills. Display friendly Arabic labels everywhere in the UI:
 
 | Stored Code | Arabic Display Label | Packaging Group | Light Badge | Dark Badge |
 | :--- | :--- | :--- | :--- | :--- |
@@ -214,3 +220,83 @@ Never hardcode white modal panels, slate text, or pale green inline gradients—
 - `shareBill()` checks cached `appState.currentBillPdfBlob` synchronously before yielding to async PDF generation and routes through `deliverPdfExport()`, matching `deliverPngExport()`.
 - If delayed async export hits `NotAllowedError`, the file downloads automatically and `#wg-share-retry-bar` offers one-tap **"مشاركة الآن"** inside a fresh click gesture without logging uncaught share errors.
 
+---
+
+## 8. Auth & Entry Flow, Live-Only Cloud vs Local Mode, Navigation & Account Profile
+
+### Entry Flow
+- **Landing page button:** Labeled **`الإدارة`** → opens the unified **Auth & Mode** screen.
+- **Login Mode (Firebase Auth + Live-Only Cloud Firestore):**
+  - Supports **Email/Password Sign In**, **Create Account (Sign Up)**, **Forgot Password (`sendPasswordResetEmail`)**, and **Google Sign-In**.
+  - On Web, Cloud Firestore uses **`memoryLocalCache()`** (strictly online-only — no IndexedDB offline cache). Show clear connectivity alerts when offline.
+  - Handle unauthorized domains (`auth/unauthorized-domain`) with a user-friendly banner displaying the hostname and guidance to allowlist it in Firebase Console.
+- **Local Mode (Isolated Local Database):**
+  - Web uses a separate IndexedDB database (`white_gold_local_db`) — on Android, keep any local sandbox/offline import store strictly separated from authenticated Firestore state.
+  - Three launch paths: **Resume local workspace**, **Seed Data (`بيانات تجريبية`)**, or **Upload JSON (`schemaVersion: 1`)**.
+  - Wrap exported backups in the standardized envelope: `{ schemaVersion: 1, app: "white-gold", exportedAt, records: [...] }`. Validate `schemaVersion === 1` strictly on import.
+  - Track `dirtySinceExport` and show an in-app confirmation modal offering **Export JSON** before replacing local data or leaving Local Mode.
+  - **Google Drive backup is removed** from the active UI; both Local Mode and Login Mode use `schemaVersion: 1` JSON export inside **Settings → التخزين والنسخ الاحتياطي**.
+
+### Primary Navigation & Minimal Storage
+- Keep **4 primary tabs**: **`الرئيسية`**, **`التسعير`**, **`الفواتير`**, **`العملاء`**.
+- Access **Settings** from the header icon (compact/mobile) or navigation rail footer (`>= 840dp`).
+- Move minimal **Storage & Backup (`التخزين والنسخ الاحتياطي`)** inside **Settings**, showing workspace status, record counts, **Export JSON (`schemaVersion: 1`)**, **Upgrade / Move Local Data to Account**, **Clear Local Data**, and archived pricing models restore list.
+
+### Account Profile (`Settings → الحساب`)
+- Edit display name (`updateProfile`).
+- Send password reset email (`sendPasswordResetEmail`) — display only for Email/Password accounts.
+- Show auth provider label, 90-day session indicator/renewal, and sign out.
+
+---
+
+## 9. GitHub-Style 4-Stage Non-Destructive Local → Account Merge Pipeline
+
+When a user signs into their account while local workspace records exist (or triggers **"نقل البيانات المحلية للحساب"** from Settings), run a safe 4-stage pipeline:
+
+1. **Scanning:** Load local records and current account records from Firestore.
+2. **Conflicts:** Detect collisions by both **record ID** and **natural keys** (model name, bill number, customer name). Wait for explicit user action per conflict:
+   - **Keep account** (skip incoming local record)
+   - **Overwrite with local** (replace account record)
+   - **Keep both as copy** (insert local record under a new ID/key; disable **Copy** for singleton `settings`)
+3. **Committing:** Execute approved creates/updates only — **strictly non-destructive (zero deletes of existing account records)**.
+4. **Done:** Display summary counts and **ask the user** whether to **clear** or **keep** the local database copy.
+
+---
+
+## 10. Unified 3-Layer Single / Bulk Price Update Pipeline
+
+Replace separate Single and Bulk adjustment modals with one shared root-hosted modal (`#wg-adjust-pipeline-host` on Web) with an RTL sliding **mode switch in the header**:
+
+- **Single Mode (`نموذج واحد`):** Supports full cumulative rule stacking (global percentage increase/decrease **plus** category-specific / size-range fixed or percentage rules), live price diff preview, and date-only rename (Type & Tag locked). Saves as a new dated model leaving the original unchanged.
+- **Bulk Mode (`تحديث جماعي`):** Restricts editing to the **global percentage rule only**, applies it across all selected active models, and previews every model's new `DD-MM` target key (`oldKey ← newKey`) live.
+
+---
+
+## 11. Compact Segmented Pricing Model Styles Editor
+
+Instead of stacking all 5 model theme cards vertically in Settings (`ألوان تصدير نماذج التسعير`):
+
+1. **Top Segmented Tab Bar:** 5 tabs (`A`, `B`, `C`, `D`, `افتراضي`), each displaying a live color dot bound to that theme's accent color.
+2. **Single Active Editor:** Render only the selected theme below the tabs (desktop 2-column split: controls + preview; mobile stacked).
+3. **6 Editable Color Fields:** `شريط العنوان` (`header`), `لون التمييز` (`accent`), `لون وسم المقاس` (`tagColor`), `صف فردي` (`row1`), `صف زوجي` (`row2`), `لون الأرقام` (`text`).
+4. **Paired Picker + Validated Hex Input:** Show a native color swatch button beside an editable LTR `#RRGGBB` monospace input. Validate with `/^#[0-9A-F]{6}$/` (normalize uppercase, prepend `#` if omitted); flag invalid entries inline without overwriting the saved valid color.
+5. **Larger Live Preview:** Render an export-isolated sample pricing table (always light/print styling regardless of app dark mode) that updates immediately on every edit.
+6. **Actions:** Per-theme reset, reset-all action, and automatic save.
+
+---
+
+## 12. Brand Kit Parity Tokens (Web ↔ Android Compose)
+
+Match the website's exact design system across Light and Dark modes (full Kotlin snippets live in the project `brand_kit.md`):
+
+- **Identity:** White Gold · الذهب الأبيض (`assets/Logo white gold-Final-2.svg` inside a `#FFFFFF` tile with subtle gold ring `1.5dp` `#FFD700` at ~65% alpha).
+- **Primary & Accent:**
+  - Crimson: Light `#A6181E` / Dark `#E04F55` (solid primary button & FAB: Light `#A6181E`, Dark `#C62828` with `#FFFFFF` text)
+  - Gold Heritage Accent: `#FFD700` / `#D9A300` (top `6dp` bar, active tint, logo ring)
+- **Neutrals:**
+  - Light (Warm Cotton): Bg `#F3EEE8`, Surface `#FFFFFF`, Variant `#EEE7DF`, Input `#F8F4EF`, Text `#1B1B1D` / `#5D5250`, Outline `#B8ACA2` / `#8D8076`
+  - Dark (Espresso-Charcoal): Bg `#141211`, Surface `#211E1C`, Variant `#2C2825`, Input `#26221F`, Text `#F5F0EB` / `#B8ADA5`, Outline `rgba(255,255,255,0.08)` / `0.14`
+- **Dark Mode Solid Button Rule:** Never put white text on pastel semantic fills (`#4ADE80`, `#FBBF24`, `#F87171`). Keep solid buttons deep (`#C62828`, `#15803D`, `#B45309`, `#B91C1C`).
+- **Typography:** **Cairo** (`400`, `600`, `700`, `800`) with tabular numerals (`tnum`); monospace strictly for `#RRGGBB` hex inputs and technical IDs.
+- **Radii:** Hero `22dp`, Card/Modal `18dp`, Compact/FAB `16dp`, Primary Button/Input/Track `14dp`, Icon Button `12dp`, Small Button/Active Tab `10dp`, Chips/Badges `999dp`.
+- **Adaptive Breakpoint:** `< 840dp` Bottom Navigation Bar (`70dp`), `>= 840dp` Navigation Rail (`96dp` on start/right edge in RTL).
