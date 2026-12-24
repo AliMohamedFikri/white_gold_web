@@ -54,8 +54,11 @@
         archivedLoaded: false,
         // Drag-and-drop column manager state
         dragColIdx: null,
-        // Bills search
+        colDragState: null,
+        colDeleteConfirm: null, // { targetMode, idx, name, expiresAt }
+        // Bills search & sort
         billSearch: '',
+        billSort: 'newest', // newest | highest
         // Storage UI feedback
         storageExpanded: false,
         // Local state cache for FX
@@ -1246,19 +1249,92 @@
         render();
     }
 
-    /* ── Override Bills List (Compact Cards + ⋮ Menu + Bottom-Left FAB) ── */
+    /* ── Pure Display Helpers for Grouped Hairline Lists (Never Mutate Stored Keys) ── */
+    function getCustomerAvatarInitial(rawName) {
+        const cleaned = String(rawName || '').trim().replace(/^أ\s*\/\s*/, '').replace(/^ا\s*\/\s*/, '');
+        if (!cleaned) return 'ع';
+        const firstWord = cleaned.split(/\s+/)[0] || cleaned;
+        const base = (firstWord.length > 2 && firstWord.startsWith('ال')) ? firstWord.slice(2) : firstWord;
+        return base.charAt(0) || firstWord.charAt(0) || 'ع';
+    }
+
+    function getCustomerTotalSales(customerName) {
+        const target = String(customerName || '').trim().toLowerCase();
+        if (!target) return 0;
+        return (appState.bills || []).reduce((sum, b) => {
+            const cName = String(b.billClientName || '').trim().toLowerCase();
+            return cName === target ? sum + (Number(b.billTotal) || 0) : sum;
+        }, 0);
+    }
+
+    function getShortInvoiceRef(billNumber) {
+        const raw = String(billNumber || '').trim();
+        if (!raw) return '';
+        const stripped = raw.replace(/^INV[-_]?/i, '');
+        if (stripped.length > 8 && /^\d+$/.test(stripped)) {
+            return `#${stripped.slice(-6)}`;
+        }
+        return `#${stripped}`;
+    }
+
+    function formatCleanModelTitle(modelName) {
+        const raw = String(modelName || '').trim();
+        if (!raw) return '';
+        if (typeof parseStandardModelName === 'function') {
+            const info = parseStandardModelName(raw);
+            if (info && info.isStandard) {
+                const parts = [esc(info.packagingLabel)];
+                if (info.date) parts.push(`<span class="wg-ltr wg-tabular">${esc(info.date)}</span>`);
+                if (info.displayTag) parts.push(esc(info.displayTag));
+                return parts.join('<span class="wg-meta-sep" aria-hidden="true"> • </span>');
+            }
+        }
+        return `<span class="wg-ltr">${esc(raw)}</span>`;
+    }
+
+    function getSubtlePackagingLabel(modelName) {
+        if (typeof parseStandardModelName === 'function') {
+            const info = parseStandardModelName(modelName);
+            if (info && info.isStandard) {
+                if (info.packaging === 'boxes') return 'معلب';
+                if (info.packaging === 'bags') return 'مكيس';
+            }
+        }
+        return '';
+    }
+
+    function getModelAccentHex(modelName) {
+        if (typeof getModelTheme === 'function') {
+            const t = getModelTheme(modelName);
+            if (t && (t.accent || t.tagColor)) return t.accent || t.tagColor;
+        }
+        return 'var(--wg-crimson)';
+    }
+
+    function getBillModelsSafe(bill) {
+        if (!bill) return [];
+        if (typeof getBillDerivedUsedModels === 'function') {
+            return getBillDerivedUsedModels(bill.items || [], bill.billModelId || '', bill.billModelName || '');
+        }
+        return bill.billModelName ? [{ id: bill.billModelId || '', name: bill.billModelName }] : [];
+    }
+
+    /* ── Override Bills List (Grouped Hairline Surface + Customer-First + Sort Toggle + FAB) ── */
     window.renderBills = function () {
         const search = (wgUi.billSearch || '').trim().toLowerCase();
+        const sortMode = wgUi.billSort === 'highest' ? 'highest' : 'newest';
         const sorted = [...(appState.bills || [])]
-            .sort((a, b) => new Date(b.billDate) - new Date(a.billDate))
-            .filter(b => !search || (b.billNumber || '').toLowerCase().includes(search) || (b.billClientName || '').toLowerCase().includes(search));
+            .filter(b => !search || (b.billNumber || '').toLowerCase().includes(search) || (b.billClientName || '').toLowerCase().includes(search) || (b.billModelName || '').toLowerCase().includes(search))
+            .sort((a, b) => sortMode === 'highest'
+                ? (Number(b.billTotal) || 0) - (Number(a.billTotal) || 0)
+                : new Date(b.billDate) - new Date(a.billDate));
         const totalSales = (appState.bills || []).reduce((s, b) => s + (Number(b.billTotal) || 0), 0);
 
         return `
-            <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
+            <div class="fade-in wg-list-clearance" style="display:flex; flex-direction:column; gap:12px;">
                 ${renderTopHeader('الفواتير')}
 
-                <!-- KPI Strip (Deep Charcoal Gradient) -->
+                <!-- KPI Strip -->
                 <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px;">
                     <div class="wg-kpi-crimson">
                         <div style="font-size:12px; opacity:0.9;">عدد الفواتير</div>
@@ -1271,7 +1347,13 @@
                     </div>
                 </div>
 
-                <input type="text" class="wg-input" value="${esc(wgUi.billSearch)}" placeholder="بحث برقم الفاتورة أو اسم العميل..." oninput="wgUi.billSearch=this.value; render();" />
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <input type="text" class="wg-input" style="flex:1; min-width:0;" value="${esc(wgUi.billSearch)}" placeholder="بحث باسم العميل أو رقم الفاتورة..." oninput="wgUi.billSearch=this.value; render();" />
+                    <div class="wg-sort-seg" role="group" aria-label="ترتيب الفواتير">
+                        <button type="button" class="wg-sort-seg-btn ${sortMode === 'newest' ? 'active' : ''}" onclick="wgUi.billSort='newest'; render();">الأحدث</button>
+                        <button type="button" class="wg-sort-seg-btn ${sortMode === 'highest' ? 'active' : ''}" onclick="wgUi.billSort='highest'; render();">الأعلى</button>
+                    </div>
+                </div>
 
                 ${sorted.length === 0 ? `
                     <div class="wg-card" style="padding:40px 20px; text-align:center;">
@@ -1279,31 +1361,36 @@
                         <div style="font-size:15px; font-weight:700; color:var(--wg-text-secondary);">لا توجد فواتير مطابقة</div>
                     </div>
                 ` : `
-                    <div style="display:flex; flex-direction:column; gap:8px;">
+                    <div class="wg-group-list">
                         ${sorted.map(bill => {
                             const bid = esc(bill.__backendId);
-                            const tags = [];
-                            if (bill.billModelName) tags.push(`<span class="wg-badge wg-badge-neutral">${esc(bill.billModelName)}</span>`);
-                            tags.push(`<span class="wg-badge wg-badge-crimson">${esc(getBillUnitLabel(getBillDisplayUnitSystem(bill)))}</span>`);
-                            tags.push(`<span class="wg-badge wg-badge-neutral">${fmt().itemsCount((bill.items || []).length)}</span>`);
+                            const usedModels = getBillModelsSafe(bill);
+                            const isMultiModel = usedModels.length > 1;
+                            const clientTitle = (bill.billClientName || '').trim() ? `أ/ ${esc(bill.billClientName)}` : 'بدون عميل';
+                            const shortRef = getShortInvoiceRef(bill.billNumber);
+                            const unitLabel = getBillUnitLabel(getBillDisplayUnitSystem(bill));
+                            const primaryModelName = bill.billModelName || (usedModels[0]?.name || '');
+                            const metaParts = [];
+                            if (bill.billDate) metaParts.push(`<span class="wg-ltr wg-tabular">${esc(E().toDayKey(bill.billDate))}</span>`);
+                            if (shortRef) metaParts.push(`<span class="wg-ltr wg-tabular">${esc(shortRef)}</span>`);
+                            if (unitLabel) metaParts.push(`<span>${esc(unitLabel)}</span>`);
+                            if (primaryModelName && !isMultiModel) metaParts.push(`<span>${formatCleanModelTitle(primaryModelName)}</span>`);
                             return `
-                                <div class="wg-card-compact clickable" onclick="viewBill(appState.bills.find(b => b.__backendId === '${bid}'));">
-                                    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
-                                        <div style="min-width:0; flex:1;">
-                                            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                                                <span class="wg-ltr font-extrabold" style="font-size:15px;">${esc(bill.billNumber)}</span>
-                                                <span class="wg-tabular font-extrabold" style="font-size:14px; color:var(--wg-emerald); white-space:nowrap;">${fmt().formatCurrency(bill.billTotal)}</span>
-                                            </div>
-                                            <div style="font-size:12px; color:var(--wg-text-secondary); margin-top:2px;">
-                                                ${bill.billClientName ? `أ/ ${esc(bill.billClientName)} • ` : ''}<span class="wg-ltr wg-tabular">${esc(E().toDayKey(bill.billDate))}</span>
-                                            </div>
-                                            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">${tags.join('')}</div>
+                                <div class="wg-group-row" onclick="viewBill(appState.bills.find(b => b.__backendId === '${bid}'));">
+                                    <div class="wg-group-row-main">
+                                        <div class="wg-group-row-top">
+                                            <div class="wg-group-row-title">${clientTitle}</div>
+                                            <div class="wg-group-row-total">${fmt().formatCurrency(bill.billTotal)}</div>
                                         </div>
-                                        ${renderOverflowMenu(`bill-${bid}`, [
-                                            { label: 'عرض الفاتورة', icon: 'view', action: `viewBill(appState.bills.find(b => b.__backendId === '${bid}'));` },
-                                            { label: 'حذف الفاتورة', icon: 'trash', cls: 'danger', action: `wgViews.confirmDeleteBill('${bid}');` }
-                                        ])}
+                                        <div class="wg-group-row-meta">
+                                            ${metaParts.join('<span class="wg-meta-sep" aria-hidden="true">•</span>')}
+                                            ${isMultiModel ? `<span class="wg-tone-badge wg-tone-badge-gold">متعدد (${usedModels.length})</span>` : ''}
+                                        </div>
                                     </div>
+                                    ${renderOverflowMenu(`bill-${bid}`, [
+                                        { label: 'عرض الفاتورة', icon: 'view', action: `viewBill(appState.bills.find(b => b.__backendId === '${bid}'));` },
+                                        { label: 'حذف الفاتورة', icon: 'trash', cls: 'danger', action: `wgViews.confirmDeleteBill('${bid}');` }
+                                    ])}
                                 </div>`;
                         }).join('')}
                     </div>
@@ -1812,7 +1899,11 @@
             </div>`;
     };
 
-    /* ── Pricing Models + 3-Phase New Model Wizard + Drag-Handle Column Manager ── */
+    /* ── Pricing Models + 3-Phase New Model Wizard + Pointer Drag-Handle Column Manager ── */
+    function renderTwoLineHandleSvg() {
+        return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="9" x2="19" y2="9"/><line x1="5" y1="15" x2="19" y2="15"/></svg>`;
+    }
+
     function renderColumnManagerHtml(targetMode) {
         // targetMode: 'new' | 'edit'
         const list = targetMode === 'edit'
@@ -1822,25 +1913,25 @@
         return `
             <div style="display:flex; flex-direction:column; gap:10px;">
                 <div style="font-size:12px; color:var(--wg-text-secondary); font-weight:700;">معاينة ترتيب الأعمدة (من اليسار إلى اليمين — عمود المقاس ثابت على اليمين):</div>
-                <div style="display:flex; flex-wrap:wrap; gap:6px; padding:8px; border-radius:12px; background:var(--wg-bg); border:1px solid var(--wg-outline);">
-                    ${list.map(n => `<span class="wg-badge wg-badge-neutral">${esc(n)}</span>`).join('')}
-                    <span class="wg-badge wg-badge-gold">المقاس (ثابت)</span>
+                <div id="wg-col-preview-${targetMode}" dir="ltr" style="display:flex; flex-wrap:nowrap; overflow-x:auto; justify-content:flex-start; align-items:center; gap:6px; padding:8px; border-radius:12px; background:var(--wg-bg); border:1px solid var(--wg-outline);">
+                    ${list.map(n => `<span class="wg-tone-badge wg-tone-badge-neutral" style="flex-shrink:0;">${esc(n)}</span>`).join('')}
+                    <span class="wg-tone-badge wg-tone-badge-crimson" style="flex-shrink:0;">المقاس (ثابت)</span>
                 </div>
 
-                <div style="display:flex; flex-direction:column; gap:6px;">
+                <div id="wg-col-list-${targetMode}" style="display:flex; flex-direction:column; gap:6px;">
                     ${list.map((name, idx) => `
-                        <div class="wg-col-mgr-row" draggable="true"
-                            ondragstart="wgViews.onColDragStart(event, ${idx}, '${targetMode}');"
-                            ondragover="event.preventDefault();"
-                            ondrop="wgViews.onColDrop(event, ${idx}, '${targetMode}');">
-                            <span style="color:var(--wg-text-secondary); display:inline-flex;">${ic('dragHandle', 18)}</span>
-                            <input type="text" class="wg-input" style="min-height:36px; padding:4px 10px; flex:1;" value="${esc(name)}"
+                        <div class="wg-col-mgr-row" data-col-idx="${idx}" data-col-mode="${targetMode}">
+                            <button type="button" class="wg-drag-handle" aria-label="اسحب لإعادة ترتيب ${esc(name)}" title="اسحب للأعلى أو الأسفل لإعادة الترتيب"
+                                onpointerdown="wgViews.onColPointerDown(event, ${idx}, '${targetMode}');">
+                                ${renderTwoLineHandleSvg()}
+                            </button>
+                            <input type="text" class="wg-input" style="min-height:40px; padding:4px 10px; flex:1;" value="${esc(name)}"
                                 onchange="wgViews.renameCol(${idx}, this.value, '${targetMode}');" />
-                            <button type="button" class="wg-icon-btn ghost" style="width:34px;height:34px;min-width:34px;min-height:34px;color:var(--wg-danger);" onclick="wgViews.removeCol(${idx}, '${targetMode}');">${ic('trash', 15)}</button>
+                            <button type="button" class="wg-icon-btn ghost" style="width:40px;height:40px;min-width:40px;min-height:40px;color:var(--wg-danger);" aria-label="حذف عمود ${esc(name)}" onclick="wgViews.removeCol(${idx}, '${targetMode}');">${ic('trash', 16)}</button>
                         </div>`).join('')}
-                    <div class="wg-col-mgr-row pinned">
-                        <span>${ic('lock', 16)}</span>
-                        <span style="font-weight:800; flex:1;">المقاس (ثابت دائماً على اليمين)</span>
+                    <div class="wg-col-mgr-row pinned" aria-label="عمود المقاس ثابت على اليمين">
+                        <span style="width:44px;height:36px;display:inline-flex;align-items:center;justify-content:center;color:var(--wg-crimson);flex-shrink:0;">${ic('lock', 16)}</span>
+                        <span style="font-weight:800; flex:1; font-size:13.5px;">المقاس (ثابت دائماً على اليمين)</span>
                     </div>
                 </div>
 
@@ -1851,10 +1942,91 @@
             </div>`;
     }
 
+    function getColumnArray(targetMode) {
+        if (targetMode === 'edit' && appState.editingModel?.data) return appState.editingModel.data;
+        if (!Array.isArray(appState.newModelHeaders)) appState.newModelHeaders = [...E().DEFAULT_CATEGORIES_LTR];
+        return appState.newModelHeaders;
+    }
+
+    function onColPointerDown(ev, idx, targetMode) {
+        if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === 'mouse') return;
+        const handle = ev.currentTarget;
+        const row = handle?.closest('.wg-col-mgr-row');
+        const listEl = document.getElementById(`wg-col-list-${targetMode}`);
+        if (!row || !listEl) return;
+
+        const rows = [...listEl.querySelectorAll('.wg-col-mgr-row:not(.pinned)')];
+        if (rows.length <= 1) return;
+
+        ev.preventDefault();
+        try { handle.setPointerCapture(ev.pointerId); } catch {}
+
+        const state = {
+            targetMode,
+            pointerId: ev.pointerId,
+            fromIdx: idx,
+            currentIdx: idx,
+            startY: ev.clientY,
+            rowRects: rows.map(r => r.getBoundingClientRect()),
+            rowEl: row,
+            rows
+        };
+        wgUi.colDragState = state;
+        row.classList.add('dragging');
+
+        const onMove = (moveEv) => {
+            if (!wgUi.colDragState || moveEv.pointerId !== state.pointerId) return;
+            moveEv.preventDefault();
+            const dy = moveEv.clientY - state.startY;
+            state.rowEl.style.transform = `translate3d(0, ${dy}px, 0) scale(1.02)`;
+
+            const pointerY = moveEv.clientY;
+            let nextIdx = state.fromIdx;
+            for (let i = 0; i < state.rowRects.length; i++) {
+                const rc = state.rowRects[i];
+                const mid = rc.top + rc.height / 2;
+                if (pointerY > mid) nextIdx = i;
+            }
+            if (pointerY < state.rowRects[0].top + state.rowRects[0].height / 2) nextIdx = 0;
+            nextIdx = Math.max(0, Math.min(state.rowRects.length - 1, nextIdx));
+            state.currentIdx = nextIdx;
+
+            state.rows.forEach((r, i) => {
+                r.classList.toggle('drop-target', i === nextIdx && i !== state.fromIdx);
+            });
+        };
+
+        const cleanup = (endEv) => {
+            if (!wgUi.colDragState || (endEv && endEv.pointerId !== undefined && endEv.pointerId !== state.pointerId)) return;
+            handle.removeEventListener('pointermove', onMove);
+            handle.removeEventListener('pointerup', cleanup);
+            handle.removeEventListener('pointercancel', cleanup);
+            try { handle.releasePointerCapture(state.pointerId); } catch {}
+
+            state.rowEl.classList.remove('dragging');
+            state.rowEl.style.transform = '';
+            state.rows.forEach(r => r.classList.remove('drop-target'));
+
+            const fromIdx = state.fromIdx;
+            const toIdx = state.currentIdx;
+            wgUi.colDragState = null;
+
+            if (endEv?.type !== 'pointercancel' && fromIdx !== toIdx) {
+                const arr = getColumnArray(targetMode);
+                const [moved] = arr.splice(fromIdx, 1);
+                arr.splice(toIdx, 0, moved);
+                render();
+            }
+        };
+
+        handle.addEventListener('pointermove', onMove);
+        handle.addEventListener('pointerup', cleanup);
+        handle.addEventListener('pointercancel', cleanup);
+    }
+
     function onColDragStart(ev, idx) {
         wgUi.dragColIdx = idx;
         ev.currentTarget.classList.add('dragging');
-        if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move';
     }
 
     function onColDrop(ev, toIdx, targetMode) {
@@ -1862,22 +2034,24 @@
         const fromIdx = wgUi.dragColIdx;
         wgUi.dragColIdx = null;
         if (fromIdx === null || fromIdx === toIdx) return;
-        if (targetMode === 'edit' && appState.editingModel?.data) {
-            const arr = appState.editingModel.data;
-            const [moved] = arr.splice(fromIdx, 1);
-            arr.splice(toIdx, 0, moved);
-        } else {
-            if (!Array.isArray(appState.newModelHeaders)) appState.newModelHeaders = [...E().DEFAULT_CATEGORIES_LTR];
-            const [moved] = appState.newModelHeaders.splice(fromIdx, 1);
-            appState.newModelHeaders.splice(toIdx, 0, moved);
-        }
+        const arr = getColumnArray(targetMode);
+        const [moved] = arr.splice(fromIdx, 1);
+        arr.splice(toIdx, 0, moved);
         render();
     }
 
     function addCol(targetMode) {
         const inp = document.getElementById(`wg-new-col-${targetMode}`);
         const name = (inp?.value || '').trim();
-        if (!name) return;
+        if (!name) {
+            if (typeof showToast === 'function') showToast('يرجى كتابة اسم العمود أولاً', 'error');
+            return;
+        }
+        const existingNames = getColumnArray(targetMode).map(x => (typeof x === 'string' ? x : x?.name || '').trim().toLowerCase());
+        if (existingNames.includes(name.toLowerCase())) {
+            if (typeof showToast === 'function') showToast('هذا العمود موجود بالفعل', 'error');
+            return;
+        }
         if (targetMode === 'edit' && appState.editingModel) {
             const sizes = getModelSizes(appState.editingModel);
             appState.editingModel.data.push({ name, prices: sizes.map(s => ({ size: s, price: 0 })) });
@@ -1890,7 +2064,18 @@
 
     function renameCol(idx, value, targetMode) {
         const clean = String(value || '').trim();
-        if (!clean) return;
+        if (!clean) {
+            if (typeof showToast === 'function') showToast('لا يمكن ترك اسم العمود فارغاً', 'error');
+            render();
+            return;
+        }
+        const arr = getColumnArray(targetMode);
+        const dup = arr.some((x, i) => i !== idx && (typeof x === 'string' ? x : x?.name || '').trim().toLowerCase() === clean.toLowerCase());
+        if (dup) {
+            if (typeof showToast === 'function') showToast('اسم العمود مكرر', 'error');
+            render();
+            return;
+        }
         if (targetMode === 'edit' && appState.editingModel?.data[idx]) {
             appState.editingModel.data[idx].name = clean;
         } else if (Array.isArray(appState.newModelHeaders)) {
@@ -1900,7 +2085,22 @@
     }
 
     function removeCol(idx, targetMode) {
-        if (targetMode === 'edit' && appState.editingModel?.data) {
+        const arr = getColumnArray(targetMode);
+        if (arr.length <= 1) {
+            if (typeof showToast === 'function') showToast('يجب الإبقاء على عمود واحد على الأقل', 'error');
+            return;
+        }
+        if (targetMode === 'edit' && appState.editingModel?.data?.[idx]) {
+            const cat = appState.editingModel.data[idx];
+            const hasPrices = (cat.prices || []).some(p => Number(p.price) > 0);
+            const now = Date.now();
+            const pending = wgUi.colDeleteConfirm;
+            if (hasPrices && !(pending && pending.targetMode === targetMode && pending.idx === idx && pending.expiresAt > now)) {
+                wgUi.colDeleteConfirm = { targetMode, idx, name: cat.name, expiresAt: now + 5000 };
+                if (typeof showToast === 'function') showToast(`العمود "${cat.name}" يحتوي على أسعار مسجلة — اضغط حذف مرة أخرى للتأكيد`, 'info');
+                return;
+            }
+            wgUi.colDeleteConfirm = null;
             appState.editingModel.data.splice(idx, 1);
         } else if (Array.isArray(appState.newModelHeaders)) {
             appState.newModelHeaders.splice(idx, 1);
@@ -2034,15 +2234,15 @@
         const displayed = appState.pricingTab === 'archived' ? archivedModels : activeModels;
 
         return `
-            <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
-                ${renderTopHeader('التسعير', {
-                    rightExtra: `<span class="wg-badge wg-badge-gold">PNG: ${esc(PNG_EXPORT_QUALITIES[getPngExportQuality()]?.label || 'عالية')}</span>`
+            <div class="fade-in wg-list-clearance" style="display:flex; flex-direction:column; gap:12px;">
+                ${renderTopHeader('إدارة الأسعار', {
+                    rightExtra: `<span class="wg-png-chip"><bdi dir="ltr">PNG</bdi> · ${esc(PNG_EXPORT_QUALITIES[getPngExportQuality()]?.label || 'عالية')}</span>`
                 })}
 
                 <div style="display:flex; flex-wrap:wrap; gap:8px;">
                     <input type="file" id="excelFileInput" multiple accept=".xlsx, .xls" onchange="importFromExcel(event)" class="hidden">
-                    <button type="button" class="wg-btn wg-btn-emerald wg-btn-sm" onclick="triggerFileInput();">${ic('excel', 15)} استيراد Excel</button>
-                    <button type="button" class="wg-btn wg-btn-amber wg-btn-sm" onclick="openBulkAdjustModal();" ${activeModels.length === 0 ? 'disabled' : ''}>${ic('sliders', 15)} تعديل جماعي</button>
+                    <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="triggerFileInput();">${ic('excel', 15)} استيراد Excel</button>
+                    <button type="button" class="wg-btn wg-btn-outlined wg-btn-sm" onclick="openBulkAdjustModal();" ${activeModels.length === 0 ? 'disabled' : ''}>${ic('sliders', 15)} تحديث جماعي</button>
                 </div>
 
                 <div class="wg-segmented">
@@ -2056,14 +2256,13 @@
                         <div style="font-size:15px; font-weight:700; color:var(--wg-text-secondary);">${appState.pricingTab === 'archived' ? 'لا توجد نماذج مؤرشفة' : 'لا توجد نماذج تسعير نشطة'}</div>
                     </div>
                 ` : `
-                    <div style="display:flex; flex-direction:column; gap:8px;">
+                    <div class="wg-group-list">
                         ${displayed.map(model => {
                             const mid = esc(model.__backendId);
                             const sizes = getModelSizes(model);
                             const isArch = !!(model.isDeleted || model.archived);
-                            const totalPrices = (model.data || []).reduce((s, c) => s + (c.prices || []).filter(p => p.price > 0).length, 0);
-                            const totalPoss = (model.data || []).length * sizes.length;
-                            const pct = totalPoss > 0 ? Math.round((totalPrices / totalPoss) * 100) : 0;
+                            const accentHex = getModelAccentHex(model.pricingModelName);
+                            const pkgLabel = getSubtlePackagingLabel(model.pricingModelName);
                             const menuItems = isArch ? [
                                 { label: 'عرض النموذج', icon: 'view', action: `viewModelDetails('${mid}');` },
                                 { label: 'استعادة للنشيط', icon: 'restore', cls: 'emerald', action: `restorePricingModel('${mid}');` }
@@ -2075,29 +2274,26 @@
                                 { label: 'تصدير PNG', icon: 'image', action: `exportModelToImage('${mid}');` },
                                 { label: 'أرشفة النموذج', icon: 'archive', cls: 'danger', action: `wgViews.archiveModel('${mid}');` }
                             ];
+                            const metaParts = [
+                                fmt().categoriesCount((model.data || []).length),
+                                fmt().sizesCount(sizes.length),
+                                esc(getBillUnitLabel(getModelUnitSystem(model)))
+                            ];
                             return `
-                                <div class="wg-card-compact clickable" onclick="viewModelDetails('${mid}');">
-                                    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
-                                        <div style="min-width:0; flex:1;">
-                                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
-                                                <h3 dir="ltr" class="wg-ltr" style="font-size:16px; font-weight:800; margin:0; color:var(--wg-text-primary);">${esc(model.pricingModelName)}</h3>
-                                                ${typeof getPackagingBadgeHtml === 'function' ? getPackagingBadgeHtml(model.pricingModelName, true) : ''}
-                                                ${isArch ? '<span class="wg-badge wg-badge-gold">مؤرشف</span>' : ''}
-                                            </div>
-                                            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
-                                                <span class="wg-badge wg-badge-crimson">${esc(getBillUnitLabel(getModelUnitSystem(model)))}</span>
-                                                <span class="wg-badge wg-badge-neutral">${fmt().categoriesCount((model.data || []).length)}</span>
-                                                <span class="wg-badge wg-badge-neutral">${fmt().sizesCount(sizes.length)}</span>
-                                            </div>
-                                            <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
-                                                <div style="flex:1; height:6px; border-radius:99px; background:var(--wg-surface-variant); overflow:hidden;">
-                                                    <div style="width:${pct}%; height:100%; background:${isArch ? 'var(--wg-amber)' : 'var(--wg-emerald)'};"></div>
-                                                </div>
-                                                <span class="wg-tabular" style="font-size:11px; font-weight:700; color:var(--wg-text-secondary);">${totalPrices}/${totalPoss} (${pct}%)</span>
-                                            </div>
+                                <div class="wg-group-row" onclick="viewModelDetails('${mid}');">
+                                    <span class="wg-model-accent-bar" style="background-color:${esc(accentHex)};" aria-hidden="true"></span>
+                                    <div class="wg-group-row-main">
+                                        <div class="wg-group-row-top">
+                                            <div class="wg-group-row-title">${formatCleanModelTitle(model.pricingModelName)}</div>
                                         </div>
-                                        ${renderOverflowMenu(`mod-${mid}`, menuItems)}
+                                        <div class="wg-group-row-meta">
+                                            ${metaParts.join('<span class="wg-meta-sep" aria-hidden="true">•</span>')}
+                                            ${isArch
+                                                ? '<span class="wg-tone-badge wg-tone-badge-gold">مؤرشف</span>'
+                                                : (pkgLabel ? `<span class="wg-tone-badge wg-tone-badge-neutral">${esc(pkgLabel)}</span>` : '')}
+                                        </div>
                                     </div>
+                                    ${renderOverflowMenu(`mod-${mid}`, menuItems)}
                                 </div>`;
                         }).join('')}
                     </div>
@@ -2113,13 +2309,13 @@
         if (res?.isOk) showToast('تم أرشفة النموذج بنجاح', 'success');
     }
 
-    /* ── Customers (Compact Cards + Conditional Wrapping Tags + ⋮ + FAB) ── */
+    /* ── Customers (Grouped Hairline Surface + High-Contrast Avatar + FAB) ── */
     window.renderCustomers = function () {
         const sorted = [...(appState.customers || [])].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
         return `
-            <div class="fade-in" style="display:flex; flex-direction:column; gap:12px;">
+            <div class="fade-in wg-list-clearance" style="display:flex; flex-direction:column; gap:12px;">
                 ${renderTopHeader('العملاء')}
-                <div class="wg-badge wg-badge-success" style="align-self:flex-start;">${fmt().customersCount(sorted.length)}</div>
+                <div style="font-size:13px; font-weight:700; color:var(--wg-text-secondary); padding:0 4px;">${fmt().customersCount(sorted.length)}</div>
 
                 ${sorted.length === 0 ? `
                     <div class="wg-card" style="padding:40px 20px; text-align:center;">
@@ -2127,31 +2323,36 @@
                         <div style="font-size:15px; font-weight:700; color:var(--wg-text-secondary);">لا يوجد عملاء بعد</div>
                     </div>
                 ` : `
-                    <div style="display:flex; flex-direction:column; gap:8px;">
+                    <div class="wg-group-list">
                         ${sorted.map(c => {
                             const cid = esc(c.__backendId);
                             const defModel = getCustomerDefaultModel(c);
                             const defUnit = (c.defaultUnitSystem === 'package' || c.defaultUnitSystem === 'piece') ? getBillUnitLabel(c.defaultUnitSystem) : '';
                             const billCount = getCustomerBillCount(c.name);
-                            const tags = [];
-                            if (defModel) tags.push(`<span class="wg-badge wg-badge-gold">${esc(defModel.pricingModelName)}</span>`);
-                            if (defUnit) tags.push(`<span class="wg-badge wg-badge-success">${esc(defUnit)}</span>`);
-                            if (billCount > 0) tags.push(`<span class="wg-badge wg-badge-neutral">${fmt().billsCount(billCount)}</span>`);
-                            const initial = (c.name || 'ع').trim().charAt(0);
+                            const totalSales = getCustomerTotalSales(c.name);
+                            const initial = getCustomerAvatarInitial(c.name);
+                            const metaParts = [];
+                            if (billCount > 0) metaParts.push(`<span>${fmt().billsCount(billCount)}</span>`);
+                            if (c.phone) metaParts.push(`<span class="wg-ltr wg-tabular">${esc(c.phone)}</span>`);
+                            if (defModel?.pricingModelName) metaParts.push(`<span>${formatCleanModelTitle(defModel.pricingModelName)}</span>`);
                             return `
-                                <div class="wg-card-compact clickable" onclick="openCustomerDetails('${cid}');">
-                                    <div style="display:flex; align-items:flex-start; gap:12px;">
-                                        <div style="width:42px; height:42px; border-radius:12px; background:var(--wg-crimson-soft); color:var(--wg-crimson); display:flex; align-items:center; justify-content:center; font-size:17px; font-weight:800; flex-shrink:0;">${esc(initial)}</div>
-                                        <div style="min-width:0; flex:1;">
-                                            <div style="font-size:15px; font-weight:800; color:var(--wg-text-primary);">${esc(c.name)}</div>
-                                            ${c.phone ? `<div class="wg-ltr" style="font-size:12px; color:var(--wg-text-secondary);">${esc(c.phone)}</div>` : ''}
-                                            ${tags.length > 0 ? `<div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">${tags.join('')}</div>` : ''}
+                                <div class="wg-group-row" onclick="openCustomerDetails('${cid}');">
+                                    <div class="wg-avatar-soft" aria-hidden="true">${esc(initial)}</div>
+                                    <div class="wg-group-row-main">
+                                        <div class="wg-group-row-top">
+                                            <div class="wg-group-row-title">${esc(c.name)}</div>
+                                            ${totalSales > 0 ? `<div class="wg-group-row-total">${fmt().formatCurrency(totalSales)}</div>` : ''}
                                         </div>
-                                        ${renderOverflowMenu(`cust-${cid}`, [
-                                            { label: 'تعديل العميل', icon: 'edit', action: `wgViews.openCustomerModal('${cid}');` },
-                                            { label: 'حذف العميل', icon: 'trash', cls: 'danger', action: `deleteCustomer('${cid}');` }
-                                        ])}
+                                        ${(metaParts.length > 0 || defUnit) ? `
+                                            <div class="wg-group-row-meta">
+                                                ${metaParts.join('<span class="wg-meta-sep" aria-hidden="true">•</span>')}
+                                                ${defUnit ? `<span class="wg-tone-badge wg-tone-badge-neutral">${esc(defUnit)}</span>` : ''}
+                                            </div>` : ''}
                                     </div>
+                                    ${renderOverflowMenu(`cust-${cid}`, [
+                                        { label: 'تعديل العميل', icon: 'edit', action: `wgViews.openCustomerModal('${cid}');` },
+                                        { label: 'حذف العميل', icon: 'trash', cls: 'danger', action: `deleteCustomer('${cid}');` }
+                                    ])}
                                 </div>`;
                         }).join('')}
                     </div>
@@ -2646,11 +2847,11 @@
                                         <div class="wg-timeline-dot ${item.isLatestActive ? 'active' : ''}"></div>
                                         <div class="wg-timeline-line ${isBottom ? 'hidden-seg' : ''}"></div>
                                     </div>
-                                    <div class="wg-card-compact clickable" style="flex:1; margin-bottom:10px; border-color:${item.isLatestActive ? 'var(--wg-crimson-border)' : 'var(--wg-outline)'};"
+                                    <div class="wg-card-compact clickable ${item.isLatestActive ? 'wg-timeline-card-active' : ''}" style="flex:1; margin-bottom:10px; border-color:${item.isLatestActive ? 'var(--wg-success-border)' : 'var(--wg-outline)'};"
                                         onclick="wgViews.openProfileWizard('${kind}', 'point', '${esc(profile.__backendId)}', '${esc(pt.id)}');">
                                         <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
                                             <div style="min-width:0; flex:1;">
-                                                ${item.isLatestActive ? `<span class="wg-badge wg-badge-crimson" style="margin-bottom:4px;">الأحدث • نشط</span>` : ''}
+                                                ${item.isLatestActive ? `<span class="wg-badge wg-badge-success" style="margin-bottom:4px;">الأحدث • نشط</span>` : ''}
                                                 <div class="wg-tabular" style="font-size:13px; font-weight:800;">
                                                     <span class="wg-ltr">${esc(pt.effectiveDate)}</span>
                                                     <span style="margin:0 4px;">←</span>
@@ -3595,6 +3796,7 @@
         runSmartSortBill,
         openRepriceModal,
         applyRepriceModal,
+        onColPointerDown,
         onColDragStart,
         onColDrop,
         addCol,

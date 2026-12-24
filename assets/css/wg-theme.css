@@ -34,6 +34,12 @@
     --wg-text-primary: #1B1B1D;
     --wg-text-secondary: #5D5250;
 
+    /* Grouped Hairline Lists & Neutral Avatars (Light) */
+    --wg-list-surface: #FFFFFF;
+    --wg-list-divider: rgba(27, 27, 29, 0.08);
+    --wg-avatar-soft-bg: #EEE7DF;
+    --wg-avatar-on-soft: #1B1B1D;
+
     /* Semantic */
     --wg-emerald: #15803D;
     --wg-btn-emerald-bg: #15803D;
@@ -91,6 +97,12 @@
     --wg-outline-variant: rgba(255, 255, 255, 0.07);
     --wg-text-primary: #F5F0EB;
     --wg-text-secondary: #B8ADA5;
+
+    /* Grouped Hairline Lists & Neutral Avatars (Dark) */
+    --wg-list-surface: #211E1C;
+    --wg-list-divider: rgba(255, 255, 255, 0.07);
+    --wg-avatar-soft-bg: #38322E;
+    --wg-avatar-on-soft: #F5F0EB;
 
     /* Semantic (bright accents for text/icons/borders only; solid buttons stay deep!) */
     --wg-emerald: #4ADE80;
@@ -174,7 +186,7 @@ html, body {
 @media (min-width: 840px) {
     .wg-rail { display: flex; }
     .wg-bottom-nav { display: none !important; }
-    .wg-main-scroll { padding-bottom: 32px !important; }
+    .wg-main-scroll { padding-bottom: 108px !important; }
     .wg-fab { bottom: 28px !important; left: 28px !important; }
 }
 
@@ -259,7 +271,7 @@ html, body {
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 16px 16px 112px;
+    padding: 16px 16px calc(116px + env(safe-area-inset-bottom, 0px));
 }
 
 .wg-content-wrap {
@@ -975,11 +987,16 @@ html, body {
 .wg-timeline-dot.active {
     width: 15px;
     height: 15px;
-    background-color: var(--wg-crimson);
-    box-shadow: 0 0 0 4px var(--wg-crimson-soft);
+    background-color: var(--wg-emerald);
+    box-shadow: 0 0 0 4px var(--wg-success-bg);
 }
 
-/* Drag-and-Drop Column Manager Row */
+.wg-timeline-card-active {
+    background-color: var(--wg-success-bg) !important;
+    border-color: var(--wg-success-border) !important;
+}
+
+/* Pointer Drag-and-Drop Column Manager Row */
 .wg-col-mgr-row {
     display: flex;
     align-items: center;
@@ -988,20 +1005,62 @@ html, body {
     border-radius: 12px;
     background-color: var(--wg-surface-variant);
     border: 1px solid var(--wg-outline);
-    cursor: grab;
     user-select: none;
+    transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+    will-change: transform;
 }
 
 .wg-col-mgr-row.dragging {
-    opacity: 0.55;
+    position: relative;
+    z-index: 20;
+    opacity: 0.96;
     border-color: var(--wg-crimson);
+    background-color: var(--wg-surface);
+    box-shadow: var(--wg-card-shadow-lg);
+    transform: scale(1.02);
+    transition: none;
+}
+
+.wg-col-mgr-row.drop-target {
+    border-color: var(--wg-crimson-border);
+    background-color: var(--wg-crimson-soft);
 }
 
 .wg-col-mgr-row.pinned {
-    background-color: var(--wg-gold-soft);
-    border-color: var(--wg-gold-border);
-    color: var(--wg-gold-text);
+    background-color: var(--wg-crimson-soft);
+    border-color: var(--wg-crimson-border);
+    color: var(--wg-text-primary);
     cursor: default;
+}
+
+.wg-drag-handle {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: var(--wg-text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    touch-action: none;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.wg-drag-handle:hover,
+.wg-drag-handle:focus-visible {
+    background-color: var(--wg-surface);
+    color: var(--wg-crimson);
+    outline: none;
+}
+
+.wg-drag-handle:active {
+    cursor: grabbing;
+    color: var(--wg-crimson);
 }
 
 /* Settings Hub Row */
@@ -1963,15 +2022,17 @@ html, body {
 
 @media (min-width: 768px) {
     .wg-landing-hero-split {
-        grid-template-columns: minmax(0, 1.3fr) minmax(230px, 290px);
-        gap: 2rem;
+        grid-template-columns: minmax(0, 1.05fr) minmax(310px, 1fr);
+        gap: 2.25rem;
+        align-items: stretch;
     }
 }
 
 @media (min-width: 1024px) {
     .wg-landing-hero-split {
-        grid-template-columns: minmax(0, 1.35fr) minmax(270px, 340px);
+        grid-template-columns: minmax(0, 1.05fr) minmax(440px, 1.05fr);
         gap: 3rem;
+        align-items: stretch;
     }
 }
 
@@ -2117,7 +2178,77 @@ html, body {
     background-color: rgba(255, 255, 255, 0.18);
 }
 
-/* Official Logo Showcase Card (DESIGN.md Logo Treatment) */
+/* Hero Flat-Lay Group Collection Showcase */
+.wg-landing-hero-showcase {
+    position: relative;
+    width: 100%;
+    min-height: 240px;
+    aspect-ratio: 4 / 3;
+    border-radius: 22px;
+    overflow: hidden;
+    background-color: #E7DFD3;
+    border: 1.5px solid rgba(255, 215, 0, 0.55);
+    box-shadow: 0 22px 48px rgba(27, 18, 16, 0.34);
+    display: flex;
+    flex-direction: column;
+}
+
+@media (min-width: 768px) {
+    .wg-landing-hero-showcase {
+        aspect-ratio: auto;
+        min-height: 310px;
+        height: 100%;
+    }
+}
+
+.wg-landing-hero-showcase img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 46%;
+    display: block;
+    transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wg-landing-hero-showcase:hover img {
+    transform: scale(1.025);
+}
+
+.wg-landing-hero-showcase-scrim {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    padding: 2.5rem 1.25rem 1.05rem;
+    background: linear-gradient(to top, rgba(20, 16, 14, 0.84) 0%, rgba(20, 16, 14, 0.44) 55%, transparent 100%);
+    color: #FFFFFF;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.wg-landing-hero-showcase-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 800;
+    color: #FFFFFF;
+    line-height: 1.3;
+}
+
+.wg-landing-hero-showcase-meta {
+    margin: 0.18rem 0 0;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.88);
+}
+
+.wg-landing-hero-copy {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+/* Official Logo Showcase Card (kept for reuse) */
 .wg-landing-brand-card {
     width: 100%;
     max-width: 300px;
@@ -2134,13 +2265,6 @@ html, body {
     box-shadow: 0 18px 40px rgba(27, 27, 29, 0.28);
 }
 
-@media (min-width: 768px) {
-    .wg-landing-brand-card {
-        max-width: 100%;
-        padding: 1.6rem 1.35rem 1.3rem;
-    }
-}
-
 .wg-landing-brand-card-top {
     width: 100%;
     max-width: 168px;
@@ -2148,12 +2272,6 @@ html, body {
     display: flex;
     align-items: center;
     justify-content: center;
-}
-
-@media (min-width: 1024px) {
-    .wg-landing-brand-card-top {
-        max-width: 190px;
-    }
 }
 
 .wg-landing-brand-card-top img {
@@ -2303,6 +2421,112 @@ html, body {
     margin: 0;
 }
 
+/* Full-Width Collection Banner above Products Grid */
+.wg-landing-collection-banner {
+    display: grid;
+    grid-template-columns: 1fr;
+    border-radius: 24px;
+    overflow: hidden;
+    background-color: #EFE9DF;
+    border: 1px solid var(--wg-outline);
+    box-shadow: var(--wg-card-shadow);
+    margin-bottom: 2rem;
+}
+
+[data-wg-theme="dark"] .wg-landing-collection-banner {
+    background-color: #262320;
+    border-color: rgba(255, 255, 255, 0.12);
+}
+
+@media (min-width: 900px) {
+    .wg-landing-collection-banner {
+        grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.85fr);
+        align-items: stretch;
+        margin-bottom: 2.5rem;
+    }
+}
+
+.wg-landing-collection-banner-media {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background-color: #E7DFD3;
+}
+
+@media (min-width: 900px) {
+    .wg-landing-collection-banner-media {
+        aspect-ratio: auto;
+        min-height: 290px;
+    }
+}
+
+.wg-landing-collection-banner-media img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 42%;
+    display: block;
+}
+
+.wg-landing-collection-banner-body {
+    padding: 1.75rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.85rem;
+}
+
+@media (min-width: 900px) {
+    .wg-landing-collection-banner-body {
+        padding: 2.25rem 2.25rem;
+    }
+}
+
+.wg-landing-collection-kicker {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--wg-crimson);
+    margin: 0;
+}
+
+[data-wg-theme="dark"] .wg-landing-collection-kicker {
+    color: #F4C46B;
+}
+
+.wg-landing-collection-title {
+    font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+    font-weight: 800;
+    color: var(--wg-text-primary);
+    line-height: 1.3;
+    margin: 0;
+    text-wrap: balance;
+}
+
+.wg-landing-collection-desc {
+    font-size: 0.96rem;
+    line-height: 1.7;
+    color: var(--wg-text-secondary);
+    margin: 0;
+}
+
+.wg-landing-collection-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid rgba(27, 27, 29, 0.08);
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--wg-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+[data-wg-theme="dark"] .wg-landing-collection-meta {
+    border-top-color: rgba(255, 255, 255, 0.1);
+}
+
 /* Products Grid (Balanced 3×2 desktop) */
 .wg-landing-products-grid {
     display: grid;
@@ -2327,59 +2551,96 @@ html, body {
     background-color: var(--wg-surface);
     border: 1px solid var(--wg-outline);
     border-radius: 20px;
-    padding: 1.25rem;
+    padding: 1.15rem 1.15rem 1.2rem;
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 0.9rem;
     box-shadow: var(--wg-card-shadow);
-    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+    cursor: pointer;
+    text-align: start;
+    width: 100%;
+    font: inherit;
+    color: inherit;
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .wg-landing-product-card:hover {
-    transform: translateY(-2px);
+    transform: translateY(-3px);
     border-color: var(--wg-crimson-border);
+    box-shadow: 0 12px 28px rgba(27, 27, 29, 0.09);
+}
+
+[data-wg-theme="dark"] .wg-landing-product-card:hover {
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.wg-landing-product-card:focus-visible {
+    outline: 2.5px solid var(--wg-crimson);
+    outline-offset: 2px;
 }
 
 .wg-landing-product-media {
     width: 100%;
-    height: 200px;
-    border-radius: 12px;
-    background-color: #FFFFFF;
-    border: 1px solid var(--wg-outline-variant);
-    padding: 14px;
+    height: 248px;
+    border-radius: 14px;
+    background: radial-gradient(circle at 50% 42%, #F6F1EA 0%, #ECE4D8 100%);
+    border: 1px solid rgba(27, 27, 29, 0.06);
+    padding: 18px;
     display: flex;
     align-items: center;
     justify-content: center;
+    overflow: hidden;
+    position: relative;
 }
 
 [data-wg-theme="dark"] .wg-landing-product-media {
-    background: radial-gradient(circle at 50% 45%, #F2ECE4 0%, #E7DFD5 100%);
-    border-color: rgba(255, 255, 255, 0.12);
+    background: radial-gradient(circle at 50% 40%, #312C28 0%, #23201D 100%);
+    border-color: rgba(255, 255, 255, 0.08);
 }
 
 .wg-landing-product-media img {
     width: auto !important;
     height: auto !important;
     max-width: 100%;
-    max-height: 170px;
+    max-height: 212px;
     object-fit: contain;
     display: block;
+    filter: drop-shadow(0 8px 16px rgba(27, 27, 29, 0.09));
+    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 [data-wg-theme="dark"] .wg-landing-product-media img {
-    mix-blend-mode: multiply;
-    filter: contrast(1.03);
+    filter: drop-shadow(0 12px 20px rgba(0, 0, 0, 0.42));
+}
+
+.wg-landing-product-card:hover .wg-landing-product-media img {
+    transform: scale(1.04);
+}
+
+.wg-landing-product-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding-inline: 0.15rem;
 }
 
 .wg-landing-product-title {
-    font-size: 1.25rem;
+    font-size: 1.2rem;
     font-weight: 800;
     color: var(--wg-text-primary);
     margin: 0;
 }
 
+.wg-landing-product-sub {
+    font-size: 0.88rem;
+    line-height: 1.55;
+    color: var(--wg-text-secondary);
+    margin: 0;
+}
+
 .wg-landing-product-meta {
-    padding-top: 0.75rem;
+    margin-top: auto;
+    padding: 0.75rem 0.15rem 0;
     border-top: 1px solid var(--wg-outline-variant);
     display: flex;
     align-items: center;
@@ -2388,15 +2649,411 @@ html, body {
 }
 
 .wg-landing-product-meta-avail {
-    font-size: 0.9rem;
+    font-size: 0.82rem;
     font-weight: 700;
     color: var(--wg-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.wg-landing-product-cta-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: var(--wg-crimson);
+    white-space: nowrap;
+}
+
+[data-wg-theme="dark"] .wg-landing-product-cta-inline {
+    color: #F4C46B;
 }
 
 .wg-landing-product-meta-label {
     font-size: 0.8rem;
     font-weight: 700;
     color: var(--wg-text-secondary);
+}
+
+/* Isolated Product Detail Modal */
+.wg-prod-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    background-color: rgba(18, 15, 13, 0.64);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    opacity: 0;
+    transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wg-prod-modal-backdrop.is-open {
+    opacity: 1;
+}
+
+.wg-prod-modal-dialog {
+    position: relative;
+    width: 100%;
+    max-width: 920px;
+    max-height: min(90vh, 780px);
+    overflow-y: auto;
+    border-radius: 24px;
+    background-color: var(--wg-surface);
+    color: var(--wg-text-primary);
+    border: 1px solid var(--wg-outline);
+    box-shadow: 0 28px 64px rgba(0, 0, 0, 0.32);
+    transform: translateY(10px) scale(0.985);
+    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wg-prod-modal-backdrop.is-open .wg-prod-modal-dialog {
+    transform: translateY(0) scale(1);
+}
+
+.wg-prod-modal-close {
+    position: absolute;
+    top: 14px;
+    inset-inline-start: 14px;
+    z-index: 4;
+    width: 42px;
+    height: 42px;
+    border-radius: 999px;
+    border: 1px solid var(--wg-outline);
+    background-color: var(--wg-surface);
+    color: var(--wg-text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.wg-prod-modal-close:hover {
+    border-color: var(--wg-crimson);
+    color: var(--wg-crimson);
+}
+
+.wg-prod-modal-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+}
+
+@media (min-width: 768px) {
+    .wg-prod-modal-grid {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+        align-items: stretch;
+    }
+}
+
+.wg-prod-modal-media {
+    background: radial-gradient(circle at 50% 42%, #F6F1EA 0%, #EAE1D3 100%);
+    padding: 2rem 1.5rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    border-bottom: 1px solid var(--wg-outline-variant);
+}
+
+[data-wg-theme="dark"] .wg-prod-modal-media {
+    background: radial-gradient(circle at 50% 40%, #322D29 0%, #221F1C 100%);
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+@media (min-width: 768px) {
+    .wg-prod-modal-media {
+        border-bottom: none;
+        border-inline-end: 1px solid var(--wg-outline-variant);
+        padding: 2.5rem 2rem 1.5rem;
+    }
+
+    [data-wg-theme="dark"] .wg-prod-modal-media {
+        border-inline-end-color: rgba(255, 255, 255, 0.08);
+    }
+}
+
+.wg-prod-modal-img-wrap {
+    width: 100%;
+    flex: 1;
+    min-height: 220px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wg-prod-modal-img-wrap img {
+    max-width: 100%;
+    max-height: 310px;
+    object-fit: contain;
+    display: block;
+    filter: drop-shadow(0 14px 24px rgba(27, 27, 29, 0.14));
+}
+
+@media (min-width: 768px) {
+    .wg-prod-modal-img-wrap img {
+        max-height: 360px;
+    }
+}
+
+.wg-prod-modal-nav {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid rgba(27, 27, 29, 0.08);
+}
+
+[data-wg-theme="dark"] .wg-prod-modal-nav {
+    border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.wg-prod-modal-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 40px;
+    padding: 0.45rem 0.9rem;
+    border-radius: 10px;
+    border: 1px solid rgba(27, 27, 29, 0.14);
+    background-color: rgba(255, 255, 255, 0.75);
+    color: #1B1B1D;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+[data-wg-theme="dark"] .wg-prod-modal-nav-btn {
+    border-color: rgba(255, 255, 255, 0.18);
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #F5F0EB;
+}
+
+.wg-prod-modal-nav-btn:hover {
+    border-color: var(--wg-crimson);
+    color: var(--wg-crimson);
+}
+
+.wg-prod-modal-counter {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--wg-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.wg-prod-modal-body {
+    padding: 1.5rem 1.4rem 1.65rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+}
+
+@media (min-width: 768px) {
+    .wg-prod-modal-body {
+        padding: 2rem 2rem 1.75rem;
+    }
+}
+
+.wg-prod-modal-kicker {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--wg-crimson);
+    margin: 0;
+}
+
+[data-wg-theme="dark"] .wg-prod-modal-kicker {
+    color: #F4C46B;
+}
+
+.wg-prod-modal-title {
+    font-size: clamp(1.55rem, 2.4vw, 2rem);
+    font-weight: 800;
+    color: var(--wg-text-primary);
+    line-height: 1.25;
+    margin: 0.15rem 0 0;
+}
+
+.wg-prod-modal-desc {
+    font-size: 0.95rem;
+    line-height: 1.7;
+    color: var(--wg-text-secondary);
+    margin: 0;
+}
+
+.wg-prod-modal-specs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.65rem;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--wg-text-primary);
+    padding: 0.7rem 0;
+    border-top: 1px solid var(--wg-outline-variant);
+    border-bottom: 1px solid var(--wg-outline-variant);
+}
+
+.wg-prod-modal-sizes-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.55rem;
+}
+
+.wg-prod-modal-sizes-label {
+    font-size: 0.88rem;
+    font-weight: 800;
+    color: var(--wg-text-primary);
+}
+
+.wg-prod-modal-sizes-selected {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--wg-crimson);
+    font-variant-numeric: tabular-nums;
+}
+
+[data-wg-theme="dark"] .wg-prod-modal-sizes-selected {
+    color: #F4C46B;
+}
+
+.wg-prod-modal-size-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+    gap: 0.45rem;
+}
+
+.wg-prod-size-btn {
+    min-height: 44px;
+    padding: 0.35rem 0.25rem;
+    border-radius: 10px;
+    border: 1px solid var(--wg-outline);
+    background-color: var(--wg-bg);
+    color: var(--wg-text-primary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.wg-prod-size-btn:hover {
+    border-color: var(--wg-crimson-border);
+}
+
+.wg-prod-size-btn.active {
+    background-color: var(--wg-crimson);
+    border-color: var(--wg-crimson);
+    color: #FFFFFF;
+}
+
+[data-wg-theme="dark"] .wg-prod-size-btn.active {
+    background-color: #A6181E;
+    border-color: #EF4444;
+    color: #FFFFFF;
+}
+
+.wg-landing-ltr-chip {
+    display: inline-block;
+    direction: ltr;
+    unicode-bidi: isolate;
+    font-variant-numeric: tabular-nums;
+}
+
+.wg-prod-size-num {
+    font-size: 0.86rem;
+    font-weight: 800;
+    line-height: 1.1;
+}
+
+.wg-prod-size-tag {
+    font-size: 0.68rem;
+    font-weight: 700;
+    opacity: 0.8;
+    line-height: 1.1;
+}
+
+.wg-prod-modal-actions {
+    margin-top: auto;
+    padding-top: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+@media (min-width: 520px) {
+    .wg-prod-modal-actions {
+        flex-direction: row;
+    }
+}
+
+.wg-prod-modal-wa {
+    flex: 1.3;
+    min-height: 48px;
+    padding: 0.7rem 1.25rem;
+    border-radius: 12px;
+    background-color: #15803D;
+    color: #FFFFFF;
+    font-size: 0.94rem;
+    font-weight: 800;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+    transition: background-color 0.16s ease, transform 0.16s ease;
+}
+
+.wg-prod-modal-wa:hover {
+    background-color: #166534;
+    transform: translateY(-1px);
+}
+
+.wg-prod-modal-call {
+    flex: 0.9;
+    min-height: 48px;
+    padding: 0.7rem 1.1rem;
+    border-radius: 12px;
+    border: 1px solid var(--wg-outline);
+    background-color: var(--wg-bg);
+    color: var(--wg-text-primary);
+    font-size: 0.92rem;
+    font-weight: 800;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    white-space: nowrap;
+    transition: border-color 0.16s ease, color 0.16s ease;
+}
+
+.wg-prod-modal-call:hover {
+    border-color: var(--wg-crimson);
+    color: var(--wg-crimson);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wg-landing-hero-showcase img,
+    .wg-landing-product-card,
+    .wg-landing-product-media img,
+    .wg-prod-modal-backdrop,
+    .wg-prod-modal-dialog {
+        transition: none !important;
+    }
 }
 
 .wg-landing-size-line {
@@ -3996,4 +4653,214 @@ a.wg-landing-contact-card:hover {
     gap: 10px;
 }
 
+/* ============================================================================
+ * Grouped Hairline List Surfaces (Customers, Invoices, Pricing Models)
+ * Single rounded 18px container, inset hairline dividers, neutral totals,
+ * max 1 borderless tonal badge per row, and generous FAB scroll clearance.
+ * ============================================================================ */
+.wg-group-list {
+    background-color: var(--wg-list-surface);
+    border: 1px solid var(--wg-outline);
+    border-radius: 18px;
+    box-shadow: var(--wg-card-shadow);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
 
+.wg-group-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 16px;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+    min-width: 0;
+}
+
+.wg-group-row:hover {
+    background-color: var(--wg-surface-variant);
+}
+
+.wg-group-row:active {
+    background-color: var(--wg-input-fill);
+}
+
+.wg-group-row + .wg-group-row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 16px;
+    left: 16px;
+    height: 1px;
+    background-color: var(--wg-list-divider);
+    pointer-events: none;
+}
+
+.wg-group-row-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.wg-group-row-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+}
+
+.wg-group-row-title {
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1.35;
+    color: var(--wg-text-primary);
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.wg-group-row-total {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--wg-text-primary);
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+
+.wg-group-row-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--wg-text-secondary);
+    line-height: 1.45;
+    min-width: 0;
+}
+
+.wg-meta-sep {
+    opacity: 0.55;
+    user-select: none;
+}
+
+.wg-avatar-soft {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 999px;
+    background-color: var(--wg-avatar-soft-bg);
+    color: var(--wg-avatar-on-soft);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 800;
+    flex-shrink: 0;
+}
+
+.wg-model-accent-bar {
+    width: 4px;
+    min-width: 4px;
+    align-self: stretch;
+    min-height: 36px;
+    border-radius: 999px;
+    flex-shrink: 0;
+}
+
+.wg-tone-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.4;
+    border: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.wg-tone-badge-neutral {
+    background-color: var(--wg-surface-variant);
+    color: var(--wg-text-secondary);
+}
+
+.wg-tone-badge-gold {
+    background-color: var(--wg-gold-soft);
+    color: var(--wg-gold-text);
+}
+
+.wg-tone-badge-crimson {
+    background-color: var(--wg-crimson-soft);
+    color: var(--wg-crimson);
+}
+
+.wg-png-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background-color: var(--wg-surface-variant);
+    color: var(--wg-text-secondary);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.wg-list-clearance {
+    padding-bottom: 12px;
+}
+
+.wg-sort-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 12px;
+    background-color: var(--wg-surface-variant);
+    border: 1px solid var(--wg-outline);
+    flex-shrink: 0;
+}
+
+.wg-sort-seg-btn {
+    padding: 6px 12px;
+    border-radius: 9px;
+    border: none;
+    background: transparent;
+    color: var(--wg-text-secondary);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.wg-sort-seg-btn.active {
+    background-color: var(--wg-surface);
+    color: var(--wg-crimson);
+    box-shadow: var(--wg-card-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wg-col-mgr-row,
+    .wg-group-row,
+    .wg-drag-handle,
+    .wg-sort-seg-btn {
+        transition: none !important;
+    }
+}

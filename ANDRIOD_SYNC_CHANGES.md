@@ -8,18 +8,21 @@ This guide documents every feature, data-schema update, navigation fix, filterin
 
 ## Quick Parity Checklist
 
-- [ ] **Global Modal Hosting from Model View** (`تعديل متقدم`, Bulk Update, and Excel Import render above any active screen — never hidden inside the Pricing list screen)
-- [ ] **3-Field Auto Model Name Builder** (`A` = `"علبة 1"`, `B` = `"علبة 2"`, `C` = `"كيس 1"`, `D` = `"كيس 2"`, Date `DD-MM`, optional Tag) keeping canonical `A_25-10_tag` storage keys
-- [ ] **Date-Only Model Rename on Updates** (Advanced Price Update and Bulk Update keep Type & Tag locked/preserved and change **only** the `DD-MM` Date)
-- [ ] **Per-Item Multi-Model Bill Persistence** (store optional `mid` & `mn` on each non-custom bill item inside **one** bill + derive `usedModels` list while keeping primary `mi`/`mn`)
-- [ ] **Customer Detail Model Usage & Invoice Filter** (count multi-model bills toward **every** model they use, add `"عرض الفواتير (N)"` button on each model card, filter invoice table with active reset chip + smooth scroll, show all used-model badges on multi-model rows)
-- [ ] **Adaptive Dark / Light Modal Theme & Contrast** (elevated dark surfaces with `rgba(255, 255, 255, 0.08)` borders in dark mode, clean light surfaces in light mode, never mixing dark inputs inside white cards, crisp helper notes, step badges `1`/`2`, aligned padding)
-- [ ] **Landing → `الإدارة` → Auth / Local Mode Split** (Email/Password + Google Firebase Auth with live-only Firestore, completely separated from Local Mode with `schemaVersion: 1` JSON export/import and unsaved-changes guard)
-- [ ] **4 Primary Nav Tabs + Minimal Storage Inside Settings** (`الرئيسية`, `التسعير`, `الفواتير`, `العملاء`; Account Profile edit + password reset + minimal Storage & Backup inside Settings)
-- [ ] **GitHub-Style 4-Stage Non-Destructive Local → Account Merge Pipeline** (ID + natural-key conflict detection, Keep Account / Overwrite / Keep Both as Copy, zero cloud deletes, post-merge clear-vs-keep prompt)
-- [ ] **Unified 3-Layer Single / Bulk Price Update Pipeline** (header mode switch: Global rule only in Bulk, full cumulative rules in Single)
-- [ ] **Compact Segmented Pricing Model Styles Editor** (`A / B / C / D / افتراضي` tabs with live accent dots, paired picker + validated `#RRGGBB` hex input, larger export-isolated live preview)
-- [ ] **Brand Kit Token Parity** (Warm Cotton Light / Espresso-Charcoal Dark tokens, Crimson `#A6181E` / `#C62828`, Gold `#FFD700` / `#D9A300`, Cairo `400/600/700/800`)
+- [x] **Global Modal Hosting from Model View** (`تعديل متقدم`, Bulk Update, and Excel Import render above any active screen — never hidden inside the Pricing list screen)
+- [x] **3-Field Auto Model Name Builder** (`A` = `"علبة 1"`, `B` = `"علبة 2"`, `C` = `"كيس 1"`, `D` = `"كيس 2"`, Date `DD-MM`, optional Tag) keeping canonical `A_25-10_tag` storage keys
+- [x] **Date-Only Model Rename on Updates** (Advanced Price Update and Bulk Update keep Type & Tag locked/preserved and change **only** the `DD-MM` Date)
+- [x] **Per-Item Multi-Model Bill Persistence** (store optional `mid` & `mn` on each non-custom bill item inside **one** bill + derive `usedModels` list while keeping primary `mi`/`mn`)
+- [x] **Customer Detail Model Usage & Invoice Filter** (count multi-model bills toward **every** model they use, add `"عرض الفواتير (N)"` button on each model card, filter invoice table with active reset chip + smooth scroll, show all used-model badges on multi-model rows)
+- [x] **Adaptive Dark / Light Modal Theme & Contrast** (elevated dark surfaces with `rgba(255, 255, 255, 0.08)` borders in dark mode, clean light surfaces in light mode, never mixing dark inputs inside white cards, crisp helper notes, step badges `1`/`2`, aligned padding)
+- [x] **Landing → `الإدارة` → Auth / Local Mode Split** (Email/Password + Google Firebase Auth with live-only Firestore, completely separated from Local Mode with `schemaVersion: 1` JSON export/import and unsaved-changes guard)
+- [x] **4 Primary Nav Tabs + Minimal Storage Inside Settings** (`الرئيسية`, `التسعير`, `الفواتير`, `العملاء`; Account Profile edit + password reset + minimal Storage & Backup inside Settings)
+- [x] **GitHub-Style 4-Stage Non-Destructive Local → Account Merge Pipeline** (ID + natural-key conflict detection, Keep Account / Overwrite / Keep Both as Copy, zero cloud deletes, post-merge clear-vs-keep prompt)
+- [x] **Unified 3-Layer Single / Bulk Price Update Pipeline** (header mode switch: Global rule only in Bulk, full cumulative rules in Single)
+- [x] **Compact Segmented Pricing Model Styles Editor** (`A / B / C / D / افتراضي` tabs with live accent dots, paired picker + validated `#RRGGBB` hex input, larger export-isolated live preview)
+- [x] **Brand Kit Token Parity** (Warm Cotton Light / Espresso-Charcoal Dark tokens, Crimson `#A6181E` / `#C62828`, Gold `#FFD700` / `#D9A300`, Cairo `400/600/700/800`)
+- [x] **Grouped Hairline List Redesign** (Customers with `"ال"`-skipping neutral avatars, Invoices with customer-first Line 1 + `الأحدث`/`الأعلى` sort toggle, Pricing Models with `4px` theme accent bars & clean Arabic titles, max 1 tonal badge per row, `116px+` FAB clearance)
+- [x] **Pointer Drag Handle (`=`) Column Manager & Emerald Timeline Highlight** (mouse/touch pointer capture strictly on handle, pinned `المقاس` anchor row, `dir="ltr"` preview strip, priced-column delete confirm, emerald active timeline highlight)
+- [x] **Refreshed `Data/` Schema Docs** (`Data/DRIVE_JSON_SCHEMA.md` for JSON v1 & Local IndexedDB, `Data/FIRESTORE_SCHEMA.md` for live-only Firestore)
 
 ---
 
@@ -233,7 +236,7 @@ Never hardcode white modal panels, slate text, or pale green inline gradients—
 - **Local Mode (Isolated Local Database):**
   - Web uses a separate IndexedDB database (`white_gold_local_db`) — on Android, keep any local sandbox/offline import store strictly separated from authenticated Firestore state.
   - Three launch paths: **Resume local workspace**, **Seed Data (`بيانات تجريبية`)**, or **Upload JSON (`schemaVersion: 1`)**.
-  - Wrap exported backups in the standardized envelope: `{ schemaVersion: 1, app: "white-gold", exportedAt, records: [...] }`. Validate `schemaVersion === 1` strictly on import.
+  - Wrap exported backups in the standardized envelope: `{ schemaVersion: 1, app: "white-gold", exportedAt, source, data: [...] }`. Validate `schemaVersion === 1` strictly on import.
   - Track `dirtySinceExport` and show an in-app confirmation modal offering **Export JSON** before replacing local data or leaving Local Mode.
   - **Google Drive backup is removed** from the active UI; both Local Mode and Login Mode use `schemaVersion: 1` JSON export inside **Settings → التخزين والنسخ الاحتياطي**.
 
@@ -300,3 +303,13 @@ Match the website's exact design system across Light and Dark modes (full Kotlin
 - **Typography:** **Cairo** (`400`, `600`, `700`, `800`) with tabular numerals (`tnum`); monospace strictly for `#RRGGBB` hex inputs and technical IDs.
 - **Radii:** Hero `22dp`, Card/Modal `18dp`, Compact/FAB `16dp`, Primary Button/Input/Track `14dp`, Icon Button `12dp`, Small Button/Active Tab `10dp`, Chips/Badges `999dp`.
 - **Adaptive Breakpoint:** `< 840dp` Bottom Navigation Bar (`70dp`), `>= 840dp` Navigation Rail (`96dp` on start/right edge in RTL).
+
+---
+
+## 13. Reconciled UI Parity Updates (Grouped Lists, Pointer Drag, Emerald Timeline & `Data/` Docs)
+
+- **Grouped Hairline Lists:** Customers (`العملاء`), Invoices (`الفواتير` with `الأحدث`/`الأعلى` sort toggle & customer-first Line 1), and Pricing Models (`إدارة الأسعار` with `4px` theme accent bars & clean Arabic titles) render inside single `18px` rounded surfaces with inset hairline dividers, max 1 borderless tonal badge per row, neutral `tabular-nums` totals, and `116px+` FAB clearance.
+- **Pointer Drag-Handle Column Manager:** `44×44px` two-line `=` SVG handle (`touch-action: none`, `setPointerCapture`), clamped above the pinned crimson `المقاس` anchor row, `dir="ltr"` preview strip matching export order, blank/duplicate guards, and two-click confirm when deleting a priced column in Edit Mode.
+- **Emerald Active Timeline Highlight:** Newest active point (`الأحدث • نشط`) renders with emerald dot/border/badge tokens (`--wg-emerald` / `--wg-success-*`) across Light and Dark themes.
+- **Canonical Schema Documentation:** Updated `Data/DRIVE_JSON_SCHEMA.md` (JSON `schemaVersion: 1` envelope + isolated `white_gold_local_db` IndexedDB) and `Data/FIRESTORE_SCHEMA.md` (live-only `memoryLocalCache()` Firestore + `firestore.rules` invariants).
+

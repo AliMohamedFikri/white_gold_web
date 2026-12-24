@@ -98,6 +98,10 @@ After signing in while local IndexedDB data exists (or choosing to upgrade from 
   - **Bulk mode:** Global percentage rule applied across selected active models with shared `DD-MM` date-only target previews
 - **Global PNG Export Quality (`2x` / `3x` / `5x`):** Stored in `localStorage` (`wg_export_png_quality`), synced across Pricing, Model View, and Bill View
 - **Direct `<canvas>` PNG export & share** routed through `deliverPngExport()`
+- **Grouped Hairline List Screens, Pointer Drag Handle & Emerald Timeline:**
+  - **Pricing Models (`إدارة الأسعار`)**, **Invoices (`الفواتير`)**, and **Customers (`العملاء`)** render as single rounded `18px` grouped surfaces with inset hairline dividers, neutral `tabular-nums` totals, `•`-separated metadata, max 1 tonal badge per row, Invoices customer-first Line 1 + `الأحدث` / `الأعلى` sort toggle, Pricing `4px` theme accent bars with clean Arabic titles, neutral `"ال"`-skipping customer avatars, and `116px+` FAB bottom clearance
+  - **Column Manager (`=`) Pointer Drag Handle:** Mouse/touch pointer capture strictly on the two-line handle (`44×44px`, `touch-action: none`), clamped above the fixed crimson `المقاس` anchor row, `dir="ltr"` left-to-right preview strip, blank/duplicate guards, and two-click confirm when deleting a priced column in Edit Mode
+  - **Profile Timeline Active Highlight:** Newest active point uses emerald (`--wg-emerald` / `--wg-success-*`) across Light and Dark modes with `DESC` default sort and zero `نقطة X` badges
 
 ### 7. Bills & Invoicing (`الفواتير`)
 
@@ -152,6 +156,9 @@ white_gold_web/
 ├── firestore.rules                         # Cloud Firestore security rules parity with Android
 ├── tailwind.config.js                      # Tailwind CSS build configuration
 ├── tailwind.input.css                      # Tailwind CSS entry file
+├── Data/
+│   ├── DRIVE_JSON_SCHEMA.md                # JSON v1 envelope & isolated IndexedDB Local Mode schema
+│   └── FIRESTORE_SCHEMA.md                 # Live-only Cloud Firestore schema & rules parity matrix
 ├── README.md                               # Project documentation
 ├── SECURITY.md                             # Security audit and hardening report (Rounds 1–6)
 ├── ANDRIOD_SYNC_CHANGES.md                 # Web ↔ Android parity guide & Brand Kit tokens
@@ -186,8 +193,9 @@ white_gold_web/
 {
   "schemaVersion": 1,
   "app": "white-gold",
-  "exportedAt": "2026-12-23T12:00:00.000Z",
-  "records": []
+  "exportedAt": "2026-12-24T12:00:00.000Z",
+  "source": "local",
+  "data": []
 }
 ```
 
@@ -248,7 +256,7 @@ white_gold_web/
 
 ### Hosting Notes
 - Run with `npm run build` + `npm start` (Express serves static files with dotfiles ignored, `Cache-Control: no-store` on HTML/JS/CSS, and `/api/firebase-config`).
-- Note: Current cache-busting query versions in `index.html` are `wg-theme.css?v=20261223e`, `wg-engine.js?v=20261223a`, `wg-local-db.js?v=20261223d`, `wg-views.js?v=20261223d`, and `wg-firebase.js?v=20261223d`.
+- Note: Current cache-busting query versions in `index.html` are `wg-theme.css?v=20261224b`, `wg-engine.js?v=20261223a`, `wg-local-db.js?v=20261223d`, `wg-views.js?v=20261224b`, and `wg-firebase.js?v=20261223d`.
 
 ---
 

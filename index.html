@@ -56,7 +56,7 @@
 
     <!-- Precompiled Tailwind utilities -->
     <link rel="stylesheet" href="assets/css/tailwind.css">
-    <link rel="stylesheet" href="assets/css/wg-theme.css?v=20261223e">
+    <link rel="stylesheet" href="assets/css/wg-theme.css?v=20261224d">
     <!-- NOTE: SRI removed from Google GSI — accounts.google.com does not serve CORS headers,
         so integrity+crossorigin attributes block loading entirely.
     <script src="https://accounts.google.com/gsi/client" async defer></script> -->
@@ -7140,15 +7140,15 @@
                                         </div>
                                     </div>
 
-                                    <div class="wg-landing-brand-card">
-                                        <div class="wg-landing-brand-card-top">
-                                            <img src="${getLogoSource()}" alt="${escapeHtml(companyName)}" referrerpolicy="no-referrer" />
-                                        </div>
-                                        <div class="wg-landing-brand-card-caption">
-                                            <p class="wg-landing-brand-card-title">${escapeHtml(companyName)}</p>
-                                            <p class="wg-landing-brand-card-sub">${escapeHtml(tagline)}</p>
-                                        </div>
-                                    </div>
+                                    <figure class="wg-landing-hero-showcase" style="margin: 0;">
+                                        <img src="assets/products/collection-group.jpg" alt="تشكيلة الذهب الأبيض الكاملة من الملابس الداخلية القطنية" loading="eager" decoding="async" referrerpolicy="no-referrer" />
+                                        <figcaption class="wg-landing-hero-showcase-scrim">
+                                            <div>
+                                                <p class="wg-landing-hero-showcase-title">تشكيلة ${escapeHtml(companyName)} الكاملة</p>
+                                                <p class="wg-landing-hero-showcase-meta">${categories.length} أصناف قطن مصري · ${sizes.length} مقاساً</p>
+                                            </div>
+                                        </figcaption>
+                                    </figure>
                                 </div>
 
                                 <div class="wg-landing-kpi-strip">
@@ -7185,16 +7185,43 @@
                                     <p class="wg-landing-section-sub">مقاسات مدروسة بعناية لضمان راحة وثبات في الجودة لكل قطعة</p>
                                 </div>
 
+                                <div class="wg-landing-collection-banner">
+                                    <div class="wg-landing-collection-banner-media">
+                                        <img src="assets/products/collection-group.jpg" alt="مجموعة الملابس الداخلية القطنية الكاملة على خلفية كتان طبيعي" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+                                    </div>
+                                    <div class="wg-landing-collection-banner-body">
+                                        <p class="wg-landing-collection-kicker">التشكيلة الأساسية للجملة</p>
+                                        <h3 class="wg-landing-collection-title">ست قطع متناسقة بجودة قطن واحدة</h3>
+                                        <p class="wg-landing-collection-desc">خط إنتاج متكامل يغطي الفانلات والشورت والكلسون والسليب بنفس ثبات الخامة ودقة المقاسات في كل دفعة، لتجهيز طلبات الموزعين والتجار بثقة.</p>
+                                        <div class="wg-landing-collection-meta">
+                                            <span>${categories.length} أصناف أساسية</span>
+                                            <span aria-hidden="true">·</span>
+                                            <span>مقاسات <span class="wg-landing-ltr-chip">22–56</span></span>
+                                            <span aria-hidden="true">·</span>
+                                            <span>توريد جملة وموزعين</span>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div class="wg-landing-products-grid">
-                                    ${categories.map((categoryName) => `
-                                        <article class="wg-landing-product-card">
+                                    ${categories.map((categoryName) => {
+                                        const info = getLandingProductInfo(categoryName);
+                                        return `
+                                        <button type="button" class="wg-landing-product-card" data-category="${escapeHtml(categoryName)}" onclick="openProductModal(this.dataset.category, this);" aria-label="عرض تفاصيل ${escapeHtml(categoryName)}">
                                             <div class="wg-landing-product-media">${getCategoryIcon(categoryName)}</div>
-                                            <h3 class="wg-landing-product-title">${escapeHtml(categoryName)}</h3>
-                                            <div class="wg-landing-product-meta">
-                                                <span class="wg-landing-product-meta-avail">جميع المقاسات متوفرة</span>
+                                            <div class="wg-landing-product-copy">
+                                                <h3 class="wg-landing-product-title">${escapeHtml(categoryName)}</h3>
+                                                <p class="wg-landing-product-sub">${escapeHtml(info.shortLabel)}</p>
                                             </div>
-                                        </article>
-                                    `).join('')}
+                                            <div class="wg-landing-product-meta">
+                                                <span class="wg-landing-product-meta-avail">مقاسات <span class="wg-landing-ltr-chip">22–56</span></span>
+                                                <span class="wg-landing-product-cta-inline">
+                                                    <span>عرض التفاصيل</span>
+                                                    <span aria-hidden="true">←</span>
+                                                </span>
+                                            </div>
+                                        </button>`;
+                                    }).join('')}
                                 </div>
                             </div>
                         </section>
@@ -9616,12 +9643,271 @@
             showToast('تم إعادة تعيين جميع الثيمات', 'success');
         }
 
+        const LANDING_PRODUCT_CATALOG = {
+            'نصف كم': {
+                image: 'assets/products/half-sleeve.png',
+                legacyIcon: 'نصفكم',
+                kicker: 'فانلة داخلية كلاسيكية',
+                shortLabel: 'ياقة دائرية مريحة وخامة قطنية ناعمة للاستخدام اليومي',
+                description: 'فانلة نصف كم بقصة متوازنة وياقة دائرية ثابتة لا تتمدد مع الغسيل المتكرر، مناسبة لجميع المواسم ومطلوبة باستمرار في قطاع الجملة والتجزئة.',
+                specs: ['قطن مصري مريح', 'ياقة دائرية ثابتة', 'خياطة متقنة للتشغيل اليومي']
+            },
+            'كم': {
+                image: 'assets/products/long-sleeve.png',
+                legacyIcon: 'كم',
+                kicker: 'فانلة داخلية بأكمام طويلة',
+                shortLabel: 'تدفئة متوازنة وأكمام مضبوطة لحركة مريحة طوال اليوم',
+                description: 'فانلة بكم طويل مصممة للموسم البارد والارتداء اليومي، تجمع بين نعومة الملمس القطني وثبات الأكمام عند المعصم دون شد أو انكماش ملحوظ.',
+                specs: ['خامة قطنية متماسكة', 'مناسبة لفصل الشتاء', 'أساور ثابتة المقاس']
+            },
+            'حماله': {
+                image: 'assets/products/tank-top.png',
+                legacyIcon: 'حماله',
+                kicker: 'فانلة داخلية بدون أكمام',
+                shortLabel: 'تهوية عالية وقصة عملية مريحة للأيام الدافئة',
+                description: 'فانلة حمالة خفيفة وعملية بحواف نظيفة ومقاسات دقيقة تمنح حرية كاملة في الحركة وتحتفظ بشكلها ومقاسها مع الاستخدام المتكرر.',
+                specs: ['قطن ناعم عالي التهوية', 'حواف مريحة لا تسبب احتكاكاً', 'ثبات في المقاس والشكل']
+            },
+            'كلسون': {
+                image: 'assets/products/long-pants.png',
+                legacyIcon: 'كلسون',
+                kicker: 'بنطلون داخلي طويل',
+                shortLabel: 'خصر مطاطي مريح وقصة كاملة بأسورة سفلية ثابتة',
+                description: 'كلسون داخلي طويل بخامة قطنية ناعمة وأسورة سفلية عملية تمنع الالتفاف أثناء الحركة، مثالي لموسم الشتاء وتوريدات الجملة الأساسية.',
+                specs: ['خصر مطاطي مرن ومريح', 'أسورة سفلية ثابتة', 'قطن ناعم مناسب للبشرة']
+            },
+            'شورت': {
+                image: 'assets/products/boxer-short.png',
+                legacyIcon: 'شورت',
+                kicker: 'شورت بوكسر قطني',
+                shortLabel: 'قصة مريحة بحرية حركة كاملة وخصر مطاطي متين',
+                description: 'شورت داخلي قطني بتفصيل واسع ومريح يناسب الاستخدام اليومي، مع خصر مطاطي متين وخياطة مدعّمة تضمن عمراً طويلاً للقطعة.',
+                specs: ['قصة مريحة واسعة', 'خصر مطاطي ثابت', 'تشطيب متقن ومقاسات دقيقة']
+            },
+            'سليب': {
+                image: 'assets/products/briefs.png',
+                legacyIcon: 'سليب',
+                kicker: 'سليب قطني كلاسيكي',
+                shortLabel: 'دعم يومي ثابت وحواف مرنة ناعمة على البشرة',
+                description: 'سليب قطني بتصميم كلاسيكي عملي وخصر مطاطي مريح، متوفر بجميع المقاسات المطلوبة في السوق مع التزام كامل بثبات الجودة في كل دفعة.',
+                specs: ['قطن ناعم لطيف على البشرة', 'حواف مرنة ومريحة', 'تشكيلة مقاسات كاملة']
+            }
+        };
+
+        function getLandingProductInfo(category) {
+            const key = String(category || '').trim();
+            return LANDING_PRODUCT_CATALOG[key] || {
+                image: '',
+                legacyIcon: 'default',
+                kicker: 'ملابس داخلية قطنية',
+                shortLabel: 'خامة قطنية مريحة ومقاسات مدروسة لتوريد الجملة',
+                description: 'منتج من خط تصنيع الذهب الأبيض بخامات قطنية مختارة وتشطيب ثابت يلبي احتياجات الموزعين وتجار الجملة.',
+                specs: ['خامة قطنية مريحة', 'مقاسات مدروسة', 'توريد جملة وموزعين']
+            };
+        }
+
         function getCategoryIcon(category) {
-            const icons = { 'سليب': 'سليب', 'نصف كم': 'نصفكم', 'شورت': 'شورت', 'حماله': 'حماله', 'كلسون': 'كلسون', 'كم': 'كم' };
-            const iconFile = icons[category] || 'default';
-            const imgSrc = 'assets/png/' + iconFile + '.jpg';
-            const uid = 'cat-icon-' + category.replace(/\s+/g, '-');
-            return `<img id="${escapeHtml(uid)}" src="${imgSrc}" alt="${escapeHtml(category)}" class="category-icon-img" loading="lazy" onerror="setupImageFallback(this,'${escapeHtml(category)}')">`;
+            const info = getLandingProductInfo(category);
+            const imgSrc = info.image || ('assets/png/' + (info.legacyIcon || 'default') + '.jpg');
+            const uid = 'cat-icon-' + String(category || '').replace(/\s+/g, '-');
+            return `<img id="${escapeHtml(uid)}" src="${imgSrc}" alt="${escapeHtml(category)}" class="category-icon-img" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="setupImageFallback(this,'${escapeHtml(category)}')">`;
+        }
+
+        const landingProductModalState = {
+            category: null,
+            selectedSize: 46,
+            triggerEl: null,
+            prevBodyOverflow: '',
+            keyHandlerBound: null
+        };
+
+        function getProductModalHost() {
+            let host = document.getElementById('wg-product-modal-host');
+            if (!host) {
+                host = document.createElement('div');
+                host.id = 'wg-product-modal-host';
+                document.body.appendChild(host);
+            }
+            return host;
+        }
+
+        function renderProductModalContent() {
+            const host = getProductModalHost();
+            const category = landingProductModalState.category;
+            if (!category) {
+                host.innerHTML = '';
+                return;
+            }
+            const categories = Array.isArray(appState.categories) && appState.categories.length > 0
+                ? appState.categories
+                : Object.keys(LANDING_PRODUCT_CATALOG);
+            const currentIdx = Math.max(0, categories.indexOf(category));
+            const info = getLandingProductInfo(category);
+            const sizes = Array.isArray(SIZES) ? SIZES : [];
+            const selectedSize = landingProductModalState.selectedSize || 46;
+            const selectedTag = getSizeTag(selectedSize);
+            const selectedLabel = selectedTag ? `${selectedSize} (${selectedTag})` : String(selectedSize);
+
+            const rawPhone = String(appState.companySettings?.phone || '').trim();
+            const phoneDigits = rawPhone.replace(/[^0-9]/g, '');
+            const waMessage = `السلام عليكم، أود الاستفسار عن أسعار الجملة لصنف "${category}" (مقاس مرجعي: ${selectedLabel}) من مصنع الذهب الأبيض.`;
+            const waHref = phoneDigits
+                ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(waMessage)}`
+                : '#contact';
+            const telHref = phoneDigits ? `tel:${phoneDigits}` : '#contact';
+
+            host.innerHTML = `
+                <div class="wg-prod-modal-backdrop is-open" onclick="if (event.target === this) closeProductModal();" role="presentation">
+                    <div class="wg-prod-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="wg-prod-modal-heading">
+                        <button type="button" class="wg-prod-modal-close" id="wg-prod-modal-close-btn" onclick="closeProductModal();" aria-label="إغلاق تفاصيل المنتج">
+                            ${WGIcon('close', 20, 'currentColor')}
+                        </button>
+                        <div class="wg-prod-modal-grid">
+                            <div class="wg-prod-modal-media">
+                                <div class="wg-prod-modal-img-wrap">
+                                    <img src="${info.image || ('assets/png/' + (info.legacyIcon || 'default') + '.jpg')}" alt="${escapeHtml(category)}" decoding="async" referrerpolicy="no-referrer" onerror="setupImageFallback(this,'${escapeHtml(category)}')" />
+                                </div>
+                                <div class="wg-prod-modal-nav">
+                                    <button type="button" class="wg-prod-modal-nav-btn" onclick="stepProductModal(-1);" aria-label="المنتج السابق">
+                                        <span aria-hidden="true">→</span>
+                                        <span>السابق</span>
+                                    </button>
+                                    <span class="wg-prod-modal-counter"><bdi dir="ltr">${currentIdx + 1} / ${categories.length}</bdi></span>
+                                    <button type="button" class="wg-prod-modal-nav-btn" onclick="stepProductModal(1);" aria-label="المنتج التالي">
+                                        <span>التالي</span>
+                                        <span aria-hidden="true">←</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="wg-prod-modal-body">
+                                <div>
+                                    <p class="wg-prod-modal-kicker">${escapeHtml(info.kicker)}</p>
+                                    <h2 id="wg-prod-modal-heading" class="wg-prod-modal-title">${escapeHtml(category)}</h2>
+                                </div>
+
+                                <p class="wg-prod-modal-desc">${escapeHtml(info.description)}</p>
+
+                                <div class="wg-prod-modal-specs">
+                                    ${(info.specs || []).map((spec, i) => `
+                                        ${i > 0 ? '<span aria-hidden="true" style="color:var(--wg-text-secondary);opacity:0.65;">·</span>' : ''}
+                                        <span>${escapeHtml(spec)}</span>
+                                    `).join('')}
+                                </div>
+
+                                <div>
+                                    <div class="wg-prod-modal-sizes-head">
+                                        <span class="wg-prod-modal-sizes-label">المقاسات المتوفرة (${sizes.length} مقاساً)</span>
+                                        <span class="wg-prod-modal-sizes-selected" id="wg-prod-modal-size-readout">المختار: <span class="wg-landing-ltr-chip">${escapeHtml(selectedLabel)}</span></span>
+                                    </div>
+                                    <div class="wg-prod-modal-size-grid" role="group" aria-label="اختيار المقاس للاستفسار">
+                                        ${sizes.map((s) => {
+                                            const tag = getSizeTag(s);
+                                            const isActive = Number(s) === Number(selectedSize);
+                                            return `
+                                                <button type="button" class="wg-prod-size-btn ${isActive ? 'active' : ''}" data-size="${s}" aria-pressed="${isActive ? 'true' : 'false'}" onclick="selectProductModalSize(${s});">
+                                                    <span class="wg-prod-size-num" dir="ltr">${s}</span>
+                                                    ${tag ? `<span class="wg-prod-size-tag" dir="ltr">${tag}</span>` : ''}
+                                                </button>`;
+                                        }).join('')}
+                                    </div>
+                                </div>
+
+                                <div class="wg-prod-modal-actions">
+                                    <a id="wg-prod-modal-wa-link" href="${waHref}" ${phoneDigits ? 'target="_blank" rel="noopener noreferrer"' : 'onclick="closeProductModal(); scrollToContact();"'} class="wg-prod-modal-wa">
+                                        ${WGIcon('whatsapp', 19, '#FFFFFF')}
+                                        <span>طلب جملة عبر واتساب</span>
+                                    </a>
+                                    <a href="${telHref}" ${phoneDigits ? '' : 'onclick="closeProductModal(); scrollToContact();"'} class="wg-prod-modal-call">
+                                        ${WGIcon('phone', 18, 'currentColor')}
+                                        <span>اتصال مباشر</span>
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>`;
+        }
+
+        function openProductModal(category, triggerEl) {
+            if (!category) return;
+            const wasOpen = Boolean(landingProductModalState.category);
+            landingProductModalState.category = category;
+            landingProductModalState.triggerEl = triggerEl || document.activeElement;
+            if (!wasOpen) {
+                landingProductModalState.selectedSize = (Array.isArray(SIZES) && SIZES.includes(46)) ? 46 : (SIZES[0] || 46);
+                landingProductModalState.prevBodyOverflow = document.body.style.overflow || '';
+                document.body.style.overflow = 'hidden';
+                landingProductModalState.keyHandlerBound = (ev) => {
+                    if (ev.key === 'Escape') {
+                        ev.preventDefault();
+                        closeProductModal();
+                    } else if (ev.key === 'ArrowLeft') {
+                        ev.preventDefault();
+                        stepProductModal(1);
+                    } else if (ev.key === 'ArrowRight') {
+                        ev.preventDefault();
+                        stepProductModal(-1);
+                    }
+                };
+                document.addEventListener('keydown', landingProductModalState.keyHandlerBound);
+            }
+            renderProductModalContent();
+            const closeBtn = document.getElementById('wg-prod-modal-close-btn');
+            if (closeBtn) closeBtn.focus({ preventScroll: true });
+        }
+
+        function selectProductModalSize(size) {
+            const numericSize = Number(size);
+            if (!Number.isFinite(numericSize)) return;
+            landingProductModalState.selectedSize = numericSize;
+            const host = document.getElementById('wg-product-modal-host');
+            if (!host) return;
+            host.querySelectorAll('.wg-prod-size-btn').forEach((btn) => {
+                const active = Number(btn.dataset.size) === numericSize;
+                btn.classList.toggle('active', active);
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+            const tag = getSizeTag(numericSize);
+            const label = tag ? `${numericSize} (${tag})` : String(numericSize);
+            const readout = document.getElementById('wg-prod-modal-size-readout');
+            if (readout) {
+                readout.innerHTML = `المختار: <span class="wg-landing-ltr-chip">${escapeHtml(label)}</span>`;
+            }
+            const waLink = document.getElementById('wg-prod-modal-wa-link');
+            const rawPhone = String(appState.companySettings?.phone || '').trim();
+            const phoneDigits = rawPhone.replace(/[^0-9]/g, '');
+            if (waLink && phoneDigits && landingProductModalState.category) {
+                const msg = `السلام عليكم، أود الاستفسار عن أسعار الجملة لصنف "${landingProductModalState.category}" (مقاس مرجعي: ${label}) من مصنع الذهب الأبيض.`;
+                waLink.setAttribute('href', `https://wa.me/${phoneDigits}?text=${encodeURIComponent(msg)}`);
+            }
+        }
+
+        function stepProductModal(delta) {
+            const categories = Array.isArray(appState.categories) && appState.categories.length > 0
+                ? appState.categories
+                : Object.keys(LANDING_PRODUCT_CATALOG);
+            if (!categories.length) return;
+            const idx = Math.max(0, categories.indexOf(landingProductModalState.category));
+            const nextIdx = (idx + delta + categories.length) % categories.length;
+            landingProductModalState.category = categories[nextIdx];
+            renderProductModalContent();
+        }
+
+        function closeProductModal() {
+            const trigger = landingProductModalState.triggerEl;
+            landingProductModalState.category = null;
+            landingProductModalState.triggerEl = null;
+            if (landingProductModalState.keyHandlerBound) {
+                document.removeEventListener('keydown', landingProductModalState.keyHandlerBound);
+                landingProductModalState.keyHandlerBound = null;
+            }
+            document.body.style.overflow = landingProductModalState.prevBodyOverflow || '';
+            const host = document.getElementById('wg-product-modal-host');
+            if (host) host.innerHTML = '';
+            if (trigger && typeof trigger.focus === 'function') {
+                trigger.focus({ preventScroll: true });
+            }
         }
 
         function scrollToAbout() { document.getElementById('about').scrollIntoView({ behavior: 'smooth' }); }
@@ -10242,7 +10528,7 @@
         });
     </script>
     <script src="assets/js/wg-local-db.js?v=20261223d"></script>
-    <script src="assets/js/wg-views.js?v=20261223d"></script>
+    <script src="assets/js/wg-views.js?v=20261224b"></script>
     <script>
         window.appState = appState;
         window.GOOGLE_CLIENT_ID = GOOGLE_CLIENT_ID;
